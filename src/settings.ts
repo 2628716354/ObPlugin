@@ -28,8 +28,9 @@ export interface UpdateCheckResult {
 
 /** 从 Gitee raw 的 manifest 读版本号（国内直连，无接口限额） */
 async function fetchVersionFromGitee(): Promise<string> {
+  // 追加时间戳绕开 CDN 缓存，否则 main 分支可能读到旧版本
   const response = await requestUrl({
-    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json`,
+    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json?t=${Date.now()}`,
     throw: false,
   });
   if (response.status !== 200) throw new Error(`Gitee 返回 ${response.status}`);
