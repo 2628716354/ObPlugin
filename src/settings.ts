@@ -137,7 +137,7 @@ const TEMPLATE = `
     <div class="obplugin-status" x-bind:data-state="statusState">
       <span class="obplugin-dot"></span>
       <span x-text="statusText"></span>
-      <span class="obplugin-help obplugin-help--inline" data-tip="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
+      <span class="obplugin-help obplugin-help--inline" data-tip="优先从 Gitee 读取版本号&#10;发现新版本可直接覆盖安装并重载插件">?</span>
     </div>
   </div>
 
@@ -149,7 +149,7 @@ const TEMPLATE = `
     <div class="obplugin-field">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">默认导出目录</span>
-        <span class="obplugin-help" data-tip="可填 Vault 内相对路径（如 导出/DOCX），或桌面端绝对路径（如 D:\导出）；留空则每次弹出系统另存为对话框。目录不存在会自动创建。">?</span>
+        <span class="obplugin-help" data-tip="支持 Vault 内相对路径，如 导出/DOCX&#10;支持桌面端绝对路径，如 D:\导出&#10;留空则每次弹出另存为对话框；目录不存在会自动创建">?</span>
       </div>
       <input
         class="obplugin-input"
@@ -163,12 +163,29 @@ const TEMPLATE = `
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">同名文件处理</span>
-        <span class="obplugin-help" data-tip="覆盖：直接替换目录中的同名文件；自动加序号：保留旧文件，新文件命名追加 (1)、(2)。">?</span>
+        <span class="obplugin-help" data-tip="覆盖：直接替换目录中的同名文件&#10;自动加序号：保留旧文件，新文件追加 (1)、(2)">?</span>
       </div>
-      <select class="obplugin-select" x-model="conflictMode" x-on:change="persistConflictMode">
-        <option value="overwrite">覆盖</option>
-        <option value="rename">自动加序号</option>
-      </select>    </div>
+      <div class="obplugin-dropdown" x-bind:data-open="conflictOpen" x-on:click.outside="closeConflictMenu">
+        <button class="obplugin-dropdown-btn" type="button" x-on:click="toggleConflictMenu">
+          <span x-show="conflictMode === 'overwrite'">覆盖</span>
+          <span x-show="conflictMode !== 'overwrite'">自动加序号</span>
+          <span class="obplugin-caret"></span>
+        </button>
+        <div class="obplugin-dropdown-menu" x-show="conflictOpen">
+          <button
+            type="button"
+            class="obplugin-dropdown-item"
+            x-bind:data-active="conflictMode === 'overwrite'"
+            x-on:click="chooseConflict('overwrite')"
+          >覆盖同名文件</button>
+          <button
+            type="button"
+            class="obplugin-dropdown-item"
+            x-bind:data-active="conflictMode === 'rename'"
+            x-on:click="chooseConflict('rename')"
+          >自动加序号 (1)、(2)</button>
+        </div>
+      </div>    </div>
   </div>
 </div>
 `;
@@ -186,13 +203,17 @@ interface SettingsState {
   exportFolder: string;
   /** 同名文件处理方式（下拉框绑定） */
   conflictMode: ConflictMode;
+  /** 自定义下拉菜单是否展开 */
+  conflictOpen: boolean;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
   update(): Promise<void>;
   primaryAction(): Promise<void>;
   persistFolder(): Promise<void>;
-  persistConflictMode(): Promise<void>;
+  toggleConflictMenu(): void;
+  closeConflictMenu(): void;
+  chooseConflict(mode: string): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -232,6 +253,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       latest: "",
       exportFolder: plugin.settings.exportFolder,
       conflictMode: plugin.settings.conflictMode,
+      conflictOpen: false,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -305,12 +327,22 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
       },
 
-      async persistConflictMode(this: SettingsState): Promise<void> {
-        const mode: ConflictMode = this.conflictMode === "rename" ? "rename" : "overwrite";
-        this.conflictMode = mode;
-        plugin.settings.conflictMode = mode;
+      toggleConflictMenu(this: SettingsState): void {
+        this.conflictOpen = !this.conflictOpen;
+      },
+
+      closeConflictMenu(this: SettingsState): void {
+        this.conflictOpen = false;
+      },
+
+      async chooseConflict(this: SettingsState, mode: string): Promise<void> {
+        this.conflictOpen = false;
+        const next: ConflictMode = mode === "rename" ? "rename" : "overwrite";
+        if (next === this.conflictMode) return;
+        this.conflictMode = next;
+        plugin.settings.conflictMode = next;
         await plugin.saveSettings();
-        new Notice(mode === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
+        new Notice(next === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
       },
     };
   }
