@@ -8,7 +8,7 @@ import { Packer } from "docx";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
 import { ImageResolver } from "./images/resolve";
-import { saveDocx } from "./save";
+import { saveDocx, saveDocxToFolder } from "./save";
 import {
   DEFAULT_SETTINGS,
   ObPluginSettingTab,
@@ -95,8 +95,12 @@ export default class ObPluginPlugin extends Plugin {
       const blob = await Packer.toBlob(doc);
       const bytes = new Uint8Array(await blob.arrayBuffer());
 
-      // 5) 系统另存为对话框
-      const savedPath = await saveDocx(this.app, bytes, `${file.basename}.docx`);
+      // 5) 保存：配置了默认目录就直接写入，否则弹系统另存为
+      const fileName = `${file.basename}.docx`;
+      const exportFolder = this.settings.exportFolder.trim();
+      const savedPath = exportFolder
+        ? await saveDocxToFolder(this.app, bytes, fileName, exportFolder)
+        : await saveDocx(this.app, bytes, fileName);
       if (!savedPath) {
         new Notice("已取消导出");
         return;

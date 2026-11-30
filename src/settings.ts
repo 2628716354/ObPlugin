@@ -14,10 +14,13 @@ const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 export interface ObPluginSettings {
   /** 启动时自动检查 GitHub 新版本 */
   autoCheckUpdates: boolean;
+  /** 默认导出目录（Vault 内相对路径），留空表示每次弹系统另存为 */
+  exportFolder: string;
 }
 
 export const DEFAULT_SETTINGS: ObPluginSettings = {
   autoCheckUpdates: true,
+  exportFolder: "",
 };
 
 export interface UpdateCheckResult {
@@ -134,6 +137,20 @@ const TEMPLATE = `
       <span class="obplugin-help obplugin-help--inline" title="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
     </div>
   </div>
+
+  <div class="obplugin-card">
+    <div class="obplugin-card-head">
+      <span class="obplugin-row-title">默认导出目录</span>
+      <span class="obplugin-help" title="填写 Vault 内的相对路径，例如 导出/DOCX；留空则每次弹出系统另存为对话框。目录不存在会自动创建，重名文件自动加序号。">?</span>
+    </div>
+    <input
+      class="obplugin-input"
+      type="text"
+      placeholder="留空 = 每次询问，例如：导出/DOCX"
+      x-model="exportFolder"
+      x-on:change="persistFolder"
+    />
+  </div>
 </div>
 `;
 
@@ -146,11 +163,14 @@ interface SettingsState {
   statusState: "idle" | "checking" | "ok" | "update" | "error";
   /** 检查到的新版本号，没有则为空 */
   latest: string;
+  /** 默认导出目录（输入框绑定） */
+  exportFolder: string;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
   update(): Promise<void>;
   primaryAction(): Promise<void>;
+  persistFolder(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -188,6 +208,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       statusText: "尚未检查更新",
       statusState: "idle",
       latest: "",
+      exportFolder: plugin.settings.exportFolder,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -251,6 +272,14 @@ export class ObPluginSettingTab extends PluginSettingTab {
         } else {
           await this.check();
         }
+      },
+
+      async persistFolder(this: SettingsState): Promise<void> {
+        const value = this.exportFolder.trim().replace(/^\/+|\/+$/g, "");
+        this.exportFolder = value;
+        plugin.settings.exportFolder = value;
+        await plugin.saveSettings();
+        new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
       },
     };
   }

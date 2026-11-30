@@ -103,6 +103,37 @@ async function writeIntoVault(app: App, bytes: Uint8Array, fileName: string): Pr
   return path;
 }
 
+/**
+ * 保存到 Vault 内指定目录（目录不存在时自动创建），自动避开重名。
+ * 用于「默认导出目录」配置：配置后跳过系统另存为对话框。
+ */
+export async function saveDocxToFolder(
+  app: App,
+  bytes: Uint8Array,
+  defaultFileName: string,
+  folder: string,
+): Promise<string> {
+  const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
+  const dir = normalizePath(folder.trim().replace(/^\/+|\/+$/g, ""));
+
+  if (!dir || dir === ".") return writeIntoVault(app, bytes, fileName);
+
+  if (!(await app.vault.adapter.exists(dir))) {
+    await app.vault.adapter.mkdir(dir);
+  }
+
+  const base = fileName.replace(/\.docx$/i, "");
+  let path = normalizePath(`${dir}/${base}.docx`);
+  let index = 1;
+  while (app.vault.getAbstractFileByPath(path)) {
+    path = normalizePath(`${dir}/${base} (${index++}).docx`);
+  }
+
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  await app.vault.adapter.writeBinary(path, buffer as ArrayBuffer);
+  return path;
+}
+
 function withDocxExtension(path: string): string {
   return path.toLowerCase().endsWith(".docx") ? path : `${path}.docx`;
 }

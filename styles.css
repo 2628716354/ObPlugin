@@ -59,6 +59,38 @@
   font-size: var(--font-ui-small);
 }
 
+/* 普通设置卡片 */
+.obplugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-4);
+}
+
+.obplugin-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-input:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
 /* 操作行：自动检查开关 + 检查/立即更新按钮 */
 .obplugin-actions {
   display: flex;
