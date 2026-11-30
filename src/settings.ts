@@ -8,6 +8,7 @@ import type ObPluginPlugin from "./main";
 import { installRelease } from "./updater";
 
 const REPO = "2628716354/ObPlugin";
+const GITEE_REPO = "goodzs/ObPlugin";
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 export interface ObPluginSettings {
@@ -25,8 +26,20 @@ export interface UpdateCheckResult {
   message?: string;
 }
 
-/** 读取 GitHub 最新 Release 的版本号（去掉 v 前缀），失败时抛出异常 */
-export async function fetchLatestVersion(): Promise<string> {
+/** 从 Gitee raw 的 manifest 读版本号（国内直连，无接口限额） */
+async function fetchVersionFromGitee(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`Gitee 返回 ${response.status}`);
+  const version = (JSON.parse(response.text) as { version?: string }).version ?? "";
+  if (!version) throw new Error("Gitee manifest 缺少 version 字段");
+  return version.trim();
+}
+
+/** 从 GitHub Releases 读版本号 */
+async function fetchVersionFromGithub(): Promise<string> {
   const response = await requestUrl({
     url: RELEASE_API,
     headers: {
@@ -36,10 +49,29 @@ export async function fetchLatestVersion(): Promise<string> {
     throw: false,
   });
   if (response.status !== 200) {
-    throw new Error(`GitHub 返回 ${response.status}`);
+    let detail = "";
+    try {
+      detail = (response.json as { message?: string } | undefined)?.message ?? "";
+    } catch {
+      detail = "";
+    }
+    throw new Error(`GitHub 返回 ${response.status}${detail ? `：${detail}` : ""}`);
   }
   const tag = (response.json as { tag_name?: string } | undefined)?.tag_name ?? "";
   return tag.replace(/^v/i, "").trim();
+}
+
+/** 读取最新版本号：优先 Gitee，失败回落 GitHub */
+export async function fetchLatestVersion(): Promise<string> {
+  const errors: string[] = [];
+  for (const source of [fetchVersionFromGitee, fetchVersionFromGithub]) {
+    try {
+      return await source();
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+  }
+  throw new Error(errors.join("；"));
 }
 
 /** 语义化版本比较：a > b 返回正数 */
@@ -81,7 +113,7 @@ const TEMPLATE = `
     <div class="obplugin-row">
       <div class="obplugin-row-text">
         <div class="obplugin-row-title">版本检查</div>
-        <div class="obplugin-row-desc">从 GitHub 读取最新版本，可直接覆盖安装并重载</div>
+        <div class="obplugin-row-desc">优先从 Gitee 读取版本，可直接覆盖安装并重载</div>
       </div>
       <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
         <span x-show="busy">处理中…</span>

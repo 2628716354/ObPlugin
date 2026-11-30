@@ -1,10 +1,11 @@
 /**
- * 面板内自更新：从 GitHub 拉取指定 tag 的插件文件，写回插件目录，然后重载 Obsidian。
- * 走 api.github.com 的 contents 接口（raw 模式），避开可能被墙的 release-assets 域名。
+ * 面板内自更新：下载指定 tag 的插件文件，写回插件目录，然后重载 Obsidian。
+ * 下载源优先 Gitee raw（国内直连、无限额），失败时回落到 GitHub contents 接口。
  */
 import { App, Plugin, requestUrl } from "obsidian";
 
-const REPO = "2628716354/ObPlugin";
+const GITEE_REPO = "goodzs/ObPlugin";
+const GITHUB_REPO = "2628716354/ObPlugin";
 const FILES = ["main.js", "manifest.json", "styles.css"] as const;
 
 export interface UpdateProgress {
@@ -16,6 +17,46 @@ export interface UpdateProgress {
 /** 插件自身所在目录（相对 Vault 根） */
 function pluginDir(app: App, plugin: Plugin): string {
   return `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
+}
+
+async function errorDetail(response: {
+  status: number;
+  json?: unknown;
+}): Promise<string> {
+  try {
+    const message = (response.json as { message?: string } | undefined)?.message;
+    return message ? `：${message}` : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 从 Gitee raw 取文件；404 返回 null */
+async function downloadFromGitee(tag: string, file: string): Promise<ArrayBuffer | null> {
+  const response = await requestUrl({
+    url: `https://gitee.com/${GITEE_REPO}/raw/${tag}/${file}`,
+    throw: false,
+  });
+  if (response.status === 404) return null;
+  if (response.status !== 200) throw new Error(`Gitee 返回 ${response.status}`);
+  return response.arrayBuffer;
+}
+
+/** 从 GitHub contents 接口取文件（raw 模式）；404 返回 null */
+async function downloadFromGithub(tag: string, file: string): Promise<ArrayBuffer | null> {
+  const response = await requestUrl({
+    url: `https://api.github.com/repos/${GITHUB_REPO}/contents/${file}?ref=${tag}`,
+    headers: {
+      Accept: "application/vnd.github.raw",
+      "User-Agent": "obplugin-updater",
+    },
+    throw: false,
+  });
+  if (response.status === 404) return null;
+  if (response.status !== 200) {
+    throw new Error(`GitHub 返回 ${response.status}${await errorDetail(response)}`);
+  }
+  return response.arrayBuffer;
 }
 
 /**
@@ -35,24 +76,32 @@ export async function installRelease(
     const file = FILES[i];
     onProgress?.({ file, index: i + 1, total: FILES.length });
 
-    const response = await requestUrl({
-      url: `https://api.github.com/repos/${REPO}/contents/${file}?ref=${tag}`,
-      headers: {
-        Accept: "application/vnd.github.raw",
-        "User-Agent": "obplugin-updater",
-      },
-      throw: false,
-    });
+    const errors: string[] = [];
+    let data: ArrayBuffer | null = null;
+
+    try {
+      data = await downloadFromGitee(tag, file);
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+
+    if (!data) {
+      try {
+        data = await downloadFromGithub(tag, file);
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
 
     // 早期版本没有 styles.css，缺失时跳过
-    if (response.status === 404 && file === "styles.css") continue;
-    if (response.status !== 200) {
-      throw new Error(`${file} 下载失败（HTTP ${response.status}）`);
+    if (!data) {
+      if (file === "styles.css") continue;
+      throw new Error(`${file} 下载失败（${errors.join("；") || "文件不存在"}）`);
     }
-    if (response.arrayBuffer.byteLength === 0) {
+    if (data.byteLength === 0) {
       throw new Error(`${file} 下载内容为空`);
     }
 
-    await app.vault.adapter.writeBinary(`${dir}/${file}`, response.arrayBuffer);
+    await app.vault.adapter.writeBinary(`${dir}/${file}`, data);
   }
 }
