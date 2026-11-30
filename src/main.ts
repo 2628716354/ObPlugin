@@ -1,6 +1,6 @@
 /**
  * 插件主入口。
- * 只注册一条命令：「导出当前笔记为内嵌图片DOCX」。
+ * 注册命令「导出当前笔记为内嵌图片DOCX」与设置面板（含检查更新）。
  * 流水线：读取笔记 → markdown 解析 → 图片解析 → docx 构造 → 打包 → 另存为。
  */
 import { Notice, Plugin, TFile } from "obsidian";
@@ -9,10 +9,22 @@ import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
 import { ImageResolver } from "./images/resolve";
 import { saveDocx } from "./save";
+import {
+  DEFAULT_SETTINGS,
+  ObPluginSettingTab,
+  type ObPluginSettings,
+  type UpdateCheckResult,
+  compareVersion,
+  fetchLatestVersion,
+} from "./settings";
 
-export default class DocxImageExportPlugin extends Plugin {
+export default class ObPluginPlugin extends Plugin {
+  settings: ObPluginSettings = { ...DEFAULT_SETTINGS };
+
   async onload(): Promise<void> {
-    // 仅命令面板入口；不注册设置面板、侧边栏按钮
+    await this.loadSettings();
+
+    // 命令面板入口
     this.addCommand({
       id: "export-current-note-as-docx",
       name: "导出当前笔记为内嵌图片DOCX",
@@ -24,6 +36,44 @@ export default class DocxImageExportPlugin extends Plugin {
         return true;
       },
     });
+
+    // 设置面板：版本信息 + 检查更新
+    this.addSettingTab(new ObPluginSettingTab(this.app, this));
+
+    if (this.settings.autoCheckUpdates) {
+      this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
+    }
+  }
+
+  async loadSettings(): Promise<void> {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+  }
+
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  /**
+   * 检查 GitHub 最新版本。
+   * @param silent 为 true 时只在发现新版本或出错时提示，避免启动时打扰
+   */
+  async checkForUpdates(silent: boolean): Promise<UpdateCheckResult> {
+    const currentVersion = this.manifest.version;
+    try {
+      const latest = await fetchLatestVersion();
+      if (!latest) return { state: "error", message: "未获取到版本号" };
+
+      if (compareVersion(latest, currentVersion) > 0) {
+        new Notice(`ObPlugin 发现新版本 ${latest}，可在 BRAT 中更新`, 8000);
+        return { state: "update", latest };
+      }
+      if (!silent) new Notice(`已是最新版本（${currentVersion}）`);
+      return { state: "latest", latest };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!silent) new Notice(`检查更新失败：${message}`, 8000);
+      return { state: "error", message };
+    }
   }
 
   /** 导出当前笔记 */
