@@ -2,17 +2,19 @@
 
 给接手这个仓库的 AI/开发者看：怎么改、怎么验证、怎么发版。**改完代码必须按第 2 节发版**，否则用户端 BRAT / 面板更新拿不到新版本。
 
+> **维护约定（每个 AI / 开发者都要遵守）**：**每次改完代码，顺手更新本文件**，保持「简洁但足够新」。以下变化必须反映进来：增删/重命名模块（第 4 节代码地图）、设置结构或卡片变化（第 3 节）、构建/发版流程变化（第 2 节）、新增或失效的硬性约束（第 3 节）。只记接手者需要知道的现状与约束，不要堆流水账；过时的条目直接改掉或删除，不要留着误导后人。
+
 ## 1. 项目概况
 
-- Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `name = ★ ObPlugin`
-- 双仓库：Gitee `goodzs/ObPlugin`（origin，主仓库）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 现有功能：导出当前笔记为 **DOCX**（图片内嵌）、**PDF**（Chromium 打印 + 原生书签大纲）、设置面板内检查更新与一键自更新
-- 运行环境参考：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150；PDF 书签依赖 `generateDocumentOutline`（Chromium 126+）
+- Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
+- 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
+- 功能：导出当前笔记为 **DOCX**（图片内嵌）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）、设置面板内检查更新与一键自更新（只重载本插件）
+- 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
 
 ```powershell
-npm run build                              # tsc 类型检查 + esbuild 打包，产出 main.js / styles.css
+npm run build                              # tsc strict 类型检查 + esbuild 打包，产出 main.js
 npm run dev                                # 开发监听模式（不产出发布物）
 npm run deploy -- --vault "<库路径>"        # 本地安装到指定 Vault 用于调试
 npm run release -- --bump patch            # 发版：bug 修复
@@ -21,51 +23,51 @@ npm run release -- --bump major            # 发版：不兼容变更
 npm run release -- --no-bump               # 重发当前版本（补传附件）
 ```
 
-`npm run release` 内部依次完成（脚本见 `scripts/release.mjs`）：
+`scripts/release.mjs` 依次：检查工作区干净 → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。
 
-1. 检查工作区必须干净（有未提交改动会拒绝执行）
-2. 构建
-3. 升版本号：`package.json` + `manifest.json` + `versions.json`
-4. `git commit` 版本提交
-5. 打 tag `vX.Y.Z`
-6. 推 Gitee（origin）→ 推 GitHub（github，经代理 + token）
-7. 创建 GitHub Release，上传 `main.js`、`manifest.json`、`styles.css` 三个附件
-
-**发版后不要手工再改版本号，也不要单独 `git push` tag**，版本一致性由脚本保证。
+- `styles.css` 是**手写源文件**，`npm run build` 只产出 `main.js`；两者都必须进 git（Release 附件依赖仓库根文件）
+- Release 附件用「`.uploading` 暂存名上传 → 删旧 → 重命名」的准原子流程，避免上传失败留下缺 `main.js` 的 Release；重命名失败会自动直接补传
+- 发版后不要手工再改版本号，也不要单独 `git push` tag，版本一致性由脚本保证
 
 ### 凭证与网络
 
-- GitHub 推送 token：放仓库根目录 `.gh-token`（已 gitignore）或环境变量 `GITHUB_TOKEN`
-- `github.com` 直连被重置，需代理 `127.0.0.1:7897`；仓库级别已配置：
-  `git config http.https://github.com.proxy http://127.0.0.1:7897`
-- `api.github.com`、`cdn.jsdelivr.net`、`gitee.com` 可直连
+- GitHub 推送 token：仓库根 `.gh-token`（已 gitignore）或环境变量 `GITHUB_TOKEN`
+- `github.com` 直连被重置，需代理 `127.0.0.1:7897`（仓库级已配 `git config http.https://github.com.proxy`）；`api.github.com` / `cdn.jsdelivr.net` / `gitee.com` 可直连
 
 ## 3. 硬性约束
 
-- **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效
-- `id` 只能小写字母、数字、`-`
-- `main.js` / `styles.css` 必须进 git（Release 附件与仓库根文件都依赖它们）
-- 设置面板使用 **@alpinejs/csp**：表达式中不支持任意 JS 语句，复杂逻辑写成组件方法，模板里只调方法/做比较
-- 不要引入 Tailwind 或会重置 Obsidian 全局样式的 CSS；样式一律用 Obsidian 主题变量
-- 版本检查**不要**把 GitHub/Gitee API 当主源（匿名接口按 IP 限流，会 403）。当前顺序：jsDelivr → Gitee raw（`?t=` 破 CDN 缓存）→ Gitee API → GitHub API
+- **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
+- **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
+- 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1
+- 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
+- 渲染：节点分派统一在 `src/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
+- 样式一律用 Obsidian 主题变量，选择器限定 `.obplugin-root`；不要引入 Tailwind 或会重置全局样式的 CSS
+- `tsconfig` 开了 `strict` + `noEmit`；改完必须 `npm run build` 通过
 
 ## 4. 代码地图
 
 | 路径 | 职责 |
 |---|---|
-| `src/main.ts` | 插件入口、命令注册、DOCX/PDF 导出流水线 |
-| `src/docx/builder.ts` | mdast → docx（标题写入 `outlineLevel`，Word 导航窗格依赖此项） |
-| `src/markdown/parse.ts` | markdown → mdast，含 wiki 图片语法预处理 |
-| `src/images/` | 图片解析、格式与尺寸 |
-| `src/pdf/render.ts` | mdast → 打印用 HTML（图片转 data URI） |
-| `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF` 生成 PDF |
-| `src/save.ts` | 保存：Vault 相对路径 / 本地绝对路径 / 系统另存为；同名覆盖或加序号 |
-| `src/settings.ts` | 设置面板（Alpine）、版本检查源、设置结构 |
-| `src/updater.ts` | 下载新版本文件 + 插件级热重载（禁用到重新启用，不动整个 Obsidian） |
-| `scripts/release.mjs` | 发版全流程 |
+| `src/main.ts` | 入口、命令注册、DOCX/PDF 导出流水线、`checkForUpdates` |
+| `src/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
+| `src/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
+| `src/images/` | 图片链接解析、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
+| `src/render/` | **共享遍历层**：`types` 节点类型与小工具、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口 |
+| `src/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
+| `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI） |
+| `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`） |
+| `src/save.ts` | 保存：Vault 相对 / 本地绝对 / 系统另存为；目录逐级创建、同名覆盖或加序号 |
+| `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
+| `src/settings/template.ts` | 面板静态模板（hero + 每张模块卡片一个函数） |
+| `src/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较） |
+| `src/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab` |
+| `src/settings/index.ts` | re-export，保持 `./settings` 导入路径不变 |
+| `src/updater.ts` | 下载 + 校验 + 原子写入/回滚 + 插件级热重载 |
+| `scripts/release.mjs` | 发版全流程（含 CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
 
 ## 5. 验证方式
 
-- 无自动化测试；改完必须 `npm run build` 通过，再在 Obsidian 里实际导出 DOCX/PDF 验证
-- 如需本地验证产物，可写临时脚本用 esbuild 打包后 node 运行，用完删除，不要留在仓库
+- 无自动化测试；改完必须 `npm run build` 通过，再在 Obsidian 里实际导出 DOCX / PDF 验证
+- 需要验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，不依赖 Obsidian 运行时），**用完删除，不要留在仓库**

@@ -197,10 +197,8 @@ async function ensureRelease(token, owner, repo, tag, body) {
   }
 }
 
-async function uploadAsset(token, owner, repo, releaseId, fileName) {
-  const filePath = join(projectRoot, fileName);
-  const data = readFileSync(filePath);
-  const url = `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(fileName)}`;
+async function uploadAsset(token, owner, repo, releaseId, uploadName, data) {
+  const url = `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(uploadName)}`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -211,25 +209,82 @@ async function uploadAsset(token, owner, repo, releaseId, fileName) {
     body: data,
   });
   if (!response.ok) {
-    throw new Error(`上传附件 ${fileName} 失败（${response.status}）：${await response.text()}`);
+    throw new Error(`上传附件 ${uploadName} 失败（${response.status}）：${await response.text()}`);
   }
-  log(`已上传附件 ${fileName}（${data.length} 字节）`);
+  const created = await response.json().catch(() => ({}));
+  log(`已上传附件 ${uploadName}（${data.length} 字节）`);
+  return created;
 }
 
-/** 同步附件：先清理同名旧附件，再上传 */
+async function renameAsset(token, owner, repo, assetId, name) {
+  return githubApi(token, "PATCH", `/repos/${owner}/${repo}/releases/assets/${assetId}`, { name });
+}
+
+const STAGING_SUFFIX = ".uploading";
+
+/**
+ * 同步附件（准原子）：
+ *   预检本地文件 → 以 .uploading 暂存名上传全部新内容 → 删除同名旧附件 → 重命名暂存附件。
+ *
+ * 不能「逐个 先删旧再传新」：任一文件上传失败就会留下缺 main.js 的 Release，
+ * BRAT 直接装不了。新内容全部就位之前，正式附件始终保持可用。
+ * 重命名失败时用已校验的字节直接补传正式名，保证最终附件完整。
+ */
 async function syncAssets(token, owner, repo, releaseId) {
-  const assets = await githubApi(token, "GET", `/repos/${owner}/${repo}/releases/${releaseId}/assets`);
+  // 0) 预检：本地产物齐全且非空，此阶段完全不动 Release
+  const payloads = [];
   for (const fileName of RELEASE_ASSETS) {
     const filePath = join(projectRoot, fileName);
     if (!existsSync(filePath)) {
-      if (fileName === "styles.css") continue;
+      if (fileName === "styles.css") continue; // 早期版本可没有样式文件
       fail(`缺少 ${fileName}，请先执行 npm run build`);
     }
+    const data = readFileSync(filePath);
+    if (data.length === 0) fail(`${fileName} 为空，请先执行 npm run build`);
+    payloads.push({ fileName, data });
+  }
+
+  const assetPath = `/repos/${owner}/${repo}/releases/assets`;
+  const assets = await githubApi(token, "GET", `/repos/${owner}/${repo}/releases/${releaseId}/assets`);
+
+  // 1) 清掉上次中断留下的暂存附件
+  for (const asset of assets.filter((item) => item.name.endsWith(STAGING_SUFFIX))) {
+    await githubApi(token, "DELETE", `${assetPath}/${asset.id}`);
+  }
+
+  // 2) 新内容全部以暂存名上传（正式附件此刻仍完整可用）
+  const staged = [];
+  for (const { fileName, data } of payloads) {
+    const uploadName = `${fileName}${STAGING_SUFFIX}`;
+    const created = await uploadAsset(token, owner, repo, releaseId, uploadName, data);
+    staged.push({ fileName, data, id: created?.id });
+  }
+
+  // 3) 全部就位后再删除正式名旧附件
+  for (const { fileName } of payloads) {
     for (const asset of assets.filter((item) => item.name === fileName)) {
-      await githubApi(token, "DELETE", `/repos/${owner}/${repo}/releases/assets/${asset.id}`);
+      await githubApi(token, "DELETE", `${assetPath}/${asset.id}`);
       log(`已删除旧附件 ${fileName}`);
     }
-    await uploadAsset(token, owner, repo, releaseId, fileName);
+  }
+
+  // 4) 暂存附件改为正式名；重命名失败就直接补传一份
+  for (const item of staged) {
+    try {
+      if (!item.id) throw new Error("上传响应缺少 asset id");
+      await renameAsset(token, owner, repo, item.id, item.fileName);
+      log(`已发布附件 ${item.fileName}`);
+    } catch (error) {
+      log(`警告：重命名 ${item.fileName} 失败（${error.message}），改为直接补传`);
+      await uploadAsset(token, owner, repo, releaseId, item.fileName, item.data);
+      if (item.id) {
+        try {
+          await githubApi(token, "DELETE", `${assetPath}/${item.id}`);
+        } catch {
+          /* 暂存附件清理失败不影响正式附件 */
+        }
+      }
+    }
   }
 }
 

@@ -1,0 +1,134 @@
+/**
+ * 版本检查网络层：并发查询所有源，取其中最大的版本号。
+ * 与设置面板 UI 分离，便于单独维护各源与超时策略。
+ */
+import { requestUrl } from "obsidian";
+import { GITEE_REPO, GITHUB_REPO, RELEASE_API } from "../config";
+
+/** 加时间戳尽量绕过 CDN 缓存（实测 jsDelivr 对 @main 仍可能返回旧文件，故检查逻辑改为多源取最大值） */
+function cacheBuster(): string {
+  return `?t=${Date.now()}`;
+}
+
+/** 从 jsDelivr（GitHub CDN）读 manifest：无接口限流，国内可直连 */
+async function fetchVersionFromJsDelivr(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@main/manifest.json${cacheBuster()}`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`jsDelivr 返回 ${response.status}`);
+
+  const version = (response.json as { version?: string } | undefined)?.version ?? "";
+  if (!version) throw new Error("jsDelivr manifest 缺少 version 字段");
+  return version.trim();
+}
+
+/** 从 Gitee raw 读 main 分支 manifest（加时间戳避免 CDN 读到旧版本） */
+async function fetchVersionFromGiteeRaw(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json${cacheBuster()}`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`Gitee raw 返回 ${response.status}`);
+
+  const version = (response.json as { version?: string } | undefined)?.version ?? "";
+  if (!version) throw new Error("Gitee manifest 缺少 version 字段");
+  return version.trim();
+}
+
+/** 从 Gitee API 读 main 分支 manifest 的版本号（content 为 base64） */
+async function fetchVersionFromGitee(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://gitee.com/api/v5/repos/${GITEE_REPO}/contents/manifest.json?ref=main`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`Gitee 返回 ${response.status}`);
+
+  const payload = response.json as { encoding?: string; content?: string } | undefined;
+  if (!payload?.content) throw new Error("Gitee 响应缺少 content");
+
+  const binary = atob(payload.content.replace(/\s/g, ""));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const version = (JSON.parse(new TextDecoder().decode(bytes)) as { version?: string }).version ?? "";
+  if (!version) throw new Error("Gitee manifest 缺少 version 字段");
+  return version.trim();
+}
+
+/** 从 GitHub Releases 读版本号 */
+async function fetchVersionFromGithub(): Promise<string> {
+  const response = await requestUrl({
+    url: RELEASE_API,
+    headers: {
+      Accept: "application/vnd.github+json",
+      "User-Agent": "obplugin-version-check",
+    },
+    throw: false,
+  });
+  if (response.status !== 200) {
+    let detail = "";
+    try {
+      detail = (response.json as { message?: string } | undefined)?.message ?? "";
+    } catch {
+      detail = "";
+    }
+    throw new Error(`GitHub 返回 ${response.status}${detail ? `：${detail}` : ""}`);
+  }
+  const tag = (response.json as { tag_name?: string } | undefined)?.tag_name ?? "";
+  return tag.replace(/^v/i, "").trim();
+}
+
+/** 单个版本源最多等 8 秒，避免某个 CDN / 接口挂起拖死整次检查 */
+function withTimeout<T>(task: Promise<T>, ms = 8000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("请求超时")), ms);
+    task.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * 读取最新版本号：并发查询所有源，取其中最大的版本号。
+ * 不能「第一个源成功就返回」——jsDelivr 对 @main/manifest.json 有 CDN 缓存，
+ * 发版后仍会返回旧版本号（带时间戳也绕不过），会把更新检测一直卡在旧版本。
+ */
+export async function fetchLatestVersion(): Promise<string> {
+  const errors: string[] = [];
+  const sources = [
+    fetchVersionFromJsDelivr,
+    fetchVersionFromGiteeRaw,
+    fetchVersionFromGitee,
+    fetchVersionFromGithub,
+  ];
+  const results = await Promise.allSettled(sources.map((source) => withTimeout(source())));
+  const versions: string[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      const version = result.value.trim();
+      if (version) versions.push(version);
+    } else {
+      const raw = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      errors.push(/rate limit/i.test(raw) ? "接口限流" : raw);
+    }
+  }
+  if (versions.length === 0) throw new Error(errors.join("；"));
+  return versions.reduce((best, version) => (compareVersion(version, best) > 0 ? version : best));
+}
+
+/** 语义化版本比较：a > b 返回正数 */
+export function compareVersion(a: string, b: string): number {
+  const pa = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const pb = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}

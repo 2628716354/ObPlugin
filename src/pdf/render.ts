@@ -1,18 +1,26 @@
 /**
- * 【PDF 渲染层】
- * 把 mdast 转成独立 HTML：图片内嵌为 data URI，样式内联，
- * 然后交给隐藏窗口打印成 PDF（见 pdf/export.ts）。本层不读写文件。
+ * 【PDF 渲染后端】
+ * 把共享遍历层产出的语义事件转成打印用 HTML（图片内嵌为 data URI）。
+ * 节点分派、行内格式、列表/表格结构与 DOCX 后端共用 render/walk.ts。
+ * 不读写文件；打印成 PDF 见 pdf/export.ts。
  */
 import type { Root } from "mdast";
 import type { ImageResolver } from "../images/resolve";
-
-type MdNode = any;
+import type { ResolvedInlineImage } from "../render/image";
+import { escapeHtml, type InlineFormat } from "../render/types";
+import {
+  walkRoot,
+  type Renderer,
+  type TableRowModel,
+  type WalkContext,
+} from "../render/walk";
 
 export async function renderHtml(root: Root, resolver: ImageResolver, title: string): Promise<string> {
-  const blocks: string[] = [];
-  for (const node of root.children as MdNode[]) {
-    blocks.push(await renderBlock(node, resolver));
-  }
+  const ctx: WalkContext = {
+    resolver,
+    // Chromium 能渲染全部已识别格式（含 WebP/SVG），不做能力过滤
+  };
+  const blocks = await walkRoot<string, string>(root, ctx, createPdfRenderer());
 
   return [
     "<!doctype html>",
@@ -25,165 +33,47 @@ export async function renderHtml(root: Root, resolver: ImageResolver, title: str
   ].join("\n");
 }
 
-/* ============================ 块级 ============================ */
+/* ============================ Renderer 实现 ============================ */
 
-async function renderBlock(node: MdNode, resolver: ImageResolver): Promise<string> {
-  switch (node.type) {
-    case "heading": {
-      const depth = Math.min(Math.max(Number(node.depth) || 1, 1), 6);
-      return `<h${depth}>${await renderInline(node.children ?? [], resolver, {})}</h${depth}>`;
-    }
+function createPdfRenderer(): Renderer<string, string> {
+  return {
+    /* ---------- 行内 ---------- */
+    text: (value, format) => wrapText(value, format),
+    inlineCode: (value) => `<code>${escapeHtml(value)}</code>`,
+    lineBreak: () => "<br />",
+    image: (image) => renderImage(image),
+    missing: (label) => `<span class="pdf-missing">${escapeHtml(label)}</span>`,
 
-    case "paragraph": {
-      const onlyImage =
-        (node.children ?? []).length === 1 &&
-        ["image", "wikiImage"].includes(node.children[0]?.type);
-      const html = await renderInline(node.children ?? [], resolver, {});
-      return onlyImage ? `<p class="pdf-center">${html}</p>` : `<p>${html}</p>`;
-    }
-
-    case "list":
-      return renderList(node, resolver);
-
-    case "table":
-      return renderTable(node, resolver);
-
-    case "blockquote": {
-      const inner: string[] = [];
-      for (const child of node.children ?? []) {
-        inner.push(await renderBlock(child, resolver));
-      }
-      return `<blockquote>${inner.join("\n")}</blockquote>`;
-    }
-
-    case "code":
-      return `<pre><code>${escapeHtml(String(node.value ?? ""))}</code></pre>`;
-
-    case "thematicBreak":
-      return "<hr />";
-
-    // 前置元数据、链接定义、脚注定义、内嵌 HTML 不进入 PDF 正文
-    case "yaml":
-    case "definition":
-    case "footnoteDefinition":
-    case "html":
-      return "";
-
-    default: {
-      const text = node.value;
-      if (typeof text === "string" && text.trim()) return `<p>${escapeHtml(text)}</p>`;
-      if (Array.isArray(node.children)) {
-        const inner: string[] = [];
-        for (const child of node.children) inner.push(await renderBlock(child, resolver));
-        return inner.join("\n");
-      }
-      return "";
-    }
-  }
+    /* ---------- 块级 ---------- */
+    heading: (depth, inline) => [`<h${depth}>${inline.join("")}</h${depth}>`],
+    paragraph: (inline, options) => [
+      options.onlyImage
+        ? `<p class="pdf-center">${inline.join("")}</p>`
+        : `<p>${inline.join("")}</p>`,
+    ],
+    code: (value) => [`<pre><code>${escapeHtml(value)}</code></pre>`],
+    thematicBreak: () => ["<hr />"],
+    blockquote: (children) => [`<blockquote>${children.join("\n")}</blockquote>`],
+    list: (items, meta) => {
+      const tag = meta.ordered ? "ol" : "ul";
+      const start = meta.ordered && meta.start !== 1 ? ` start="${meta.start}"` : "";
+      const body = items.map((item) => `<li>${item.blocks.join("\n")}</li>`).join("\n");
+      return [`<${tag}${start}>${body}</${tag}>`];
+    },
+    table: (rows) => [renderTable(rows)],
+    fallbackText: (text) => [`<p>${escapeHtml(text)}</p>`],
+  };
 }
 
-async function renderList(node: MdNode, resolver: ImageResolver): Promise<string> {
-  const tag = node.ordered ? "ol" : "ul";
-  const start = node.ordered && typeof node.start === "number" && node.start !== 1 ? ` start="${node.start}"` : "";
-  const items: string[] = [];
-
-  for (const item of node.children ?? []) {
-    const parts: string[] = [];
-    for (const child of item.children ?? []) {
-      if (child.type === "list") {
-        parts.push(await renderList(child, resolver));
-      } else if (child.type === "paragraph") {
-        parts.push(await renderInline(child.children ?? [], resolver, {}));
-      } else {
-        parts.push(await renderBlock(child, resolver));
-      }
-    }
-    items.push(`<li>${parts.join("\n")}</li>`);
-  }
-
-  return `<${tag}${start}>${items.join("\n")}</${tag}>`;
-}
-
-async function renderTable(node: MdNode, resolver: ImageResolver): Promise<string> {
-  const rows: string[] = [];
-
-  for (let rowIndex = 0; rowIndex < (node.children ?? []).length; rowIndex++) {
-    const row = node.children[rowIndex];
-    const tag = rowIndex === 0 ? "th" : "td";
-    const cells: string[] = [];
-
-    for (const cell of row.children ?? []) {
-      const parts: string[] = [];
-      for (const block of cell.children ?? []) {
-        if (block.type === "paragraph") {
-          parts.push(await renderInline(block.children ?? [], resolver, {}));
-        } else {
-          parts.push(await renderBlock(block, resolver));
-        }
-      }
-      cells.push(`<${tag}>${parts.join("<br />")}</${tag}>`);
-    }
-
-    rows.push(`<tr>${cells.join("")}</tr>`);
-  }
-
-  return `<table>${rows.join("")}</table>`;
-}
-
-/* ============================ 行内 ============================ */
-
-interface InlineFormat {
-  bold?: boolean;
-  italics?: boolean;
-  strike?: boolean;
-  underline?: boolean;
-  code?: boolean;
-}
-
-async function renderInline(nodes: MdNode[], resolver: ImageResolver, format: InlineFormat): Promise<string> {
-  const out: string[] = [];
-
-  for (const node of nodes) {
-    switch (node.type) {
-      case "text":
-        out.push(wrapText(String(node.value ?? ""), format));
-        break;
-      case "strong":
-        out.push(await renderInline(node.children ?? [], resolver, { ...format, bold: true }));
-        break;
-      case "emphasis":
-        out.push(await renderInline(node.children ?? [], resolver, { ...format, italics: true }));
-        break;
-      case "delete":
-        out.push(await renderInline(node.children ?? [], resolver, { ...format, strike: true }));
-        break;
-      case "inlineCode":
-        out.push(`<code>${escapeHtml(String(node.value ?? ""))}</code>`);
-        break;
-      case "link":
-        // PDF 里不保留可点击链接，只保留下划线样式
-        out.push(await renderInline(node.children ?? [], resolver, { ...format, underline: true }));
-        break;
-      case "break":
-        out.push("<br />");
-        break;
-      case "image":
-      case "wikiImage":
-        out.push(await renderImage(node, resolver));
-        break;
-      case "html":
-        break;
-      default:
-        if (typeof node.value === "string" && node.value) {
-          out.push(wrapText(node.value, format));
-        } else if (Array.isArray(node.children)) {
-          out.push(await renderInline(node.children, resolver, format));
-        }
-        break;
-    }
-  }
-
-  return out.join("");
+function renderTable(rows: TableRowModel<string>[]): string {
+  const html = rows
+    .map((row) => {
+      const tag = row.header ? "th" : "td";
+      const cells = row.cells.map((inline) => `<${tag}>${inline.join("")}</${tag}>`).join("");
+      return `<tr>${cells}</tr>`;
+    })
+    .join("");
+  return `<table>${html}</table>`;
 }
 
 function wrapText(text: string, format: InlineFormat): string {
@@ -196,33 +86,19 @@ function wrapText(text: string, format: InlineFormat): string {
   return out;
 }
 
-async function renderImage(node: MdNode, resolver: ImageResolver): Promise<string> {
-  const isWiki = node.type === "wikiImage";
-  const linkpath: string = isWiki ? String(node.linkpath ?? "") : String(node.url ?? "");
-  const displayName = shortName(linkpath) || "空图片路径";
-
-  if (!linkpath) return missingHtml(displayName);
-
-  const lookup = await resolver.resolve(linkpath);
-  if (!lookup.image) return missingHtml(displayName);
-
-  const { meta, bytes } = lookup.image;
+function renderImage(image: ResolvedInlineImage): string {
+  const { ref, meta, bytes } = image;
   const fmt = String(meta.format);
   const mime = fmt === "svg" ? "svg+xml" : fmt === "jpg" ? "jpeg" : fmt;
   const base64 = Buffer.from(bytes).toString("base64");
-  const size =
-    isWiki && (node.width || node.height)
-      ? `${node.width ? ` width="${Number(node.width)}"` : ""}${node.height ? ` height="${Number(node.height)}"` : ""}`
-      : "";
+  const size = ref.width || ref.height
+    ? `${ref.width ? ` width="${ref.width}"` : ""}${ref.height ? ` height="${ref.height}"` : ""}`
+    : "";
 
-  return `<img src="data:image/${mime};base64,${base64}"${size} alt="${escapeHtml(displayName)}" />`;
+  return `<img src="data:image/${mime};base64,${base64}"${size} alt="${escapeHtml(ref.displayName)}" />`;
 }
 
-function missingHtml(name: string): string {
-  return `<span class="pdf-missing">【图片缺失：${escapeHtml(name)}】</span>`;
-}
-
-/* ============================ 样式与小工具 ============================ */
+/* ============================ 样式 ============================ */
 
 const PRINT_CSS = `
 @page { size: A4; margin: 20mm; }
@@ -251,17 +127,3 @@ img { max-width: 100%; height: auto; }
 .pdf-missing { color: #c00000; font-weight: 600; }
 hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }
 `;
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function shortName(path: string): string {
-  const clean = path.split("#")[0].split("?")[0];
-  const index = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
-  return index >= 0 ? clean.slice(index + 1) : clean;
-}

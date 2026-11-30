@@ -1,0 +1,171 @@
+/**
+ * 设置面板：Alpine.js（CSP 构建）管理交互状态。
+ * 状态方法只调插件实例的设置/更新接口，不在这里放网络与渲染逻辑。
+ */
+import { App, Notice, PluginSettingTab } from "obsidian";
+import Alpine from "@alpinejs/csp";
+import type ObPluginPlugin from "../main";
+import { installRelease, reloadPlugin } from "../updater";
+import type { ConflictMode } from "./config";
+import { TEMPLATE } from "./template";
+
+/** Alpine 组件状态 */
+interface SettingsState {
+  badge: string;
+  autoCheck: boolean;
+  busy: boolean;
+  statusText: string;
+  statusState: "idle" | "checking" | "ok" | "update" | "error";
+  /** 检查到的新版本号，没有则为空 */
+  latest: string;
+  /** 默认导出目录（输入框绑定） */
+  exportFolder: string;
+  /** 同名文件处理方式（下拉框绑定） */
+  conflictMode: ConflictMode;
+  /** 自定义下拉菜单是否展开 */
+  conflictOpen: boolean;
+  $watch?(path: string, callback: (value: boolean) => void): void;
+  init(): void;
+  check(): Promise<void>;
+  update(): Promise<void>;
+  primaryAction(): Promise<void>;
+  persistFolder(): Promise<void>;
+  toggleConflictMenu(): void;
+  closeConflictMenu(): void;
+  chooseConflict(mode: string): Promise<void>;
+}
+
+export class ObPluginSettingTab extends PluginSettingTab {
+  private readonly plugin: ObPluginPlugin;
+
+  constructor(app: App, plugin: ObPluginPlugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display(): void {
+    const { containerEl } = this;
+    containerEl.empty();
+
+    const root = containerEl.createDiv();
+    root.innerHTML = TEMPLATE;
+
+    // 每次 display 前重新注册，保证拿到最新的插件实例与设置
+    Alpine.data("obpluginSettings", () => this.createState());
+    Alpine.initTree(root);
+  }
+
+  hide(): void {
+    Alpine.destroyTree(this.containerEl);
+  }
+
+  private createState(): SettingsState {
+    const plugin = this.plugin;
+    const currentVersion = plugin.manifest.version;
+
+    return {
+      badge: `v${currentVersion}`,
+      autoCheck: plugin.settings.autoCheckUpdates,
+      busy: false,
+      statusText: "尚未检查更新",
+      statusState: "idle",
+      latest: "",
+      exportFolder: plugin.settings.exportModule.folder,
+      conflictMode: plugin.settings.exportModule.conflictMode,
+      conflictOpen: false,
+
+      init(this: SettingsState): void {
+        // x-model 改动后写回插件设置
+        this.$watch?.("autoCheck", (value: boolean) => {
+          plugin.settings.autoCheckUpdates = value;
+          void plugin.saveSettings();
+        });
+      },
+
+      async check(this: SettingsState): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        this.statusState = "checking";
+        this.statusText = "正在检查…";
+        this.latest = "";
+
+        // 面板里是用户主动触发，传 false 让「已是最新 / 检查失败」可见
+        const result = await plugin.checkForUpdates(false);
+
+        this.busy = false;
+        if (result.state === "update") {
+          this.latest = result.latest ?? "";
+          this.statusState = "update";
+          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}）`;
+        } else if (result.state === "latest") {
+          this.statusState = "ok";
+          this.statusText = `已是最新版本（${currentVersion}）`;
+        } else {
+          this.statusState = "error";
+          this.statusText = `检查失败：${result.message ?? "未知错误"}`;
+        }
+      },
+
+      async update(this: SettingsState): Promise<void> {
+        if (this.busy || !this.latest) return;
+        this.busy = true;
+        this.statusText = "正在下载更新…";
+
+        try {
+          await installRelease(plugin.app, plugin, this.latest, (progress) => {
+            this.statusText = `正在下载 ${progress.file}（${progress.index}/${progress.total}）…`;
+          });
+          this.statusState = "ok";
+          this.statusText = `已更新到 ${this.latest}，正在重新加载插件…`;
+          new Notice(`ObPlugin 已更新到 ${this.latest}，正在重新加载插件…`, 3000);
+          // 等文件写入稳定后只重载本插件，不重启整个 Obsidian
+          window.setTimeout(() => {
+            // 热重载若未真正发生，按钮必须可再次点击，否则会永久禁用
+            this.busy = false;
+            void reloadPlugin(plugin.app, plugin);
+          }, 600);
+        } catch (error) {
+          this.busy = false;
+          const message = error instanceof Error ? error.message : String(error);
+          this.statusState = "error";
+          this.statusText = `更新失败：${message}`;
+          new Notice(`ObPlugin 更新失败：${message}`, 8000);
+        }
+      },
+
+      async primaryAction(this: SettingsState): Promise<void> {
+        await this.check();
+        // 检查到新版本就直接更新，无需二次点击
+        if (this.statusState === "update") {
+          await this.update();
+        }
+      },
+
+      async persistFolder(this: SettingsState): Promise<void> {
+        const value = this.exportFolder.trim().replace(/^\/+|\/+$/g, "");
+        this.exportFolder = value;
+        plugin.settings.exportModule.folder = value;
+        await plugin.saveSettings();
+        new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
+      },
+
+      toggleConflictMenu(this: SettingsState): void {
+        this.conflictOpen = !this.conflictOpen;
+      },
+
+      closeConflictMenu(this: SettingsState): void {
+        this.conflictOpen = false;
+      },
+
+      async chooseConflict(this: SettingsState, mode: string): Promise<void> {
+        this.conflictOpen = false;
+        const next: ConflictMode = mode === "rename" ? "rename" : "overwrite";
+        if (next === this.conflictMode) return;
+        this.conflictMode = next;
+        plugin.settings.exportModule.conflictMode = next;
+        await plugin.saveSettings();
+        new Notice(next === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
+      },
+    };
+  }
+}

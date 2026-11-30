@@ -1,0 +1,14 @@
+/** 设置模块对外入口：保持 main.ts 的 `import ... from "./settings"` 不变 */
+export {
+  DEFAULT_SETTINGS,
+  SETTINGS_SCHEMA_VERSION,
+  normalizeSettings,
+} from "./config";
+export type {
+  ConflictMode,
+  ExportModuleSettings,
+  ObPluginSettings,
+  UpdateCheckResult,
+} from "./config";
+export { fetchLatestVersion, compareVersion } from "./update";
+export { ObPluginSettingTab } from "./tab";

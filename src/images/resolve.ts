@@ -14,7 +14,7 @@ import { readImageMeta, type ImageMeta } from "./meta";
 
 export interface ResolvedImage {
   file: TFile;
-  /** 图片二进制，直接嵌入 docx */
+  /** 图片二进制，供 DOCX ImageRun / PDF data URI 使用 */
   bytes: Uint8Array;
   meta: ImageMeta;
 }
@@ -57,9 +57,11 @@ export class ImageResolver {
       // 【必须】走 Vault API，兼容 Obsidian 沙箱与移动端路径
       const buffer = await this.app.vault.readBinary(file);
       const bytes = new Uint8Array(buffer);
+      // 只做格式识别，不在这里限制「哪些格式能用」——那是各渲染后端的能力，
+      // 否则 PDF 里 Chromium 本来能渲染的 WebP/SVG 也会被误判为不可用。
       const meta = readImageMeta(bytes);
       if (!meta) {
-        return { error: "图片格式无法嵌入 docx（仅支持 png/jpg/gif/bmp，可先转换格式）" };
+        return { error: "无法识别图片格式或文件已损坏（支持 png/jpg/gif/bmp/webp/svg）" };
       }
       return { image: { file, bytes, meta } };
     } catch (error) {

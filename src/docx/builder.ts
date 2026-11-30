@@ -1,9 +1,8 @@
 /**
- * 【docx 文档构造层】
- * 把 mdast 语法树映射为 docx 文档对象：
- *   - 块级：标题(#~######) / 段落 / 无序列表 / 有序列表 / 表格 / 代码块 / 引用 / 分割线
- *   - 行内：文本 / 粗体 / 斜体 / 删除线 / 行内代码 / 图片（含 wiki 图片）
- * 本层只做结构转换，不读写文件；图片查找见 images/resolve.ts，保存见 save.ts。
+ * 【DOCX 渲染后端】
+ * 只负责把共享遍历层产出的语义事件转成 docx 对象；节点分派、行内格式、
+ * 列表/表格结构、图片查找都在 render/walk.ts 里，与 PDF 后端共用。
+ * 本层不读写文件；保存见 save.ts。
  */
 import {
   AlignmentType,
@@ -20,7 +19,17 @@ import {
   WidthType,
 } from "docx";
 import type { Root } from "mdast";
+import { DOCX_IMAGE_FORMATS } from "../images/meta";
 import type { ImageResolver } from "../images/resolve";
+import type { ResolvedInlineImage } from "../render/image";
+import type { InlineFormat } from "../render/types";
+import {
+  walkRoot,
+  type ParagraphOptions,
+  type Renderer,
+  type TableRowModel,
+  type WalkContext,
+} from "../render/walk";
 
 /* ============================ 可微调常量 ============================ */
 
@@ -53,15 +62,11 @@ export interface BuildResult {
   missing: MissingImage[];
 }
 
-interface RenderContext {
-  resolver: ImageResolver;
-  missing: MissingImage[];
-}
-
 type DocBlock = Paragraph | Table;
 type DocRun = TextRun | ImageRun;
 type HeadingLevelValue = (typeof HeadingLevel)[keyof typeof HeadingLevel];
-type MdNode = any; // mdast 节点（docx 自带的 TableRow 等同名类型易冲突，这里用 any 简化）
+/** docx 的 ImageRun 只接受这四种格式 */
+type DocxImageType = "png" | "jpg" | "gif" | "bmp";
 
 /** 入口：把整篇 mdast 转成 docx Document */
 export async function buildDocument(
@@ -69,18 +74,15 @@ export async function buildDocument(
   resolver: ImageResolver,
   title: string,
 ): Promise<BuildResult> {
-  const ctx: RenderContext = { resolver, missing: [] };
-  const children: DocBlock[] = [];
+  const missing: MissingImage[] = [];
+  const ctx: WalkContext = {
+    resolver,
+    // DOCX 不能嵌 WebP/SVG：交给共享层按「缺失」统一处理，PDF 后端不做此过滤
+    accept: (meta) => DOCX_IMAGE_FORMATS.has(meta.format),
+    onMissing: (report) => missing.push({ linkpath: report.linkpath, reason: report.reason }),
+  };
 
-  for (const node of root.children as MdNode[]) {
-    try {
-      await renderBlock(node, ctx, children);
-    } catch (error) {
-      // 单个块转换失败不影响整篇导出
-      console.warn("[docx-image-export] 跳过无法转换的块：", node, error);
-    }
-  }
-
+  const children = await walkRoot<DocBlock, DocRun>(root, ctx, createDocxRenderer());
   if (children.length === 0) {
     children.push(new Paragraph({ children: [new TextRun("（空笔记）")] }));
   }
@@ -119,272 +121,53 @@ export async function buildDocument(
     ],
   });
 
-  return { doc, missing: ctx.missing };
+  return { doc, missing };
 }
 
-/* ============================ 块级渲染 ============================ */
+/* ============================ Renderer 实现 ============================ */
 
-async function renderBlock(node: MdNode, ctx: RenderContext, out: DocBlock[]): Promise<void> {
-  switch (node.type) {
-    case "heading": {
-      const runs = await renderInline(node.children ?? [], ctx, {});
-      out.push(
-        new Paragraph({
-          children: runs,
-          heading: headingLevel(node.depth),
-          // 段落级大纲级别：部分阅读器（WPS）不读样式里的 outlineLvl，必须落在段落上
-          outlineLevel: Math.min(node.depth, 6) - 1,
-        }),
-      );
-      break;
-    }
+function createDocxRenderer(): Renderer<DocBlock, DocRun> {
+  return {
+    /* ---------- 行内 ---------- */
+    text: (value, format) => makeTextRun(value, format),
+    inlineCode: (value, format) =>
+      new TextRun({
+        text: value,
+        font: CODE_FONT,
+        size: 18,
+        color: "A31515",
+        bold: format.bold,
+        italics: format.italics,
+      }),
+    lineBreak: () => new TextRun({ break: 1 }),
+    image: (image) => renderImage(image),
+    missing: (label) => new TextRun({ text: label, bold: true, color: MISSING_COLOR }),
 
-    case "paragraph": {
-      const runs = await renderInline(node.children ?? [], ctx, {});
-      // 整段只有一张图片时居中显示，更像文档里的插图
-      const onlyImage = runs.length === 1 && runs[0] instanceof ImageRun;
-      out.push(
-        new Paragraph({
-          children: runs,
-          alignment: onlyImage ? AlignmentType.CENTER : undefined,
-        }),
-      );
-      break;
-    }
-
-    case "list":
-      await renderList(node, 0, ctx, out);
-      break;
-
-    case "table":
-      out.push(await renderTable(node, ctx));
-      break;
-
-    case "blockquote": {
-      for (const child of node.children ?? []) {
-        if (child.type === "paragraph") {
-          const runs = await renderInline(child.children ?? [], ctx, {});
-          out.push(
-            new Paragraph({
-              children: runs,
-              indent: { left: 480 },
-              spacing: { after: 60 },
-            }),
-          );
-        } else {
-          await renderBlock(child, ctx, out);
-        }
-      }
-      break;
-    }
-
-    case "code": {
-      // 代码块按行输出，保留换行，使用等宽字体 + 浅灰底
-      const lines: string[] = String(node.value ?? "").split("\n");
-      const runs: TextRun[] = [];
-      lines.forEach((line, index) => {
-        if (index > 0) runs.push(new TextRun({ break: 1 }));
-        runs.push(new TextRun({ text: line, font: CODE_FONT, size: 18, color: "333333" }));
-      });
-      out.push(
-        new Paragraph({
-          children: runs,
-          shading: { type: ShadingType.CLEAR, fill: "F5F5F5" },
-          spacing: { before: 80, after: 120 },
-        }),
-      );
-      break;
-    }
-
-    case "thematicBreak":
-      out.push(
-        new Paragraph({
-          children: [],
-          border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "CCCCCC", space: 1 } },
-          spacing: { before: 120, after: 120 },
-        }),
-      );
-      break;
-
-    // YAML 前置元数据、链接定义、脚注定义、内嵌 HTML 不进入 Word 正文
-    case "yaml":
-    case "definition":
-    case "footnoteDefinition":
-    case "html":
-      break;
-
-    default: {
-      // 兜底：未知块级节点若带纯文本则按段落输出，避免内容丢失
-      const text = node.value;
-      if (typeof text === "string" && text.trim()) {
-        out.push(new Paragraph({ children: [new TextRun(text)] }));
-      }
-      break;
-    }
-  }
-}
-
-/** 列表：用文本前缀 + 缩进模拟，不依赖 numbering.xml，渲染结果稳定可控 */
-async function renderList(node: MdNode, level: number, ctx: RenderContext, out: DocBlock[]): Promise<void> {
-  const bullets = ["•", "◦", "▪"];
-  let index = typeof node.start === "number" ? node.start : 1;
-
-  for (const item of node.children ?? []) {
-    const marker = node.ordered ? `${index}. ` : `${bullets[level % bullets.length]} `;
-    const left = 420 * (level + 1);
-    let firstBlock = true;
-
-    for (const child of item.children ?? []) {
-      if (child.type === "list") {
-        // 嵌套列表：层级 +1 继续渲染
-        await renderList(child, level + 1, ctx, out);
-        firstBlock = false;
-        continue;
-      }
-
-      if (child.type === "paragraph") {
-        const runs = await renderInline(child.children ?? [], ctx, {});
-        out.push(
-          new Paragraph({
-            children: firstBlock ? [new TextRun(marker), ...runs] : runs,
-            indent: firstBlock ? { left, hanging: 260 } : { left },
-            spacing: { after: 40 },
-          }),
-        );
-        firstBlock = false;
-      } else {
-        // 列表项里的代码块/表格等，交给通用块渲染
-        await renderBlock(child, ctx, out);
-        firstBlock = false;
-      }
-    }
-
-    if (node.ordered) index++;
-  }
-}
-
-/** 表格：通栏 + 细灰边框，首行为表头（加粗、浅灰底、跨页重复） */
-async function renderTable(node: MdNode, ctx: RenderContext): Promise<Table> {
-  const rows: TableRow[] = [];
-  const mdRows: MdNode[] = node.children ?? [];
-
-  for (let rowIndex = 0; rowIndex < mdRows.length; rowIndex++) {
-    const isHeader = rowIndex === 0;
-    const cells: TableCell[] = [];
-
-    for (const cell of mdRows[rowIndex].children ?? []) {
-      const paragraphs: Paragraph[] = [];
-
-      for (const block of cell.children ?? []) {
-        if (block.type === "paragraph") {
-          const runs = await renderInline(block.children ?? [], ctx, { bold: isHeader });
-          paragraphs.push(new Paragraph({ children: runs }));
-        } else {
-          // 单元格内其他块级内容压平成行内文本
-          const runs = await renderInline([block], ctx, { bold: isHeader });
-          if (runs.length > 0) paragraphs.push(new Paragraph({ children: runs }));
-        }
-      }
-
-      cells.push(
-        new TableCell({
-          children: paragraphs.length > 0 ? paragraphs : [new Paragraph({ children: [] })],
-          shading: isHeader ? { type: ShadingType.CLEAR, fill: "EFEFEF" } : undefined,
-          margins: { top: 60, bottom: 60, left: 120, right: 120 },
-        }),
-      );
-    }
-
-    rows.push(new TableRow({ children: cells, tableHeader: isHeader }));
-  }
-
-  return new Table({
-    rows,
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    borders: {
-      top: tableBorder(),
-      bottom: tableBorder(),
-      left: tableBorder(),
-      right: tableBorder(),
-      insideHorizontal: tableBorder(),
-      insideVertical: tableBorder(),
-    },
-  });
-}
-
-/* ============================ 行内渲染 ============================ */
-
-interface InlineFormat {
-  bold?: boolean;
-  italics?: boolean;
-  strike?: boolean;
-  underline?: boolean;
-}
-
-/** 把行内节点渲染成 TextRun / ImageRun 序列 */
-async function renderInline(nodes: MdNode[], ctx: RenderContext, format: InlineFormat): Promise<DocRun[]> {
-  const runs: DocRun[] = [];
-
-  for (const node of nodes) {
-    switch (node.type) {
-      case "text":
-        if (node.value) runs.push(makeTextRun(node.value, format));
-        break;
-
-      case "strong":
-        runs.push(...(await renderInline(node.children ?? [], ctx, { ...format, bold: true })));
-        break;
-
-      case "emphasis":
-        runs.push(...(await renderInline(node.children ?? [], ctx, { ...format, italics: true })));
-        break;
-
-      case "delete":
-        runs.push(...(await renderInline(node.children ?? [], ctx, { ...format, strike: true })));
-        break;
-
-      case "inlineCode":
-        runs.push(
-          new TextRun({
-            text: node.value ?? "",
-            font: CODE_FONT,
-            size: 18,
-            color: "A31515",
-            bold: format.bold,
-            italics: format.italics,
-          }),
-        );
-        break;
-
-      case "link":
-        // 链接保留文字（加下划线）；不生成 Word 超链接域，保证兼容性
-        runs.push(...(await renderInline(node.children ?? [], ctx, { ...format, underline: true })));
-        break;
-
-      case "break":
-        runs.push(new TextRun({ break: 1 }));
-        break;
-
-      case "image":
-      case "wikiImage":
-        runs.push(await renderImage(node, ctx));
-        break;
-
-      // 行内 HTML 等不输出
-      case "html":
-        break;
-
-      default:
-        if (typeof node.value === "string" && node.value) {
-          runs.push(makeTextRun(node.value, format));
-        } else if (Array.isArray(node.children)) {
-          runs.push(...(await renderInline(node.children, ctx, format)));
-        }
-        break;
-    }
-  }
-
-  return runs;
+    /* ---------- 块级 ---------- */
+    heading: (depth, inline) => [
+      new Paragraph({
+        children: inline,
+        heading: headingLevel(depth),
+        // 段落级大纲级别：部分阅读器（WPS）不读样式里的 outlineLvl，必须落在段落上
+        outlineLevel: depth - 1,
+      }),
+    ],
+    paragraph: (inline, options) => [renderParagraph(inline, options)],
+    code: (value) => [renderCode(value)],
+    thematicBreak: () => [
+      new Paragraph({
+        children: [],
+        border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "CCCCCC", space: 1 } },
+        spacing: { before: 120, after: 120 },
+      }),
+    ],
+    // 引用块缩进已在 paragraph 上加好，这里直接展开
+    blockquote: (children) => children,
+    // 列表用「文本前缀 + 缩进」模拟，展开成扁平 Paragraph 序列
+    list: (items) => items.flatMap((item) => item.blocks),
+    table: (rows) => [renderTable(rows)],
+    fallbackText: (text) => [new Paragraph({ children: [new TextRun(text)] })],
+  };
 }
 
 function makeTextRun(text: string, format: InlineFormat): TextRun {
@@ -398,45 +181,87 @@ function makeTextRun(text: string, format: InlineFormat): TextRun {
 }
 
 /**
- * 【图片节点渲染】
- * 标准 markdown 图片取 node.url；wiki 图片取 node.linkpath（可能带显式宽高）。
- * 找不到图片或格式不支持时，输出红色文字提示，绝不让整篇导出崩溃。
+ * 段落统一构造：引用块 / 列表项 / 普通段落三种形态由 options 区分。
+ * 整段只有一张图片时居中显示，更像文档里的插图。
  */
-async function renderImage(node: MdNode, ctx: RenderContext): Promise<TextRun | ImageRun> {
-  const isWiki = node.type === "wikiImage";
-  const linkpath: string = isWiki ? String(node.linkpath ?? "") : String(node.url ?? "");
-  const displayName = shortName(linkpath) || "(空图片路径)";
-
-  if (!linkpath) {
-    ctx.missing.push({ linkpath: "", reason: "图片路径为空" });
-    return missingRun(displayName);
+function renderParagraph(runs: DocRun[], options: ParagraphOptions): Paragraph {
+  if (options.blockquote) {
+    return new Paragraph({ children: runs, indent: { left: 480 }, spacing: { after: 60 } });
   }
 
-  const lookup = await ctx.resolver.resolve(linkpath);
-  if (!lookup.image) {
-    ctx.missing.push({ linkpath, reason: lookup.error ?? "未知原因" });
-    return missingRun(displayName);
+  if (options.indentLevel !== undefined) {
+    const left = 420 * (options.indentLevel + 1);
+    const children = options.bullet ? [new TextRun(options.bullet), ...runs] : runs;
+    return new Paragraph({
+      children,
+      indent: options.bullet ? { left, hanging: 260 } : { left },
+      spacing: { after: 40 },
+    });
   }
 
-  const { meta, bytes } = lookup.image;
-  const size = computeImageSize(
-    meta.width,
-    meta.height,
-    isWiki ? node.width : undefined,
-    isWiki ? node.height : undefined,
-  );
-
-  return new ImageRun({
-    type: meta.format,
-    data: bytes,
-    transformation: { width: size.width, height: size.height },
-    altText: { name: displayName, description: linkpath, title: displayName },
+  const onlyImage = options.onlyImage && runs.length === 1 && runs[0] instanceof ImageRun;
+  return new Paragraph({
+    children: runs,
+    alignment: onlyImage ? AlignmentType.CENTER : undefined,
   });
 }
 
-/** 缺失图片的文字提示（红色加粗） */
-function missingRun(name: string): TextRun {
-  return new TextRun({ text: `【图片缺失：${name}】`, bold: true, color: MISSING_COLOR });
+/** 代码块按行输出，保留换行，使用等宽字体 + 浅灰底 */
+function renderCode(value: string): Paragraph {
+  const runs: TextRun[] = [];
+  value.split("\n").forEach((line, index) => {
+    if (index > 0) runs.push(new TextRun({ break: 1 }));
+    runs.push(new TextRun({ text: line, font: CODE_FONT, size: 18, color: "333333" }));
+  });
+  return new Paragraph({
+    children: runs,
+    shading: { type: ShadingType.CLEAR, fill: "F5F5F5" },
+    spacing: { before: 80, after: 120 },
+  });
+}
+
+/** 表格：通栏 + 细灰边框，首行为表头（加粗、浅灰底、跨页重复） */
+function renderTable(rows: TableRowModel<DocRun>[]): Table {
+  const tableRows = rows.map(
+    (row) =>
+      new TableRow({
+        children: row.cells.map(
+          (runs) =>
+            new TableCell({
+              children: [new Paragraph({ children: runs })],
+              shading: row.header ? { type: ShadingType.CLEAR, fill: "EFEFEF" } : undefined,
+              margins: { top: 60, bottom: 60, left: 120, right: 120 },
+            }),
+        ),
+        tableHeader: row.header,
+      }),
+  );
+
+  return new Table({
+    rows: tableRows,
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: tableBorder(),
+      bottom: tableBorder(),
+      left: tableBorder(),
+      right: tableBorder(),
+      insideHorizontal: tableBorder(),
+      insideVertical: tableBorder(),
+    },
+  });
+}
+
+/** 图片节点 → ImageRun；格式已被共享层过滤，这里只做尺寸与 alt 处理 */
+function renderImage(image: ResolvedInlineImage): DocRun {
+  const { ref, meta, bytes } = image;
+  const size = computeImageSize(meta.width, meta.height, ref.width, ref.height);
+
+  return new ImageRun({
+    type: meta.format as DocxImageType,
+    data: bytes,
+    transformation: { width: size.width, height: size.height },
+    altText: { name: ref.displayName, description: ref.linkpath, title: ref.displayName },
+  });
 }
 
 /**
@@ -502,11 +327,4 @@ function headingStyle(level: number) {
 
 function tableBorder() {
   return { style: BorderStyle.SINGLE, size: 4, color: "999999" };
-}
-
-/** 从链接里取文件名，用于提示文字 */
-function shortName(path: string): string {
-  const clean = path.split("#")[0].split("?")[0];
-  const index = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
-  return index >= 0 ? clean.slice(index + 1) : clean;
 }

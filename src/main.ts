@@ -1,7 +1,7 @@
 /**
  * 插件主入口。
- * 注册命令「导出当前笔记为内嵌图片DOCX」与设置面板（含检查更新）。
- * 流水线：读取笔记 → markdown 解析 → 图片解析 → docx 构造 → 打包 → 另存为。
+ * 注册命令「导出当前笔记为内嵌图片 DOCX」「导出当前笔记为 PDF」与设置面板（含检查更新）。
+ * 流水线：读取笔记 → markdown 解析 → 图片解析 → 共享渲染层 → 打包 → 保存。
  */
 import { Notice, Plugin, TFile } from "obsidian";
 import { Packer } from "docx";
@@ -11,16 +11,17 @@ import { ImageResolver } from "./images/resolve";
 import { saveDocx, saveDocxToFolder, savePdf } from "./save";
 import { renderPdf } from "./pdf/export";
 import {
-  DEFAULT_SETTINGS,
   ObPluginSettingTab,
   type ObPluginSettings,
   type UpdateCheckResult,
   compareVersion,
   fetchLatestVersion,
+  normalizeSettings,
 } from "./settings";
 
 export default class ObPluginPlugin extends Plugin {
-  settings: ObPluginSettings = { ...DEFAULT_SETTINGS };
+  // 用 normalizeSettings(null) 生成初始值，避免与 DEFAULT_SETTINGS 共享嵌套对象引用
+  settings: ObPluginSettings = normalizeSettings(null);
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -59,7 +60,8 @@ export default class ObPluginPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    // 深合并 + 旧结构迁移，保证 settings 永远是完整可用的当前结构
+    this.settings = normalizeSettings(await this.loadData());
   }
 
   async saveSettings(): Promise<void> {
@@ -67,17 +69,14 @@ export default class ObPluginPlugin extends Plugin {
   }
 
   /**
-   * 检查 GitHub 最新版本。
-   * @param silent 为 true 时只在发现新版本或出错时提示，避免启动时打扰
+   * 检查最新版本。
+   * @param silent 为 true 时只在发现新版本时提示（启动自动检查用），面板主动检查传 false
    */
   async checkForUpdates(silent: boolean): Promise<UpdateCheckResult> {
     const currentVersion = this.manifest.version;
     try {
       const latest = await fetchLatestVersion();
       if (!latest) return { state: "error", message: "未获取到版本号" };
-
-      this.settings.lastCheckAt = Date.now();
-      await this.saveSettings();
 
       if (compareVersion(latest, currentVersion) > 0) {
         new Notice(`ObPlugin 发现新版本 ${latest}，可在设置面板中更新`, 8000);
@@ -89,6 +88,14 @@ export default class ObPluginPlugin extends Plugin {
       const message = error instanceof Error ? error.message : String(error);
       if (!silent) new Notice(`检查更新失败：${message}`, 8000);
       return { state: "error", message };
+    } finally {
+      // 成功或失败都记录本次尝试，避免网络失败时每次启动都重跑 4 个请求
+      this.settings.lastCheckAt = Date.now();
+      try {
+        await this.saveSettings();
+      } catch (error) {
+        console.warn("[obplugin] 保存检查时间失败", error);
+      }
     }
   }
 
@@ -113,8 +120,8 @@ export default class ObPluginPlugin extends Plugin {
 
       // 5) 保存：配置了默认目录就直接写入，否则弹系统另存为
       const fileName = `${file.basename}.docx`;
-      const exportFolder = this.settings.exportFolder.trim();
-      const overwrite = this.settings.conflictMode === "overwrite";
+      const exportFolder = this.settings.exportModule.folder.trim();
+      const overwrite = this.settings.exportModule.conflictMode === "overwrite";
       const result = exportFolder
         ? await saveDocxToFolder(this.app, bytes, fileName, exportFolder, overwrite)
         : await saveDocx(this.app, bytes, fileName, overwrite);
@@ -126,7 +133,7 @@ export default class ObPluginPlugin extends Plugin {
       const savedPath = result.path;
 
       if (missing.length > 0) {
-        console.warn("[docx-image-export] 未嵌入的图片：", missing);
+        console.warn("[obplugin] 未嵌入的图片：", missing);
         new Notice(
           `${action}：${savedPath}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
           12000,
@@ -135,7 +142,7 @@ export default class ObPluginPlugin extends Plugin {
         new Notice(`${action}：${savedPath}`, 6000);
       }
     } catch (error) {
-      console.error("[docx-image-export] 导出失败", error);
+      console.error("[obplugin] 导出 DOCX 失败", error);
       new Notice(`导出失败：${error instanceof Error ? error.message : String(error)}`, 12000);
     } finally {
       progress.hide();
@@ -152,8 +159,14 @@ export default class ObPluginPlugin extends Plugin {
       const resolver = new ImageResolver(this.app, file.path);
       const bytes = await renderPdf(tree, resolver, file.basename);
 
-      const overwrite = this.settings.conflictMode === "overwrite";
-      const result = await savePdf(this.app, bytes, `${file.basename}.pdf`, this.settings.exportFolder, overwrite);
+      const overwrite = this.settings.exportModule.conflictMode === "overwrite";
+      const result = await savePdf(
+        this.app,
+        bytes,
+        `${file.basename}.pdf`,
+        this.settings.exportModule.folder,
+        overwrite,
+      );
       if (!result) {
         new Notice("已取消导出");
         return;
