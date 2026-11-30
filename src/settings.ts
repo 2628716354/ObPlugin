@@ -26,15 +26,24 @@ export interface UpdateCheckResult {
   message?: string;
 }
 
-/** 从 Gitee raw 的 manifest 读版本号（国内直连，无接口限额） */
+/**
+ * 从 Gitee API 读 main 分支 manifest 的版本号。
+ * 不用 raw 地址是因为 raw 走 CDN 缓存，刚发版时会读到旧版本。
+ */
 async function fetchVersionFromGitee(): Promise<string> {
-  // 追加时间戳绕开 CDN 缓存，否则 main 分支可能读到旧版本
   const response = await requestUrl({
-    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json?t=${Date.now()}`,
+    url: `https://gitee.com/api/v5/repos/${GITEE_REPO}/contents/manifest.json?ref=main`,
     throw: false,
   });
   if (response.status !== 200) throw new Error(`Gitee 返回 ${response.status}`);
-  const version = (JSON.parse(response.text) as { version?: string }).version ?? "";
+
+  const payload = response.json as { encoding?: string; content?: string } | undefined;
+  if (!payload?.content) throw new Error("Gitee 响应缺少 content");
+
+  const binary = atob(payload.content.replace(/\s/g, ""));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const text = new TextDecoder().decode(bytes);
+  const version = (JSON.parse(text) as { version?: string }).version ?? "";
   if (!version) throw new Error("Gitee manifest 缺少 version 字段");
   return version.trim();
 }
