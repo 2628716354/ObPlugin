@@ -122,13 +122,28 @@ export async function fetchLatestVersion(): Promise<string> {
   return versions.reduce((best, version) => (compareVersion(version, best) > 0 ? version : best));
 }
 
-/** 语义化版本比较：a > b 返回正数 */
+/**
+ * 语义化版本比较：a > b 返回正数。
+ * 支持 `1.9.7-beta` 这类预发布后缀：主版本号相同时，正式版大于预发布版。
+ */
 export function compareVersion(a: string, b: string): number {
-  const pa = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  const pb = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+  const pa = parseVersion(a);
+  const pb = parseVersion(b);
+  for (let i = 0; i < Math.max(pa.numbers.length, pb.numbers.length); i++) {
+    const diff = (pa.numbers[i] ?? 0) - (pb.numbers[i] ?? 0);
     if (diff !== 0) return diff;
   }
-  return 0;
+  if (pa.prerelease === pb.prerelease) return 0;
+  if (!pa.prerelease) return 1;
+  if (!pb.prerelease) return -1;
+  return pa.prerelease.localeCompare(pb.prerelease);
+}
+
+function parseVersion(value: string): { numbers: number[]; prerelease: string } {
+  const trimmed = (value ?? "").trim().replace(/^v/i, "");
+  const [core, ...rest] = trimmed.split("-");
+  return {
+    numbers: core.split(".").map((part) => Number.parseInt(part, 10) || 0),
+    prerelease: rest.join("-").toLowerCase(),
+  };
 }

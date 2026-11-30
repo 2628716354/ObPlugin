@@ -48,8 +48,27 @@ function log(message) {
   console.log(`[release] ${message}`);
 }
 
+/** 已完成的发布阶段；失败时用于告知停在哪、怎么续跑 */
+const progress = [];
+
+function step(name) {
+  progress.push(name);
+  log(`▶ ${name}`);
+}
+
+function resumeHint() {
+  if (progress.length === 0) return "";
+  return [
+    "",
+    `已完成阶段：${progress.join(" → ")}`,
+    "继续方式：",
+    "  1. 先 git status 确认工作区状态（版本文件已改动但未提交时，先提交或还原）",
+    "  2. 执行 npm run release -- --no-bump 重试：不升版本号，补推 main/tag、补建 Release、补传附件",
+  ].join("\n");
+}
+
 function fail(message) {
-  console.error(`\n[release] 失败：${message}\n`);
+  console.error(`\n[release] 失败：${message}${resumeHint()}\n`);
   process.exit(1);
 }
 
@@ -131,6 +150,44 @@ function parseRepoSlug(url) {
   const match = /github\.com[:/]+([^/]+)\/([^/]+)$/.exec(cleaned);
   if (!match) fail(`无法从地址解析 owner/repo：${url}`);
   return { owner: match[1], repo: match[2] };
+}
+
+/**
+ * 发布前预检双远端可达（带超时）。
+ * 先在本地就把「网络 / 代理 / 仓库地址」问题暴露出来，避免推完 Gitee 才发现 GitHub 不通，
+ * 留下版本号已升、双仓库不一致的半成品状态。
+ */
+function checkRemotes() {
+  ensureGithubRemote();
+
+  for (const [remote, label] of [
+    [GITEE_REMOTE, "Gitee（origin）"],
+    [GITHUB_REMOTE, "GitHub（github）"],
+  ]) {
+    const result = spawnSync("git", ["ls-remote", "--heads", remote], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+
+    if (result.error) {
+      fail(
+        `${label} 不可达：${result.error.message}\n` +
+          (remote === GITHUB_REMOTE
+            ? 'GitHub 需要代理时可设置：$env:GITHUB_PROXY = "http://127.0.0.1:7897"'
+            : ""),
+      );
+    }
+    if (result.status !== 0) {
+      fail(
+        `${label} 不可达，请先确认网络 / 代理 / 仓库地址：\n${(result.stderr || "").trim()}\n` +
+          (remote === GITHUB_REMOTE
+            ? 'GitHub 需要代理时可设置：$env:GITHUB_PROXY = "http://127.0.0.1:7897"'
+            : ""),
+      );
+    }
+    log(`${label} 可达`);
+  }
 }
 
 /** github.com 的代理：优先环境变量，其次 git config */
@@ -357,12 +414,17 @@ async function main() {
   const options = parseArgs(process.argv.slice(2));
 
   // 1) Token 提前校验，避免推完才失败
+  step("检查 Token 与工作区");
   const token = readGithubToken();
   if (!token) fail(tokenHint());
 
   // 2) 工作区必须干净，保证 tag 指向的内容与 Release 一致
   const dirty = capture("git", ["status", "--porcelain"]);
   if (dirty) fail(`工作区有未提交的改动，请先 git commit：\n${dirty}`);
+
+  // 2.5) 双远端预检：网络 / 代理不可用时提前失败，别推到一半才发现
+  step("预检双远端可达");
+  checkRemotes();
 
   // 3) 计算新版本号
   const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
@@ -388,10 +450,16 @@ async function main() {
   }
 
   // 4) 构建
-  if (!options.skipBuild) build();
+  if (options.skipBuild) {
+    log("跳过构建（--skip-build）");
+  } else {
+    step("构建（tsc + esbuild）");
+    build();
+  }
   if (!existsSync(join(projectRoot, "main.js"))) fail("缺少 main.js，构建可能失败");
 
   // 5) 升版本并提交
+  step("升版本并提交");
   writeVersionFiles(version, manifest, pkg);
   run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
   const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
@@ -402,6 +470,7 @@ async function main() {
   }
 
   // 6) 打 tag
+  step("创建 git tag");
   if (!tagExists) {
     if (run("git", ["tag", "-a", tag, "-m", `Release ${tag}`]) !== 0) fail("创建 tag 失败");
     log(`已创建 tag ${tag}`);
@@ -410,11 +479,11 @@ async function main() {
   // 7) 推送 Gitee（沿用现有凭据）与 GitHub（Token + 可选代理）
   const githubUrl = ensureGithubRemote();
 
-  log(`推送到 ${GITEE_REMOTE} …`);
+  step(`推送 Gitee（${GITEE_REMOTE}）`);
   if (run("git", ["push", GITEE_REMOTE, "main"]) !== 0) fail(`推送 main 到 ${GITEE_REMOTE} 失败`);
   if (run("git", ["push", GITEE_REMOTE, tag]) !== 0) fail(`推送 tag ${tag} 到 ${GITEE_REMOTE} 失败`);
 
-  log(`推送到 ${GITHUB_REMOTE} …`);
+  step(`推送 GitHub（${GITHUB_REMOTE}）`);
   if (pushToGithub(token, ["main"]) !== 0) {
     fail(
       `推送 main 到 ${GITHUB_REMOTE} 失败。\n若提示连接被重置，请确认代理可用：\n` +
@@ -433,12 +502,13 @@ async function main() {
     encoding: "utf8",
   });
   const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
-  log(`创建 GitHub Release ${tag} …`);
+  step("创建 Release 并同步附件");
   const release = await ensureRelease(token, owner, repo, tag, changelog);
   await syncAssets(token, owner, repo, release.id);
 
   // 9) 刷新 jsDelivr 的 CDN 缓存：停留旧版本的客户端只会读 @main/manifest.json，
   //    不刷新的话它会一直拿到旧版本号，检测不到刚发布的新版本。
+  step("刷新 jsDelivr 缓存");
   await purgeJsDelivrCache(owner, repo);
 
   log(`发布完成：${tag}`);

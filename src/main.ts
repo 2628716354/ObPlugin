@@ -122,6 +122,7 @@ export default class ObPluginPlugin extends Plugin {
       label: "PDF",
       extension: "pdf",
       filterName: "PDF 文档",
+      title: "导出为 PDF",
       render: (tree, resolver) => renderPdf(tree, resolver, file.basename),
     });
   }

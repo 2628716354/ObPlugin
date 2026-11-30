@@ -117,7 +117,9 @@ function loadFileWithTimeout(win: any, htmlPath: string): Promise<void> {
 
     win.webContents.once(
       "did-fail-load",
-      (_event: unknown, code: number, description: string) => {
+      (_event: unknown, code: number, description: string, _url: string, isMainFrame: boolean) => {
+        // 只处理主框架失败；子资源失败（极少数情况）不应让整次导出失败
+        if (isMainFrame === false) return;
         if (settled) return;
         settled = true;
         clearTimeout(timer);

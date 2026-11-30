@@ -165,8 +165,12 @@ interface Backup {
   data: ArrayBuffer | null;
 }
 
-/** 写入失败时把已动过的文件恢复到更新前状态 */
-async function rollback(app: App, backups: Backup[], touched: string[]): Promise<void> {
+/**
+ * 写入失败时把已动过的文件恢复到更新前状态。
+ * 返回回滚失败的文件路径：非空说明插件可能处于「新旧混合」状态，必须让用户知道。
+ */
+async function rollback(app: App, backups: Backup[], touched: string[]): Promise<string[]> {
+  const failed: string[] = [];
   for (const backup of backups) {
     if (!touched.includes(backup.path)) continue;
     try {
@@ -177,8 +181,10 @@ async function rollback(app: App, backups: Backup[], touched: string[]): Promise
       }
     } catch (error) {
       console.error("[obplugin] 更新回滚失败：", backup.path, error);
+      failed.push(backup.path);
     }
   }
+  return failed;
 }
 
 /**
@@ -231,8 +237,12 @@ export async function installRelease(
       await app.vault.adapter.writeBinary(path, data);
     }
   } catch (error) {
-    await rollback(app, backups, touched);
+    const failed = await rollback(app, backups, touched);
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`写入更新文件失败（${message}），已回滚到更新前状态`);
+    const rollbackNote =
+      failed.length > 0
+        ? `，以下文件回滚失败：${failed.join("、")}；插件可能处于新旧混合状态，请用 BRAT 重新安装`
+        : "，已回滚到更新前状态";
+    throw new Error(`写入更新文件失败（${message}）${rollbackNote}`);
   }
 }

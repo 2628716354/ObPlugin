@@ -27,6 +27,8 @@ export interface ImageLookup {
 export class ImageResolver {
   /** 同一张图在一篇笔记里可能被引用多次，缓存读取结果 */
   private readonly cache = new Map<string, Promise<ImageLookup>>();
+  /** 全库文件名索引，首次需要兜底查找时建立（一次导出内复用） */
+  private fileIndex: Map<string, TFile[]> | null = null;
 
   constructor(
     private readonly app: App,
@@ -69,6 +71,25 @@ export class ImageResolver {
     }
   }
 
+  /**
+   * 按文件名（小写）建立一次全库索引。
+   * 一篇笔记里多张图片走「全库兜底」时，逐个 `getFiles().filter()` 是 O(文件数 × 图片数)；
+   * 索引与 resolver 生命周期一致（每次导出新建），不会长期缓存导致新增文件不可见。
+   */
+  private getFileIndex(): Map<string, TFile[]> {
+    if (this.fileIndex) return this.fileIndex;
+
+    const index = new Map<string, TFile[]>();
+    for (const file of this.app.vault.getFiles()) {
+      const key = file.name.toLowerCase();
+      const list = index.get(key);
+      if (list) list.push(file);
+      else index.set(key, [file]);
+    }
+    this.fileIndex = index;
+    return index;
+  }
+
   /** 在 Vault 中定位图片文件 */
   private findFile(linkpath: string): TFile | null {
     const dir = dirOf(this.sourcePath);
@@ -103,7 +124,7 @@ export class ImageResolver {
     const wantedName = baseName(linkpath).toLowerCase();
     if (!wantedName) return null;
 
-    const candidates = this.app.vault.getFiles().filter((file) => file.name.toLowerCase() === wantedName);
+    const candidates = [...(this.getFileIndex().get(wantedName) ?? [])];
     if (candidates.length === 0) return null;
     if (candidates.length === 1) return candidates[0];
 

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_SCHEMA_VERSION,
+  normalizeSettings,
+} from "../src/settings/config";
+
+describe("normalizeSettings", () => {
+  it("空值、损坏或非对象输入都回落到完整默认结构", () => {
+    for (const raw of [null, undefined, 0, 42, "broken", [], true]) {
+      const settings = normalizeSettings(raw);
+      expect(settings.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+      expect(settings.autoCheckUpdates).toBe(DEFAULT_SETTINGS.autoCheckUpdates);
+      expect(settings.lastCheckAt).toBe(0);
+      expect(settings.exportModule).toEqual({ folder: "", conflictMode: "overwrite" });
+    }
+  });
+
+  it("迁移旧版扁平字段 exportFolder / conflictMode", () => {
+    const settings = normalizeSettings({
+      exportFolder: "导出/DOCX",
+      conflictMode: "rename",
+      autoCheckUpdates: false,
+      lastCheckAt: 1700000000000,
+    });
+
+    expect(settings.exportModule).toEqual({ folder: "导出/DOCX", conflictMode: "rename" });
+    expect(settings.autoCheckUpdates).toBe(false);
+    expect(settings.lastCheckAt).toBe(1700000000000);
+  });
+
+  it("新命名空间字段优先于旧扁平字段", () => {
+    const settings = normalizeSettings({
+      exportFolder: "旧目录",
+      conflictMode: "rename",
+      exportModule: { folder: "新目录", conflictMode: "overwrite" },
+    });
+
+    expect(settings.exportModule).toEqual({ folder: "新目录", conflictMode: "overwrite" });
+  });
+
+  it("字段类型非法时逐项回落，不影响其他字段", () => {
+    const settings = normalizeSettings({
+      autoCheckUpdates: "yes",
+      lastCheckAt: Number.NaN,
+      exportFolder: 42,
+      conflictMode: "weird",
+    });
+
+    expect(settings.autoCheckUpdates).toBe(true);
+    expect(settings.lastCheckAt).toBe(0);
+    expect(settings.exportModule).toEqual({ folder: "", conflictMode: "overwrite" });
+  });
+
+  it("每次返回独立的 exportModule，不共享默认对象引用", () => {
+    const first = normalizeSettings(null);
+    first.exportModule.folder = "被改过";
+
+    expect(normalizeSettings(null).exportModule.folder).toBe("");
+    expect(DEFAULT_SETTINGS.exportModule.folder).toBe("");
+  });
+});

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "deploy": "node scripts/deploy.mjs",
     "release": "node scripts/release.mjs"
   },
@@ -23,7 +25,8 @@
     "esbuild": "^0.24.0",
     "obsidian": "latest",
     "tslib": "^2.6.3",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^3.2.7"
   },
   "dependencies": {
     "@alpinejs/csp": "^3.17.5",

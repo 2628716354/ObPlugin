@@ -99,8 +99,8 @@ async function saveWithDialog(
       const fs = nodeRequire("fs");
       // 系统对话框已做过覆盖确认，这里只记录是否为覆盖
       const overwrote = Boolean(fs.existsSync(outputPath));
-      // Node 的 writeFileSync 原生支持 Uint8Array，无需再转 Buffer
-      fs.writeFileSync(outputPath, bytes);
+      // 大文件异步写入，避免阻塞渲染进程 UI（Uint8Array 可直接写）
+      await fs.promises.writeFile(outputPath, bytes);
       return { path: outputPath, overwrote };
     }
   }
@@ -219,19 +219,19 @@ async function ensureVaultFolder(app: App, dir: string): Promise<void> {
 }
 
 /** 写入本地磁盘目录（目录不存在时递归创建；overwrite=false 时重名自动加序号） */
-function writeToLocalFolder(
+async function writeToLocalFolder(
   bytes: Uint8Array,
   fileName: string,
   folder: string,
   overwrite = false,
-): SaveResult {
+): Promise<SaveResult> {
   const nodeRequire = getNodeRequire();
   if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
 
   const fs = nodeRequire("fs");
   const path = nodeRequire("path");
 
-  fs.mkdirSync(folder, { recursive: true });
+  await fs.promises.mkdir(folder, { recursive: true });
 
   const { base, ext } = splitName(fileName);
   let target = path.join(folder, `${base}${ext}`);
@@ -243,18 +243,18 @@ function writeToLocalFolder(
   }
 
   const existed = fs.existsSync(target);
-  fs.writeFileSync(target, bytes);
+  await fs.promises.writeFile(target, bytes);
   return { path: target, overwrote: existed };
 }
 
-/* ============================ 小工具 ============================ */
+/* ============================ 小工具（导出供单元测试覆盖） ============================ */
 
-function withExtension(path: string, ext: string): string {
+export function withExtension(path: string, ext: string): string {
   return path.toLowerCase().endsWith(ext) ? path : `${path}${ext}`;
 }
 
 /** 拆出主名与扩展名（无扩展名时 ext 为空串） */
-function splitName(fileName: string): { base: string; ext: string } {
+export function splitName(fileName: string): { base: string; ext: string } {
   const dot = fileName.lastIndexOf(".");
   return dot > 0 ? { base: fileName.slice(0, dot), ext: fileName.slice(dot) } : { base: fileName, ext: "" };
 }
@@ -263,7 +263,7 @@ function splitName(fileName: string): { base: string; ext: string } {
 const UNIX_ABS_PREFIX = /^\/(?:Users|home|Volumes|mnt|var|tmp|private|opt)\//i;
 
 /** 是否为本地绝对路径（Windows 盘符 / UNC / Unix 主目录） */
-function isAbsoluteFolder(value: string): boolean {
+export function isAbsoluteFolder(value: string): boolean {
   if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
   // 只认 /Users/...、/home/... 这类明确的多级路径，避免把 Windows 用户常写的
   // 「/导出/DOCX」（前导斜杠的 Vault 相对路径）误判成本地磁盘根路径。
@@ -271,6 +271,6 @@ function isAbsoluteFolder(value: string): boolean {
 }
 
 /** 去掉 Windows/macOS 文件名中的非法字符 */
-function sanitizeFileName(name: string): string {
+export function sanitizeFileName(name: string): string {
   return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "未命名";
 }
