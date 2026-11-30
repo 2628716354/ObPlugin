@@ -11,8 +11,11 @@
   padding-bottom: var(--size-4-6);
 }
 
-/* 顶部信息卡 */
+/* 卡片 */
 .obplugin-hero {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
   background-color: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
@@ -43,43 +46,58 @@
 }
 
 .obplugin-hero-desc {
-  margin-top: var(--size-4-2);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
-/* 设置卡片 */
-.obplugin-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-3);
-  background-color: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  padding: var(--size-4-4);
-}
-
-.obplugin-row {
+/* 操作行：自动检查开关 + 检查/立即更新按钮 */
+.obplugin-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-4-4);
+  gap: var(--size-4-3);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
 }
 
-.obplugin-row-text {
+.obplugin-switch-group {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
   min-width: 0;
 }
 
 .obplugin-row-title {
-  font-weight: var(--font-medium);
   color: var(--text-normal);
   font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  white-space: nowrap;
 }
 
-.obplugin-row-desc {
-  margin-top: 2px;
+/* 悬浮提示图标 */
+.obplugin-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 50%;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1;
+  cursor: help;
+  user-select: none;
+}
+
+.obplugin-help:hover {
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  border-color: var(--background-modifier-border-hover);
+}
+
+.obplugin-help--inline {
+  margin-left: 2px;
 }
 
 /* 开关 */

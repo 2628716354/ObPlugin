@@ -104,26 +104,15 @@ const TEMPLATE = `
       <div class="obplugin-badge" x-text="badge"></div>
     </div>
     <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为内嵌图片 DOCX」</div>
-  </div>
 
-  <div class="obplugin-card">
-    <div class="obplugin-row">
-      <div class="obplugin-row-text">
-        <div class="obplugin-row-title">启动时自动检查更新</div>
-        <div class="obplugin-row-desc">发现新版本时弹窗提示，可在本面板内一键更新</div>
-      </div>
-      <label class="obplugin-switch">
-        <input type="checkbox" x-model="autoCheck" />
-        <span class="obplugin-slider"></span>
-      </label>
-    </div>
-  </div>
-
-  <div class="obplugin-card">
-    <div class="obplugin-row">
-      <div class="obplugin-row-text">
-        <div class="obplugin-row-title">版本检查</div>
-        <div class="obplugin-row-desc">优先从 Gitee 读取版本，可直接覆盖安装并重载</div>
+    <div class="obplugin-actions">
+      <div class="obplugin-switch-group">
+        <span class="obplugin-row-title">自动检查更新</span>
+        <span class="obplugin-help" title="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
+        <label class="obplugin-switch">
+          <input type="checkbox" x-model="autoCheck" />
+          <span class="obplugin-slider"></span>
+        </label>
       </div>
       <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
         <span x-show="busy">处理中…</span>
@@ -131,9 +120,11 @@ const TEMPLATE = `
         <span x-show="!busy && statusState === 'update'">立即更新</span>
       </button>
     </div>
+
     <div class="obplugin-status" x-bind:data-state="statusState">
       <span class="obplugin-dot"></span>
       <span x-text="statusText"></span>
+      <span class="obplugin-help obplugin-help--inline" title="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
     </div>
   </div>
 
