@@ -1,6 +1,6 @@
 {
   "name": "obsidian-docx-image-export",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "将 Obsidian 当前笔记导出为图片全部内嵌的 DOCX 单文件",
   "main": "main.js",
   "scripts": {
