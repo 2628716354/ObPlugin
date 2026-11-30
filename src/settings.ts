@@ -138,6 +138,8 @@ const TEMPLATE = `
   </div>
 
   <div class="obplugin-links">
+    <a class="obplugin-link" href="https://gitee.com/${GITEE_REPO}" target="_blank" rel="noopener">Gitee 仓库</a>
+    <span class="obplugin-sep">·</span>
     <a class="obplugin-link" href="https://github.com/${REPO}" target="_blank" rel="noopener">GitHub 仓库</a>
     <span class="obplugin-sep">·</span>
     <a class="obplugin-link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">更新日志</a>
