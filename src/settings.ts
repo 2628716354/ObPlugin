@@ -141,12 +141,12 @@ const TEMPLATE = `
   <div class="obplugin-card">
     <div class="obplugin-card-head">
       <span class="obplugin-row-title">默认导出目录</span>
-      <span class="obplugin-help" title="填写 Vault 内的相对路径，例如 导出/DOCX；留空则每次弹出系统另存为对话框。目录不存在会自动创建，重名文件自动加序号。">?</span>
+      <span class="obplugin-help" title="可填 Vault 内相对路径（如 导出/DOCX），或桌面端绝对路径（如 D:\导出）；留空则每次弹出系统另存为对话框。目录不存在会自动创建，重名文件自动加序号。">?</span>
     </div>
     <input
       class="obplugin-input"
       type="text"
-      placeholder="留空 = 每次询问，例如：导出/DOCX"
+      placeholder="留空 = 每次询问，例如：导出/DOCX 或 D:\导出"
       x-model="exportFolder"
       x-on:change="persistFolder"
     />

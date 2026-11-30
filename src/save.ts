@@ -114,7 +114,12 @@ export async function saveDocxToFolder(
   folder: string,
 ): Promise<string> {
   const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
-  const dir = normalizePath(folder.trim().replace(/^\/+|\/+$/g, ""));
+  const raw = folder.trim();
+
+  // 绝对路径（D:\xxx、D:/xxx、\\server\share）：桌面端直接写本地磁盘
+  if (isAbsoluteFolder(raw)) return writeToLocalFolder(bytes, fileName, raw);
+
+  const dir = normalizePath(raw.replace(/^\/+|\/+$/g, ""));
 
   if (!dir || dir === ".") return writeIntoVault(app, bytes, fileName);
 
@@ -136,6 +141,32 @@ export async function saveDocxToFolder(
 
 function withDocxExtension(path: string): string {
   return path.toLowerCase().endsWith(".docx") ? path : `${path}.docx`;
+}
+
+/** 是否为本地绝对路径（盘符或 UNC 共享路径） */
+function isAbsoluteFolder(value: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\");
+}
+
+/** 写入本地磁盘目录（目录不存在时递归创建，重名自动加序号） */
+function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string): string {
+  const nodeRequire = getNodeRequire();
+  if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
+
+  const fs = nodeRequire("fs");
+  const path = nodeRequire("path");
+
+  fs.mkdirSync(folder, { recursive: true });
+
+  const base = fileName.replace(/\.docx$/i, "");
+  let target = path.join(folder, `${base}.docx`);
+  let index = 1;
+  while (fs.existsSync(target)) {
+    target = path.join(folder, `${base} (${index++}).docx`);
+  }
+
+  fs.writeFileSync(target, bytes);
+  return target;
 }
 
 /** 去掉 Windows/macOS 文件名中的非法字符 */
