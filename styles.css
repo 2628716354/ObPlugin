@@ -102,13 +102,24 @@
 }
 
 .obplugin-select {
-  padding: 6px 8px;
-  min-width: 130px;
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 140px;
+  padding: 6px 30px 6px 10px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   background-color: var(--background-primary);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238c8c8c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5 8 10.5 12 6.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 13px;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.obplugin-select:hover {
+  border-color: var(--background-modifier-border-hover);
 }
 
 .obplugin-select:focus {
@@ -157,6 +168,7 @@
 
 /* 悬浮提示图标 */
 .obplugin-help {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -177,8 +189,44 @@
   border-color: var(--background-modifier-border-hover);
 }
 
+/* 提示气泡：用 data-tip 渲染，可自动换行（原生 title 只有单行） */
+.obplugin-help::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 100;
+  width: max-content;
+  max-width: 260px;
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary-alt, var(--background-primary));
+  box-shadow: var(--shadow-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  line-height: 1.55;
+  white-space: normal;
+  text-align: left;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.obplugin-help:hover::after {
+  opacity: 1;
+  visibility: visible;
+}
+
 .obplugin-help--inline {
   margin-left: 2px;
+}
+
+.obplugin-help--inline::after {
+  left: auto;
+  right: 0;
 }
 
 /* 开关 */

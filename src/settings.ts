@@ -123,23 +123,21 @@ const TEMPLATE = `
     <div class="obplugin-actions">
       <div class="obplugin-switch-group">
         <span class="obplugin-row-title">自动检查更新</span>
-        <span class="obplugin-help" title="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
+        <span class="obplugin-help" data-tip="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
         <label class="obplugin-switch">
           <input type="checkbox" x-model="autoCheck" />
           <span class="obplugin-slider"></span>
         </label>
       </div>
       <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
-        <span x-show="busy">处理中…</span>
-        <span x-show="!busy && statusState !== 'update'">检查更新</span>
-        <span x-show="!busy && statusState === 'update'">立即更新</span>
+        <span x-text="busy ? '处理中…' : '检查更新'"></span>
       </button>
     </div>
 
     <div class="obplugin-status" x-bind:data-state="statusState">
       <span class="obplugin-dot"></span>
       <span x-text="statusText"></span>
-      <span class="obplugin-help obplugin-help--inline" title="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
+      <span class="obplugin-help obplugin-help--inline" data-tip="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
     </div>
   </div>
 
@@ -151,7 +149,7 @@ const TEMPLATE = `
     <div class="obplugin-field">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">默认导出目录</span>
-        <span class="obplugin-help" title="可填 Vault 内相对路径（如 导出/DOCX），或桌面端绝对路径（如 D:\导出）；留空则每次弹出系统另存为对话框。目录不存在会自动创建。">?</span>
+        <span class="obplugin-help" data-tip="可填 Vault 内相对路径（如 导出/DOCX），或桌面端绝对路径（如 D:\导出）；留空则每次弹出系统另存为对话框。目录不存在会自动创建。">?</span>
       </div>
       <input
         class="obplugin-input"
@@ -165,13 +163,12 @@ const TEMPLATE = `
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">同名文件处理</span>
-        <span class="obplugin-help" title="覆盖：直接替换目录中的同名文件；自动加序号：保留旧文件，新文件命名追加 (1)、(2)。">?</span>
+        <span class="obplugin-help" data-tip="覆盖：直接替换目录中的同名文件；自动加序号：保留旧文件，新文件命名追加 (1)、(2)。">?</span>
       </div>
       <select class="obplugin-select" x-model="conflictMode" x-on:change="persistConflictMode">
         <option value="overwrite">覆盖</option>
         <option value="rename">自动加序号</option>
-      </select>
-    </div>
+      </select>    </div>
   </div>
 </div>
 `;
@@ -257,7 +254,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
         if (result.state === "update") {
           this.latest = result.latest ?? "";
           this.statusState = "update";
-          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}），点击立即更新`;
+          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}）`;
         } else if (result.state === "latest") {
           this.statusState = "ok";
           this.statusText = `已是最新版本（${currentVersion}）`;
@@ -293,10 +290,10 @@ export class ObPluginSettingTab extends PluginSettingTab {
       },
 
       async primaryAction(this: SettingsState): Promise<void> {
+        await this.check();
+        // 检查到新版本就直接更新，无需二次点击
         if (this.statusState === "update") {
           await this.update();
-        } else {
-          await this.check();
         }
       },
 
