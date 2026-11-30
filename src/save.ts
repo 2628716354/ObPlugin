@@ -49,7 +49,12 @@ function getElectronDialog(): ElectronDialog | null {
  * 保存 docx 二进制。
  * @returns 实际保存的路径；用户取消时返回 null
  */
-export async function saveDocx(app: App, bytes: Uint8Array, defaultFileName: string): Promise<string | null> {
+export async function saveDocx(
+  app: App,
+  bytes: Uint8Array,
+  defaultFileName: string,
+  overwrite = false,
+): Promise<string | null> {
   const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
   const dialog = getElectronDialog();
 
@@ -85,16 +90,23 @@ export async function saveDocx(app: App, bytes: Uint8Array, defaultFileName: str
 
   // —— 降级：写入 Vault 根目录 ——
   new Notice("未能调起系统保存对话框，已改为保存到 Vault 根目录");
-  return writeIntoVault(app, bytes, fileName);
+  return writeIntoVault(app, bytes, fileName, overwrite);
 }
 
-/** 写入 Vault 根目录（自动避开重名文件） */
-async function writeIntoVault(app: App, bytes: Uint8Array, fileName: string): Promise<string> {
+/** 写入 Vault 根目录（overwrite=false 时自动避开重名文件） */
+async function writeIntoVault(
+  app: App,
+  bytes: Uint8Array,
+  fileName: string,
+  overwrite = false,
+): Promise<string> {
   const base = fileName.replace(/\.docx$/i, "");
   let path = normalizePath(`${base}.docx`);
-  let index = 1;
-  while (app.vault.getAbstractFileByPath(path)) {
-    path = normalizePath(`${base} (${index++}).docx`);
+  if (!overwrite) {
+    let index = 1;
+    while (app.vault.getAbstractFileByPath(path)) {
+      path = normalizePath(`${base} (${index++}).docx`);
+    }
   }
 
   // 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去
@@ -112,16 +124,17 @@ export async function saveDocxToFolder(
   bytes: Uint8Array,
   defaultFileName: string,
   folder: string,
+  overwrite = false,
 ): Promise<string> {
   const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
   const raw = folder.trim();
 
   // 绝对路径（D:\xxx、D:/xxx、\\server\share）：桌面端直接写本地磁盘
-  if (isAbsoluteFolder(raw)) return writeToLocalFolder(bytes, fileName, raw);
+  if (isAbsoluteFolder(raw)) return writeToLocalFolder(bytes, fileName, raw, overwrite);
 
   const dir = normalizePath(raw.replace(/^\/+|\/+$/g, ""));
 
-  if (!dir || dir === ".") return writeIntoVault(app, bytes, fileName);
+  if (!dir || dir === ".") return writeIntoVault(app, bytes, fileName, overwrite);
 
   if (!(await app.vault.adapter.exists(dir))) {
     await app.vault.adapter.mkdir(dir);
@@ -129,9 +142,11 @@ export async function saveDocxToFolder(
 
   const base = fileName.replace(/\.docx$/i, "");
   let path = normalizePath(`${dir}/${base}.docx`);
-  let index = 1;
-  while (app.vault.getAbstractFileByPath(path)) {
-    path = normalizePath(`${dir}/${base} (${index++}).docx`);
+  if (!overwrite) {
+    let index = 1;
+    while (app.vault.getAbstractFileByPath(path)) {
+      path = normalizePath(`${dir}/${base} (${index++}).docx`);
+    }
   }
 
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -148,8 +163,8 @@ function isAbsoluteFolder(value: string): boolean {
   return /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\");
 }
 
-/** 写入本地磁盘目录（目录不存在时递归创建，重名自动加序号） */
-function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string): string {
+/** 写入本地磁盘目录（目录不存在时递归创建；overwrite=false 时重名自动加序号） */
+function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string, overwrite = false): string {
   const nodeRequire = getNodeRequire();
   if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
 
@@ -160,9 +175,11 @@ function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string)
 
   const base = fileName.replace(/\.docx$/i, "");
   let target = path.join(folder, `${base}.docx`);
-  let index = 1;
-  while (fs.existsSync(target)) {
-    target = path.join(folder, `${base} (${index++}).docx`);
+  if (!overwrite) {
+    let index = 1;
+    while (fs.existsSync(target)) {
+      target = path.join(folder, `${base} (${index++}).docx`);
+    }
   }
 
   fs.writeFileSync(target, bytes);
