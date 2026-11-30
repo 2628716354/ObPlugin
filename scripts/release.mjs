@@ -273,17 +273,28 @@ function writeVersionFiles(version, manifest, pkg) {
  * 失败只警告，不影响发布结果（旧客户端仍可通过 BRAT 手动更新）。
  */
 async function purgeJsDelivrCache(owner, repo) {
-  const url = `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    log(`已刷新 jsDelivr 缓存：${url}`);
-  } catch (error) {
-    log(`警告：刷新 jsDelivr 缓存失败（${error.message}），旧版本客户端可能暂时检测不到更新`);
-  } finally {
-    clearTimeout(timer);
+  // jsDelivr 对 @main 还有一层「分支 → commit」解析缓存，只清单个文件不一定生效，
+  // 所以文件、目录、当前 commit 三种路径一起清（实测这样才会立刻返回新版本号）。
+  const head = capture("git", ["rev-parse", "HEAD"]);
+  const urls = [
+    `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`,
+    `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/`,
+  ];
+  if (/^[0-9a-f]{7,40}$/.test(head)) {
+    urls.push(`https://purge.jsdelivr.net/gh/${owner}/${repo}@${head}/manifest.json`);
+  }
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      log(`已刷新 jsDelivr 缓存：${url}`);
+    } catch (error) {
+      log(`警告：刷新 jsDelivr 缓存失败（${url}，${error.message}）`);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
