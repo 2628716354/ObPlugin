@@ -20,12 +20,15 @@ export interface ObPluginSettings {  /** 启动时自动检查 GitHub 新版本 
   exportFolder: string;
   /** 目录中存在同名文件时的处理方式 */
   conflictMode: ConflictMode;
+  /** 导出时在正文前插入 Word 目录 */
+  includeToc: boolean;
 }
 
 export const DEFAULT_SETTINGS: ObPluginSettings = {
   autoCheckUpdates: true,
   exportFolder: "",
   conflictMode: "overwrite",
+  includeToc: true,
 };
 
 export interface UpdateCheckResult {
@@ -185,7 +188,19 @@ const TEMPLATE = `
             x-on:click="chooseConflict('rename')"
           >自动加序号 (1)、(2)</button>
         </div>
-      </div>    </div>
+      </div>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">生成文档目录</span>
+        <span class="obplugin-help" data-tip="开启：正文前插入目录页，收录 1~3 级标题&#10;目录页码需在 Word 中更新域（F9）后显示&#10;笔记里没有标题时自动跳过">?</span>
+      </div>
+      <label class="obplugin-switch">
+        <input type="checkbox" x-model="includeToc" x-on:change="persistToc" />
+        <span class="obplugin-slider"></span>
+      </label>
+    </div>
   </div>
 </div>
 `;
@@ -205,12 +220,15 @@ interface SettingsState {
   conflictMode: ConflictMode;
   /** 自定义下拉菜单是否展开 */
   conflictOpen: boolean;
+  /** 是否生成文档目录（开关绑定） */
+  includeToc: boolean;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
   update(): Promise<void>;
   primaryAction(): Promise<void>;
   persistFolder(): Promise<void>;
+  persistToc(): Promise<void>;
   toggleConflictMenu(): void;
   closeConflictMenu(): void;
   chooseConflict(mode: string): Promise<void>;
@@ -254,6 +272,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       exportFolder: plugin.settings.exportFolder,
       conflictMode: plugin.settings.conflictMode,
       conflictOpen: false,
+      includeToc: plugin.settings.includeToc,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -325,6 +344,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
         plugin.settings.exportFolder = value;
         await plugin.saveSettings();
         new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
+      },
+
+      async persistToc(this: SettingsState): Promise<void> {
+        plugin.settings.includeToc = this.includeToc;
+        await plugin.saveSettings();
+        new Notice(this.includeToc ? "导出时将生成文档目录" : "导出时不再生成目录", 3000);
       },
 
       toggleConflictMenu(this: SettingsState): void {
