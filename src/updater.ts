@@ -2,7 +2,41 @@
  * 面板内自更新：下载指定 tag 的插件文件，写回插件目录，然后重载 Obsidian。
  * 下载源优先 Gitee raw（国内直连、无限额），失败时回落到 GitHub contents 接口。
  */
-import { App, Plugin, requestUrl } from "obsidian";
+import { App, Plugin, requestUrl, type PluginManifest } from "obsidian";
+
+/** Obsidian 未公开的插件管理器接口，仅用到这三个成员 */
+interface PluginManagerLike {
+  manifests: Record<string, PluginManifest>;
+  disablePlugin(id: string): Promise<void>;
+  enablePlugin(id: string): Promise<void>;
+}
+
+/**
+ * 只重载插件自身（禁用 → 刷新 manifest 缓存 → 启用），不影响 Obsidian 其他部分。
+ * 失败时回退为整体重载。
+ */
+export async function reloadPlugin(app: App, plugin: Plugin): Promise<void> {
+  const id = plugin.manifest.id;
+  const manager = (app as unknown as { plugins?: PluginManagerLike }).plugins;
+
+  try {
+    if (!manager) throw new Error("无法访问插件管理器");
+
+    await manager.disablePlugin(id);
+
+    // 磁盘上的 manifest 已被覆盖，这里同步内存缓存，避免版本号还是旧的
+    const manifestPath = `${app.vault.configDir}/plugins/${id}/manifest.json`;
+    const raw = await app.vault.adapter.read(manifestPath);
+    manager.manifests[id] = JSON.parse(raw) as PluginManifest;
+
+    await manager.enablePlugin(id);
+  } catch (error) {
+    console.warn("[obplugin] 插件热重载失败，回退为整体重载", error);
+    (
+      app as unknown as { commands?: { executeCommandById(id: string): boolean } }
+    ).commands?.executeCommandById("app:reload");
+  }
+}
 
 const GITEE_REPO = "goodzs/ObPlugin";
 const GITHUB_REPO = "2628716354/ObPlugin";

@@ -5,7 +5,7 @@
 import { App, Notice, PluginSettingTab, requestUrl } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "./main";
-import { installRelease } from "./updater";
+import { installRelease, reloadPlugin } from "./updater";
 
 const REPO = "2628716354/ObPlugin";
 const GITEE_REPO = "goodzs/ObPlugin";
@@ -240,16 +240,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
             this.statusText = `正在下载 ${progress.file}（${progress.index}/${progress.total}）…`;
           });
           this.statusState = "ok";
-          this.statusText = `已更新到 ${this.latest}，正在重新加载 Obsidian…`;
-          new Notice(`ObPlugin 已更新到 ${this.latest}，正在重新加载…`, 4000);
-          // 等文件写入稳定后重载，让新 main.js 生效
-          // app.commands 未包含在公开类型里，这里做窄类型断言
-          const appWithCommands = plugin.app as App & {
-            commands?: { executeCommandById(id: string): boolean };
-          };
+          this.statusText = `已更新到 ${this.latest}，正在重新加载插件…`;
+          new Notice(`ObPlugin 已更新到 ${this.latest}，正在重新加载插件…`, 3000);
+          // 等文件写入稳定后只重载本插件，不重启整个 Obsidian
           window.setTimeout(() => {
-            appWithCommands.commands?.executeCommandById("app:reload");
-          }, 1200);
+            void reloadPlugin(plugin.app, plugin);
+          }, 600);
         } catch (error) {
           this.busy = false;
           const message = error instanceof Error ? error.message : String(error);
