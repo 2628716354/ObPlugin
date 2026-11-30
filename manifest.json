@@ -1,9 +1,9 @@
 {
   "id": "docx-image-export",
-  "name": "导出当前笔记为内嵌图片DOCX",
+  "name": "ObPlugin",
   "version": "1.0.0",
   "minAppVersion": "1.4.0",
-  "description": "把当前笔记导出为图片全部内嵌的单个 DOCX 文件，支持 ![[图片.png]] 与标准 Markdown 图片语法。",
+  "description": "ObPlugin 插件工具箱：当前包含「导出当前笔记为内嵌图片 DOCX」，后续会陆续加入更多实用插件。",
   "author": "zinbox",
   "isDesktopOnly": true
 }
