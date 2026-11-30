@@ -20,18 +20,52 @@ export interface ObPluginSettings {  /** 启动时自动检查 GitHub 新版本 
   exportFolder: string;
   /** 目录中存在同名文件时的处理方式 */
   conflictMode: ConflictMode;
+  /** 上次成功检查更新的时间戳，用于限制启动时自动检查的频率 */
+  lastCheckAt: number;
 }
 
 export const DEFAULT_SETTINGS: ObPluginSettings = {
   autoCheckUpdates: true,
   exportFolder: "",
   conflictMode: "overwrite",
+  lastCheckAt: 0,
 };
 
 export interface UpdateCheckResult {
   state: "latest" | "update" | "error";
   latest?: string;
   message?: string;
+}
+
+/** 加时间戳绕过 CDN 缓存（Gitee raw / jsDelivr 都会缓存旧文件） */
+function cacheBuster(): string {
+  return `?t=${Date.now()}`;
+}
+
+/** 从 jsDelivr（GitHub CDN）读 manifest：无接口限流，国内可直连 */
+async function fetchVersionFromJsDelivr(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://cdn.jsdelivr.net/gh/${REPO}@main/manifest.json${cacheBuster()}`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`jsDelivr 返回 ${response.status}`);
+
+  const version = (response.json as { version?: string } | undefined)?.version ?? "";
+  if (!version) throw new Error("jsDelivr manifest 缺少 version 字段");
+  return version.trim();
+}
+
+/** 从 Gitee raw 读 main 分支 manifest（加时间戳避免 CDN 读到旧版本） */
+async function fetchVersionFromGiteeRaw(): Promise<string> {
+  const response = await requestUrl({
+    url: `https://gitee.com/${GITEE_REPO}/raw/main/manifest.json${cacheBuster()}`,
+    throw: false,
+  });
+  if (response.status !== 200) throw new Error(`Gitee raw 返回 ${response.status}`);
+
+  const version = (response.json as { version?: string } | undefined)?.version ?? "";
+  if (!version) throw new Error("Gitee manifest 缺少 version 字段");
+  return version.trim();
 }
 
 /**
@@ -79,14 +113,21 @@ async function fetchVersionFromGithub(): Promise<string> {
   return tag.replace(/^v/i, "").trim();
 }
 
-/** 读取最新版本号：优先 Gitee，失败回落 GitHub */
+/** 读取最新版本号：jsDelivr → Gitee raw → Gitee API → GitHub API，前两者不限流 */
 export async function fetchLatestVersion(): Promise<string> {
   const errors: string[] = [];
-  for (const source of [fetchVersionFromGitee, fetchVersionFromGithub]) {
+  const sources = [
+    fetchVersionFromJsDelivr,
+    fetchVersionFromGiteeRaw,
+    fetchVersionFromGitee,
+    fetchVersionFromGithub,
+  ];
+  for (const source of sources) {
     try {
       return await source();
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+      const raw = error instanceof Error ? error.message : String(error);
+      errors.push(/rate limit/i.test(raw) ? "接口限流" : raw);
     }
   }
   throw new Error(errors.join("；"));

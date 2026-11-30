@@ -52,7 +52,9 @@ export default class ObPluginPlugin extends Plugin {
     // 设置面板：版本信息 + 检查更新
     this.addSettingTab(new ObPluginSettingTab(this.app, this));
     if (this.settings.autoCheckUpdates) {
-      this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
+      // 启动时最多每 6 小时检查一次，避免频繁请求触发接口限流
+      const due = Date.now() - (this.settings.lastCheckAt ?? 0) > 6 * 60 * 60 * 1000;
+      if (due) this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
     }
   }
 
@@ -73,6 +75,9 @@ export default class ObPluginPlugin extends Plugin {
     try {
       const latest = await fetchLatestVersion();
       if (!latest) return { state: "error", message: "未获取到版本号" };
+
+      this.settings.lastCheckAt = Date.now();
+      await this.saveSettings();
 
       if (compareVersion(latest, currentVersion) > 0) {
         new Notice(`ObPlugin 发现新版本 ${latest}，可在设置面板中更新`, 8000);
