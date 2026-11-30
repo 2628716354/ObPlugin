@@ -227,7 +227,7 @@ function missingHtml(name: string): string {
 const PRINT_CSS = `
 @page { size: A4; margin: 20mm; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1a1a1a; }
+body { margin: 0; width: 642.52px; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1a1a1a; }
 h1, h2, h3, h4, h5, h6 { font-weight: 600; color: #1a1a1a; margin: 1.2em 0 0.5em; page-break-after: avoid; }
 h1 { font-size: 18pt; margin-top: 0; }
 h2 { font-size: 16pt; }

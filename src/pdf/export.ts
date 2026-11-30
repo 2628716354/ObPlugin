@@ -5,7 +5,22 @@
  */
 import type { Root } from "mdast";
 import { renderHtml } from "./render";
+import { addOutlines, type OutlineEntry } from "./outline";
 import type { ImageResolver } from "../images/resolve";
+
+/** A4 版心（170mm x 257mm）换算成 CSS 像素，用于把 DOM 位置映射到页码 */
+const CSS_PX_PER_MM = 96 / 25.4;
+const CONTENT_WIDTH_PX = 170 * CSS_PX_PER_MM;
+const CONTENT_HEIGHT_PX = 257 * CSS_PX_PER_MM;
+const PAGE_HEIGHT_PT = (297 / 25.4) * 72;
+const MARGIN_TOP_PT = (20 / 25.4) * 72;
+
+/** 读出所有标题的文字、层级和在页面中的纵向位置（CSS px） */
+const HEADING_PROBE = `(() => Array.from(document.querySelectorAll("h1,h2,h3,h4,h5,h6")).map((h) => ({
+  title: (h.textContent || "").trim(),
+  level: Number(h.tagName.slice(1)),
+  top: h.getBoundingClientRect().top + window.scrollY,
+})))()`;
 
 type NodeRequire = (id: string) => any;
 
@@ -54,19 +69,50 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
 
   const win = new remote.BrowserWindow({
     show: false,
-    webPreferences: { javascript: false },
+    width: Math.ceil(CONTENT_WIDTH_PX) + 60,
+    height: 900,
+    webPreferences: { javascript: true },
   });
 
   try {
     await win.loadFile(htmlPath);
+
+    const headings: { title: string; level: number; top: number }[] =
+      (await win.webContents.executeJavaScript(HEADING_PROBE)) ?? [];
+
     const pdf: Buffer = await win.webContents.printToPDF({
       printBackground: true,
       preferCSSPageSize: true,
-      // 由 Chromium 按 h1~h6 生成 PDF 书签（大纲），阅读器左侧可直接跳转
-      generateDocumentOutline: true,
-      generateTaggedPDF: true,
     });
-    return new Uint8Array(pdf);
+
+    const bytes = new Uint8Array(pdf);
+    if (headings.length === 0) return bytes;
+
+    const entries: OutlineEntry[] = headings
+      .filter((h) => h.title)
+      .map((h) => {
+        let pageIndex = Math.floor(h.top / CONTENT_HEIGHT_PX);
+        let offset = h.top - pageIndex * CONTENT_HEIGHT_PX;
+        // 标题靠近页底时会被 page-break-after: avoid 推到下一页
+        if (pageIndex > 0 && offset > CONTENT_HEIGHT_PX - 80) {
+          pageIndex += 1;
+          offset = 0;
+        }
+        return {
+          title: h.title,
+          level: Math.min(Math.max(h.level, 1), 6),
+          pageIndex,
+          y: PAGE_HEIGHT_PT - MARGIN_TOP_PT - offset * 0.75,
+        };
+      });
+
+    try {
+      return await addOutlines(bytes, entries);
+    } catch (error) {
+      // 书签写入失败不应影响导出本身
+      console.warn("[obplugin] 写入 PDF 书签失败", error);
+      return bytes;
+    }
   } finally {
     try {
       win.destroy();
