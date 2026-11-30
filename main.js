@@ -103,7 +103,7 @@ ${r?'Expression: "'+r+`"
         <div class="obplugin-badge" x-text="badge"></div>
       </div>
     </div>
-    <div class="obplugin-hero-desc">\u63D2\u4EF6\u5DE5\u5177\u7BB1 \xB7 \u5F53\u524D\u5305\u542B\u300C\u5BFC\u51FA\u5F53\u524D\u7B14\u8BB0\u4E3A DOCX / PDF\u300D</div>
+    <div class="obplugin-hero-desc">\u63D2\u4EF6\u5DE5\u5177\u7BB1</div>
 
     <div class="obplugin-actions">
       <div class="obplugin-switch-group">
@@ -127,8 +127,11 @@ ${r?'Expression: "'+r+`"
   </div>
 
   <div class="obplugin-card">
-    <div class="obplugin-card-head">
-      <span class="obplugin-card-title">\u5BFC\u51FA\u8BBE\u7F6E</span>
+    <div class="obplugin-card-header">
+      <div class="obplugin-card-head">
+        <span class="obplugin-card-title">\u5BFC\u51FA\u8BBE\u7F6E</span>
+      </div>
+      <div class="obplugin-card-desc">\u5F53\u524D\u5305\u542B\u300C\u5BFC\u51FA\u5F53\u524D\u7B14\u8BB0\u4E3A DOCX / PDF\u300D</div>
     </div>
 
     <div class="obplugin-field">

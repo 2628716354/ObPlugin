@@ -159,7 +159,7 @@ const TEMPLATE = `
         <div class="obplugin-badge" x-text="badge"></div>
       </div>
     </div>
-    <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为 DOCX / PDF」</div>
+    <div class="obplugin-hero-desc">插件工具箱</div>
 
     <div class="obplugin-actions">
       <div class="obplugin-switch-group">
@@ -183,8 +183,11 @@ const TEMPLATE = `
   </div>
 
   <div class="obplugin-card">
-    <div class="obplugin-card-head">
-      <span class="obplugin-card-title">导出设置</span>
+    <div class="obplugin-card-header">
+      <div class="obplugin-card-head">
+        <span class="obplugin-card-title">导出设置</span>
+      </div>
+      <div class="obplugin-card-desc">当前包含「导出当前笔记为 DOCX / PDF」</div>
     </div>
 
     <div class="obplugin-field">

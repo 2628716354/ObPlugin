@@ -81,6 +81,20 @@
   font-size: var(--font-ui-medium);
 }
 
+/* 模块卡片头部：标题 + 该模块自己的功能说明。
+   后续每个工具都按「卡片头（标题 + 说明）+ 各自配置项」的结构复用。 */
+.obplugin-card-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+}
+
+.obplugin-card-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
 .obplugin-field {
   display: flex;
   flex-direction: column;
