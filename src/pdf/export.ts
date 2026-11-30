@@ -77,15 +77,23 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
   try {
     await win.loadFile(htmlPath);
 
-    const headings: { title: string; level: number; top: number }[] =
-      (await win.webContents.executeJavaScript(HEADING_PROBE)) ?? [];
-
     const pdf: Buffer = await win.webContents.printToPDF({
       printBackground: true,
       preferCSSPageSize: true,
+      // Chromium 126+ 可直接按 h1~h6 生成书签；老版本（如 Obsidian 1.4 的 Electron 25）会忽略这两个参数
+      generateDocumentOutline: true,
+      generateTaggedPDF: true,
     });
 
     const bytes = new Uint8Array(pdf);
+    if (hasOutlines(bytes)) {
+      console.log("[obplugin] PDF 书签：使用 Chromium 原生生成");
+      return bytes;
+    }
+    console.log("[obplugin] PDF 书签：Chromium 原生不支持，改用 pdf-lib 注入");
+
+    const headings: { title: string; level: number; top: number }[] =
+      (await win.webContents.executeJavaScript(HEADING_PROBE)) ?? [];
     if (headings.length === 0) return bytes;
 
     const entries: OutlineEntry[] = headings
@@ -125,4 +133,9 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
       /* 临时目录清理失败可忽略 */
     }
   }
+}
+
+/** PDF 里是否已经带书签大纲（Chromium 原生生成时会直接写入 /Outlines） */
+function hasOutlines(bytes: Uint8Array): boolean {
+  return Buffer.from(bytes).toString("latin1").includes("/Outlines");
 }
