@@ -49,12 +49,19 @@ function getElectronDialog(): ElectronDialog | null {
  * 保存 docx 二进制。
  * @returns 实际保存的路径；用户取消时返回 null
  */
+export interface SaveResult {
+  /** 实际写入的路径 */
+  path: string;
+  /** 是否覆盖了已存在的同名文件 */
+  overwrote: boolean;
+}
+
 export async function saveDocx(
   app: App,
   bytes: Uint8Array,
   defaultFileName: string,
   overwrite = false,
-): Promise<string | null> {
+): Promise<SaveResult | null> {
   const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
   const dialog = getElectronDialog();
 
@@ -82,9 +89,12 @@ export async function saveDocx(
       const outputPath = withDocxExtension(target);
       const nodeRequire = getNodeRequire();
       if (!nodeRequire) throw new Error("当前环境不支持写入本地文件");
+      const fs = nodeRequire("fs");
+      // 系统对话框已做过覆盖确认，这里只记录是否为覆盖
+      const overwrote = Boolean(fs.existsSync(outputPath));
       // Node 的 writeFileSync 原生支持 Uint8Array，无需再转 Buffer
-      nodeRequire("fs").writeFileSync(outputPath, bytes);
-      return outputPath;
+      fs.writeFileSync(outputPath, bytes);
+      return { path: outputPath, overwrote };
     }
   }
 
@@ -99,7 +109,7 @@ async function writeIntoVault(
   bytes: Uint8Array,
   fileName: string,
   overwrite = false,
-): Promise<string> {
+): Promise<SaveResult> {
   const base = fileName.replace(/\.docx$/i, "");
   let path = normalizePath(`${base}.docx`);
   if (!overwrite) {
@@ -109,10 +119,11 @@ async function writeIntoVault(
     }
   }
 
+  const existed = await app.vault.adapter.exists(path);
   // 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  await app.vault.createBinary(path, buffer as ArrayBuffer);
-  return path;
+  await app.vault.adapter.writeBinary(path, buffer as ArrayBuffer);
+  return { path, overwrote: existed };
 }
 
 /**
@@ -125,7 +136,7 @@ export async function saveDocxToFolder(
   defaultFileName: string,
   folder: string,
   overwrite = false,
-): Promise<string> {
+): Promise<SaveResult> {
   const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
   const raw = folder.trim();
 
@@ -149,9 +160,10 @@ export async function saveDocxToFolder(
     }
   }
 
+  const existed = await app.vault.adapter.exists(path);
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   await app.vault.adapter.writeBinary(path, buffer as ArrayBuffer);
-  return path;
+  return { path, overwrote: existed };
 }
 
 function withDocxExtension(path: string): string {
@@ -164,7 +176,7 @@ function isAbsoluteFolder(value: string): boolean {
 }
 
 /** 写入本地磁盘目录（目录不存在时递归创建；overwrite=false 时重名自动加序号） */
-function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string, overwrite = false): string {
+function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string, overwrite = false): SaveResult {
   const nodeRequire = getNodeRequire();
   if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
 
@@ -182,8 +194,9 @@ function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string,
     }
   }
 
+  const existed = fs.existsSync(target);
   fs.writeFileSync(target, bytes);
-  return target;
+  return { path: target, overwrote: existed };
 }
 
 /** 去掉 Windows/macOS 文件名中的非法字符 */

@@ -99,22 +99,24 @@ export default class ObPluginPlugin extends Plugin {
       const fileName = `${file.basename}.docx`;
       const exportFolder = this.settings.exportFolder.trim();
       const overwrite = this.settings.conflictMode === "overwrite";
-      const savedPath = exportFolder
+      const result = exportFolder
         ? await saveDocxToFolder(this.app, bytes, fileName, exportFolder, overwrite)
         : await saveDocx(this.app, bytes, fileName, overwrite);
-      if (!savedPath) {
+      if (!result) {
         new Notice("已取消导出");
         return;
       }
+      const action = result.overwrote ? "已覆盖" : "已导出";
+      const savedPath = result.path;
 
       if (missing.length > 0) {
         console.warn("[docx-image-export] 未嵌入的图片：", missing);
         new Notice(
-          `已导出：${savedPath}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
+          `${action}：${savedPath}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
           12000,
         );
       } else {
-        new Notice(`已导出：${savedPath}`, 6000);
+        new Notice(`${action}：${savedPath}`, 6000);
       }
     } catch (error) {
       console.error("[docx-image-export] 导出失败", error);
