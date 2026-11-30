@@ -132,6 +132,8 @@ async function renderBlock(node: MdNode, ctx: RenderContext, out: DocBlock[]): P
         new Paragraph({
           children: runs,
           heading: headingLevel(node.depth),
+          // 段落级大纲级别：部分阅读器（WPS）不读样式里的 outlineLvl，必须落在段落上
+          outlineLevel: Math.min(node.depth, 6) - 1,
         }),
       );
       break;
@@ -487,6 +489,8 @@ function headingLevel(depth: number): HeadingLevelValue {
 /** 标题默认样式：黑色加粗，字号按层级递减，并写入大纲级别（Word 导航窗格据此生成目录树） */
 function headingStyle(level: number) {
   return {
+    // 内置样式名必须是小写的 "heading N"（OOXML 规范），WPS 靠名字识别内置标题
+    name: `heading ${level + 1}`,
     run: { font: BODY_FONT, size: HEADING_FONT_SIZES[level], bold: true, color: "1A1A1A" },
     paragraph: {
       spacing: { before: level === 0 ? 240 : 160, after: 100 },
