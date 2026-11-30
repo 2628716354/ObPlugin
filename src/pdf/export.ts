@@ -62,6 +62,9 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
     const pdf: Buffer = await win.webContents.printToPDF({
       printBackground: true,
       preferCSSPageSize: true,
+      // 由 Chromium 按 h1~h6 生成 PDF 书签（大纲），阅读器左侧可直接跳转
+      generateDocumentOutline: true,
+      generateTaggedPDF: true,
     });
     return new Uint8Array(pdf);
   } finally {
