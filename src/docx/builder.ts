@@ -11,12 +11,10 @@ import {
   Document,
   HeadingLevel,
   ImageRun,
-  PageBreak,
   Paragraph,
   ShadingType,
   Table,
   TableCell,
-  TableOfContents,
   TableRow,
   TextRun,
   WidthType,
@@ -60,22 +58,16 @@ interface RenderContext {
   missing: MissingImage[];
 }
 
-type DocBlock = Paragraph | Table | TableOfContents;
+type DocBlock = Paragraph | Table;
 type DocRun = TextRun | ImageRun;
 type HeadingLevelValue = (typeof HeadingLevel)[keyof typeof HeadingLevel];
 type MdNode = any; // mdast 节点（docx 自带的 TableRow 等同名类型易冲突，这里用 any 简化）
-
-export interface BuildOptions {
-  /** 是否在正文前插入 Word 目录域（笔记中没有标题时自动跳过） */
-  includeToc?: boolean;
-}
 
 /** 入口：把整篇 mdast 转成 docx Document */
 export async function buildDocument(
   root: Root,
   resolver: ImageResolver,
   title: string,
-  options: BuildOptions = {},
 ): Promise<BuildResult> {
   const ctx: RenderContext = { resolver, missing: [] };
   const children: DocBlock[] = [];
@@ -91,15 +83,6 @@ export async function buildDocument(
 
   if (children.length === 0) {
     children.push(new Paragraph({ children: [new TextRun("（空笔记）")] }));
-  }
-
-  // 目录放在正文最前，单独一页；页码需在 Word 中更新域后显示
-  const hasHeading = (root.children as MdNode[]).some((node) => node.type === "heading");
-  if (options.includeToc && hasHeading) {
-    children.unshift(
-      new TableOfContents("目录", { hyperlink: true, headingStyleRange: "1-3" }),
-      new Paragraph({ children: [new PageBreak()] }),
-    );
   }
 
   const doc = new Document({
@@ -501,13 +484,14 @@ function headingLevel(depth: number): HeadingLevelValue {
   }
 }
 
-/** 标题默认样式：黑色加粗，字号按层级递减 */
+/** 标题默认样式：黑色加粗，字号按层级递减，并写入大纲级别（Word 导航窗格据此生成目录树） */
 function headingStyle(level: number) {
   return {
     run: { font: BODY_FONT, size: HEADING_FONT_SIZES[level], bold: true, color: "1A1A1A" },
     paragraph: {
       spacing: { before: level === 0 ? 240 : 160, after: 100 },
       keepNext: true, // 标题与下一段同页
+      outlineLevel: level, // 0~5 对应 1~6 级大纲，Word 导航窗格左栏自动显示
     },
   };
 }

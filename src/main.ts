@@ -89,9 +89,7 @@ export default class ObPluginPlugin extends Plugin {
 
       // 3) 图片解析 + docx 文档构造
       const resolver = new ImageResolver(this.app, file.path);
-      const { doc, missing } = await buildDocument(tree, resolver, file.basename, {
-        includeToc: this.settings.includeToc,
-      });
+      const { doc, missing } = await buildDocument(tree, resolver, file.basename);
 
       // 4) 打包为 docx 二进制（图片已全部内嵌进包体）
       const blob = await Packer.toBlob(doc);
