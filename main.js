@@ -62,7 +62,14 @@ ${r?'Expression: "'+r+`"
   <div class="obplugin-hero">
     <div class="obplugin-hero-top">
       <div class="obplugin-name">ObPlugin</div>
-      <div class="obplugin-badge" x-text="badge"></div>
+      <div class="obplugin-hero-meta">
+        <a class="obplugin-link" href="https://gitee.com/${Gg}" target="_blank" rel="noopener">Gitee</a>
+        <span class="obplugin-sep">\xB7</span>
+        <a class="obplugin-link" href="https://github.com/${ac}" target="_blank" rel="noopener">GitHub</a>
+        <span class="obplugin-sep">\xB7</span>
+        <a class="obplugin-link" href="https://github.com/${ac}/releases" target="_blank" rel="noopener">\u66F4\u65B0\u65E5\u5FD7</a>
+        <div class="obplugin-badge" x-text="badge"></div>
+      </div>
     </div>
     <div class="obplugin-hero-desc">\u63D2\u4EF6\u5DE5\u5177\u7BB1 \xB7 \u5F53\u524D\u5305\u542B\u300C\u5BFC\u51FA\u5F53\u524D\u7B14\u8BB0\u4E3A\u5185\u5D4C\u56FE\u7247 DOCX\u300D</div>
 
@@ -87,14 +94,6 @@ ${r?'Expression: "'+r+`"
       <span x-text="statusText"></span>
       <span class="obplugin-help obplugin-help--inline" title="\u4F18\u5148\u4ECE Gitee \u8BFB\u53D6\u7248\u672C\u53F7\uFF0C\u53D1\u73B0\u65B0\u7248\u672C\u540E\u53EF\u76F4\u63A5\u8986\u76D6\u5B89\u88C5\u5E76\u91CD\u8F7D\u63D2\u4EF6">?</span>
     </div>
-  </div>
-
-  <div class="obplugin-links">
-    <a class="obplugin-link" href="https://gitee.com/${Gg}" target="_blank" rel="noopener">Gitee \u4ED3\u5E93</a>
-    <span class="obplugin-sep">\xB7</span>
-    <a class="obplugin-link" href="https://github.com/${ac}" target="_blank" rel="noopener">GitHub \u4ED3\u5E93</a>
-    <span class="obplugin-sep">\xB7</span>
-    <a class="obplugin-link" href="https://github.com/${ac}/releases" target="_blank" rel="noopener">\u66F4\u65B0\u65E5\u5FD7</a>
   </div>
 </div>
 `,cs=class extends rr.PluginSettingTab{constructor(t,r){super(t,r),this.plugin=r}display(){let{containerEl:t}=this;t.empty();let r=t.createDiv();r.innerHTML=YN,us.data("obpluginSettings",()=>this.createState()),us.initTree(r)}hide(){us.destroyTree(this.containerEl)}createState(){let t=this.plugin,r=t.manifest.version;return{badge:`v${r}`,autoCheck:t.settings.autoCheckUpdates,busy:!1,statusText:"\u5C1A\u672A\u68C0\u67E5\u66F4\u65B0",statusState:"idle",latest:"",init(){var n;(n=this.$watch)==null||n.call(this,"autoCheck",i=>{t.settings.autoCheckUpdates=i,t.saveSettings()})},async check(){var i,o;if(this.busy)return;this.busy=!0,this.statusState="checking",this.statusText="\u6B63\u5728\u68C0\u67E5\u2026",this.latest="";let n=await t.checkForUpdates(!0);this.busy=!1,n.state==="update"?(this.latest=(i=n.latest)!=null?i:"",this.statusState="update",this.statusText=`\u53D1\u73B0\u65B0\u7248\u672C ${n.latest}\uFF08\u5F53\u524D ${r}\uFF09\uFF0C\u70B9\u51FB\u7ACB\u5373\u66F4\u65B0`):n.state==="latest"?(this.statusState="ok",this.statusText=`\u5DF2\u662F\u6700\u65B0\u7248\u672C\uFF08${r}\uFF09`):(this.statusState="error",this.statusText=`\u68C0\u67E5\u5931\u8D25\uFF1A${(o=n.message)!=null?o:"\u672A\u77E5\u9519\u8BEF"}`)},async update(){if(!(this.busy||!this.latest)){this.busy=!0,this.statusText="\u6B63\u5728\u4E0B\u8F7D\u66F4\u65B0\u2026";try{await jg(t.app,t,this.latest,n=>{this.statusText=`\u6B63\u5728\u4E0B\u8F7D ${n.file}\uFF08${n.index}/${n.total}\uFF09\u2026`}),this.statusState="ok",this.statusText=`\u5DF2\u66F4\u65B0\u5230 ${this.latest}\uFF0C\u6B63\u5728\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6\u2026`,new rr.Notice(`ObPlugin \u5DF2\u66F4\u65B0\u5230 ${this.latest}\uFF0C\u6B63\u5728\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6\u2026`,3e3),window.setTimeout(()=>{zg(t.app,t)},600)}catch(n){this.busy=!1;let i=n instanceof Error?n.message:String(n);this.statusState="error",this.statusText=`\u66F4\u65B0\u5931\u8D25\uFF1A${i}`,new rr.Notice(`ObPlugin \u66F4\u65B0\u5931\u8D25\uFF1A${i}`,8e3)}}},async primaryAction(){this.statusState==="update"?await this.update():await this.check()}}}};var hs=class extends ot.Plugin{constructor(){super(...arguments);this.settings={...lc}}async onload(){await this.loadSettings(),this.addCommand({id:"export-current-note-as-docx",name:"\u5BFC\u51FA\u5F53\u524D\u7B14\u8BB0\u4E3A\u5185\u5D4C\u56FE\u7247DOCX",checkCallback:r=>{let n=this.app.workspace.getActiveFile();return!n||n.extension!=="md"?!1:(r||this.exportNote(n),!0)}}),this.addSettingTab(new cs(this.app,this)),this.settings.autoCheckUpdates&&this.app.workspace.onLayoutReady(()=>void this.checkForUpdates(!0))}async loadSettings(){this.settings=Object.assign({},lc,await this.loadData())}async saveSettings(){await this.saveData(this.settings)}async checkForUpdates(r){let n=this.manifest.version;try{let i=await Vg();return i?Kg(i,n)>0?(new ot.Notice(`ObPlugin \u53D1\u73B0\u65B0\u7248\u672C ${i}\uFF0C\u53EF\u5728\u8BBE\u7F6E\u9762\u677F\u4E2D\u66F4\u65B0`,8e3),{state:"update",latest:i}):(r||new ot.Notice(`\u5DF2\u662F\u6700\u65B0\u7248\u672C\uFF08${n}\uFF09`),{state:"latest",latest:i}):{state:"error",message:"\u672A\u83B7\u53D6\u5230\u7248\u672C\u53F7"}}catch(i){let o=i instanceof Error?i.message:String(i);return r||new ot.Notice(`\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A${o}`,8e3),{state:"error",message:o}}}async exportNote(r){let n=new ot.Notice("\u6B63\u5728\u5BFC\u51FA DOCX\u2026",0);try{let i=await this.app.vault.cachedRead(r),o=Qm(i),s=new Wo(this.app,r.path),{doc:a,missing:l}=await iv(o,s,r.basename),u=await za.toBlob(a),c=new Uint8Array(await u.arrayBuffer()),h=await cv(this.app,c,`${r.basename}.docx`);if(!h){new ot.Notice("\u5DF2\u53D6\u6D88\u5BFC\u51FA");return}l.length>0?(console.warn("[docx-image-export] \u672A\u5D4C\u5165\u7684\u56FE\u7247\uFF1A",l),new ot.Notice(`\u5DF2\u5BFC\u51FA\uFF1A${h}

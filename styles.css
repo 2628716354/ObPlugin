@@ -36,6 +36,15 @@
   line-height: 1.2;
 }
 
+.obplugin-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  flex-wrap: wrap;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
 .obplugin-badge {
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
@@ -218,15 +227,7 @@
   background-color: var(--text-error);
 }
 
-/* 底部链接 */
-.obplugin-links {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-  font-size: var(--font-ui-smaller);
-  color: var(--text-faint);
-}
-
+/* 顶部链接 */
 .obplugin-link {
   color: var(--text-accent);
   text-decoration: none;

@@ -101,7 +101,14 @@ const TEMPLATE = `
   <div class="obplugin-hero">
     <div class="obplugin-hero-top">
       <div class="obplugin-name">ObPlugin</div>
-      <div class="obplugin-badge" x-text="badge"></div>
+      <div class="obplugin-hero-meta">
+        <a class="obplugin-link" href="https://gitee.com/${GITEE_REPO}" target="_blank" rel="noopener">Gitee</a>
+        <span class="obplugin-sep">·</span>
+        <a class="obplugin-link" href="https://github.com/${REPO}" target="_blank" rel="noopener">GitHub</a>
+        <span class="obplugin-sep">·</span>
+        <a class="obplugin-link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">更新日志</a>
+        <div class="obplugin-badge" x-text="badge"></div>
+      </div>
     </div>
     <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为内嵌图片 DOCX」</div>
 
@@ -126,14 +133,6 @@ const TEMPLATE = `
       <span x-text="statusText"></span>
       <span class="obplugin-help obplugin-help--inline" title="优先从 Gitee 读取版本号，发现新版本后可直接覆盖安装并重载插件">?</span>
     </div>
-  </div>
-
-  <div class="obplugin-links">
-    <a class="obplugin-link" href="https://gitee.com/${GITEE_REPO}" target="_blank" rel="noopener">Gitee 仓库</a>
-    <span class="obplugin-sep">·</span>
-    <a class="obplugin-link" href="https://github.com/${REPO}" target="_blank" rel="noopener">GitHub 仓库</a>
-    <span class="obplugin-sep">·</span>
-    <a class="obplugin-link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">更新日志</a>
   </div>
 </div>
 `;
