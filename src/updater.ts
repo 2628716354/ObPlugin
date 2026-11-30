@@ -28,6 +28,8 @@ export async function reloadPlugin(app: App, plugin: Plugin): Promise<void> {
     await manager.loadManifests();
     const enabled = await manager.enablePlugin(id);
     if (!enabled) throw new Error("插件启用失败");
+    // 禁用插件会让设置页失去内容，重载后把页签重新定位回本插件，避免出现空白面板
+    reopenSettingsTab(app, id);
   } catch (error) {
     console.warn("[obplugin] 插件热重载失败，回退为整体重载", error);
     (
@@ -36,8 +38,22 @@ export async function reloadPlugin(app: App, plugin: Plugin): Promise<void> {
   }
 }
 
-const GITEE_REPO = "goodzs/ObPlugin";
-const GITHUB_REPO = "2628716354/ObPlugin";
+/** Obsidian 设置窗口（未公开接口），只用到定位页签的方法 */
+interface SettingModalLike {
+  openTabById?(tabId: string): void;
+}
+
+/** 设置窗口开着时，重载后重新定位到本插件页签，避免面板空白 */
+function reopenSettingsTab(app: App, id: string): void {
+  try {
+    const setting = (app as unknown as { setting?: SettingModalLike }).setting;
+    setting?.openTabById?.(id);
+  } catch (error) {
+    console.warn("[obplugin] 重新定位设置页签失败", error);
+  }
+}
+
+const GITEE_REPO = "goodzs/ObPlugin";const GITHUB_REPO = "2628716354/ObPlugin";
 const FILES = ["main.js", "manifest.json", "styles.css"] as const;
 
 export interface UpdateProgress {
