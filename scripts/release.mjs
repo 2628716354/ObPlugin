@@ -1,0 +1,361 @@
+#!/usr/bin/env node
+/**
+ * 发布脚本：一条命令完成
+ *   构建 → 升版本 → 提交 → 打 tag → 推 Gitee → 推 GitHub → 创建 GitHub Release（含附件）
+ *
+ * BRAT 安装插件依赖 GitHub Release 里的 main.js / manifest.json，
+ * 所以这里会把构建产物打包上传为 Release 附件，Gitee 与 GitHub 双远程保持同步。
+ *
+ * 用法：
+ *   npm run release                      # patch 版本 +1 并发布
+ *   npm run release -- --bump minor      # minor 版本 +1
+ *   npm run release -- --bump major      # major 版本 +1
+ *   npm run release -- --version 1.2.0   # 指定版本号
+ *   npm run release -- --no-bump         # 用当前版本重新发版（补传附件）
+ *   npm run release -- --skip-build      # 跳过构建（不推荐，产物可能与源码不一致）
+ *
+ * GitHub Token（classic PAT 勾选 repo，或 fine-grained 勾选 Contents 读写）读取顺序：
+ *   1. 环境变量 GITHUB_TOKEN
+ *   2. 项目根目录 .gh-token 文件（已在 .gitignore 中，不会被提交）
+ *
+ * 可用环境变量：
+ *   GITHUB_REPO     GitHub 仓库地址，默认 https://github.com/2628716354/ObPlugin.git
+ *   GITEE_REMOTE    Gitee 远程名，默认 origin
+ *   GITHUB_REMOTE   GitHub 远程名，默认 github
+ *   GITHUB_PROXY    github.com 的 HTTP 代理（如 http://127.0.0.1:7897）；
+ *                   不设置时读取 git config http.https://github.com.proxy
+ *
+ * 说明：国内网络下 github.com 常被重置，但 api.github.com 通常直连可用，
+ * 因此 git 推送走代理 + Token，Release 创建/附件上传走 GitHub API。
+ */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const GITEE_REMOTE = process.env.GITEE_REMOTE || "origin";
+const GITHUB_REMOTE = process.env.GITHUB_REMOTE || "github";
+const GITHUB_REPO = process.env.GITHUB_REPO || "https://github.com/2628716354/ObPlugin.git";
+const RELEASE_ASSETS = ["main.js", "manifest.json", "styles.css"];
+const API_HEADERS = {
+  Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+  "User-Agent": "obsidian-plugin-release",
+};
+
+function log(message) {
+  console.log(`[release] ${message}`);
+}
+
+function fail(message) {
+  console.error(`\n[release] 失败：${message}\n`);
+  process.exit(1);
+}
+
+/** 解析命令行参数 */
+function parseArgs(argv) {
+  const options = { bump: "patch", version: "", noBump: false, skipBuild: false };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--bump") options.bump = argv[++i] ?? "";
+    else if (arg.startsWith("--bump=")) options.bump = arg.slice("--bump=".length);
+    else if (arg === "--version") options.version = argv[++i] ?? "";
+    else if (arg.startsWith("--version=")) options.version = arg.slice("--version=".length);
+    else if (arg === "--no-bump") options.noBump = true;
+    else if (arg === "--skip-build") options.skipBuild = true;
+    else fail(`未知参数：${arg}`);
+  }
+  return options;
+}
+
+/** 执行命令并把输出直接透传到终端 */
+function run(command, args) {
+  const result = spawnSync(command, args, { cwd: projectRoot, stdio: "inherit" });
+  if (result.error) fail(`无法执行 ${command}：${result.error.message}`);
+  return result.status ?? 1;
+}
+
+/** 执行命令并返回标准输出 */
+function capture(command, args) {
+  const result = spawnSync(command, args, { cwd: projectRoot, encoding: "utf8" });
+  if (result.error) fail(`无法执行 ${command}：${result.error.message}`);
+  if (result.status !== 0) fail(`${command} ${args.join(" ")} 执行失败\n${result.stderr || ""}`);
+  return (result.stdout ?? "").trim();
+}
+
+function bumpVersion(current, kind) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
+  if (!match) fail(`当前版本号不合法：${current}`);
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (kind === "major") return `${major + 1}.0.0`;
+  if (kind === "minor") return `${major}.${minor + 1}.0`;
+  if (kind === "patch") return `${major}.${minor}.${patch + 1}`;
+  fail(`--bump 只支持 patch / minor / major，收到：${kind}`);
+}
+
+function readGithubToken() {
+  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN.trim();
+  const tokenPath = join(projectRoot, ".gh-token");
+  if (existsSync(tokenPath)) return readFileSync(tokenPath, "utf8").trim();
+  return "";
+}
+
+function tokenHint() {
+  return [
+    "缺少 GitHub Token，无法创建 Release。任选一种方式配置：",
+    "  1) 设置环境变量：$env:GITHUB_TOKEN = \"ghp_xxx\"（仅当前窗口有效）",
+    "  2) 新建文件 " + join(projectRoot, ".gh-token") + "，内容只放 Token",
+    "  3) 永久写入用户环境变量：setx GITHUB_TOKEN \"ghp_xxx\"",
+    "Token 需要 repo 权限（fine-grained Token 勾选 Contents: Read and write）。",
+    "创建地址：https://github.com/settings/tokens",
+  ].join("\n");
+}
+
+/** 保证存在 GitHub 远程，返回其地址 */
+function ensureGithubRemote() {
+  const existing = spawnSync("git", ["remote", "get-url", GITHUB_REMOTE], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (existing.status === 0 && existing.stdout.trim()) return existing.stdout.trim();
+  log(`未找到 ${GITHUB_REMOTE} 远程，自动添加：${GITHUB_REPO}`);
+  if (run("git", ["remote", "add", GITHUB_REMOTE, GITHUB_REPO]) !== 0) {
+    fail("添加 GitHub 远程仓库失败");
+  }
+  return GITHUB_REPO;
+}
+
+function parseRepoSlug(url) {
+  const cleaned = url.replace(/\.git$/, "").replace(/\/+$/, "");
+  const match = /github\.com[:/]+([^/]+)\/([^/]+)$/.exec(cleaned);
+  if (!match) fail(`无法从地址解析 owner/repo：${url}`);
+  return { owner: match[1], repo: match[2] };
+}
+
+/** github.com 的代理：优先环境变量，其次 git config */
+function resolveGithubProxy() {
+  if (process.env.GITHUB_PROXY) return process.env.GITHUB_PROXY.trim();
+  const configured = spawnSync("git", ["config", "--get", "http.https://github.com.proxy"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  return configured.status === 0 ? configured.stdout.trim() : "";
+}
+
+/** 用 Token 方式推送到 GitHub，避免凭据管理器弹窗 */
+function pushToGithub(token, refs) {
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  const args = ["-c", `http.https://github.com.extraheader=AUTHORIZATION: basic ${basic}`];
+  const proxy = resolveGithubProxy();
+  if (proxy) args.push("-c", `http.https://github.com.proxy=${proxy}`);
+  return run("git", [...args, "push", GITHUB_REMOTE, ...refs]);
+}
+
+async function githubApi(token, method, path, body) {
+  const response = await fetch(`https://api.github.com${path}`, {
+    method,
+    headers: {
+      ...API_HEADERS,
+      Authorization: `Bearer ${token}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await response.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  if (!response.ok) {
+    const error = new Error(
+      `GitHub API ${method} ${path} 失败（${response.status}）：${data.message || text}`,
+    );
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+/** 创建 Release；已存在同一 tag 时复用 */
+async function ensureRelease(token, owner, repo, tag, body) {
+  try {
+    return await githubApi(token, "POST", `/repos/${owner}/${repo}/releases`, {
+      tag_name: tag,
+      name: tag,
+      body,
+      draft: false,
+      prerelease: false,
+    });
+  } catch (error) {
+    if (error.status !== 422) throw error;
+    log(`Release ${tag} 已存在，改为更新附件`);
+    return githubApi(token, "GET", `/repos/${owner}/${repo}/releases/tags/${tag}`);
+  }
+}
+
+async function uploadAsset(token, owner, repo, releaseId, fileName) {
+  const filePath = join(projectRoot, fileName);
+  const data = readFileSync(filePath);
+  const url = `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(fileName)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      ...API_HEADERS,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/octet-stream",
+    },
+    body: data,
+  });
+  if (!response.ok) {
+    throw new Error(`上传附件 ${fileName} 失败（${response.status}）：${await response.text()}`);
+  }
+  log(`已上传附件 ${fileName}（${data.length} 字节）`);
+}
+
+/** 同步附件：先清理同名旧附件，再上传 */
+async function syncAssets(token, owner, repo, releaseId) {
+  const assets = await githubApi(token, "GET", `/repos/${owner}/${repo}/releases/${releaseId}/assets`);
+  for (const fileName of RELEASE_ASSETS) {
+    const filePath = join(projectRoot, fileName);
+    if (!existsSync(filePath)) {
+      if (fileName === "styles.css") continue;
+      fail(`缺少 ${fileName}，请先执行 npm run build`);
+    }
+    for (const asset of assets.filter((item) => item.name === fileName)) {
+      await githubApi(token, "DELETE", `/repos/${owner}/${repo}/releases/assets/${asset.id}`);
+      log(`已删除旧附件 ${fileName}`);
+    }
+    await uploadAsset(token, owner, repo, releaseId, fileName);
+  }
+}
+
+function buildChangelog(previousTag) {
+  const args = previousTag
+    ? ["log", "--pretty=format:- %s (%h)", `${previousTag}..HEAD`]
+    : ["log", "--pretty=format:- %s (%h)", "-20"];
+  const lines = capture("git", args) || "- 首次发布";
+  return `## 更新内容\n\n${lines}\n`;
+}
+
+/** 构建：tsc 类型检查 + esbuild 打包 */
+function build() {
+  const tscBin = join(projectRoot, "node_modules", "typescript", "bin", "tsc");
+  if (!existsSync(tscBin)) fail("未安装依赖，请先执行 npm install");
+  log("正在构建（tsc + esbuild）…");
+  if (run(process.execPath, [tscBin, "-noEmit", "-skipLibCheck"]) !== 0) fail("类型检查失败");
+  if (run(process.execPath, [join(projectRoot, "esbuild.config.mjs"), "production"]) !== 0) {
+    fail("打包失败");
+  }
+}
+
+function writeVersionFiles(version, manifest, pkg) {
+  manifest.version = version;
+  writeFileSync(join(projectRoot, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  pkg.version = version;
+  writeFileSync(join(projectRoot, "package.json"), `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+
+  const versionsPath = join(projectRoot, "versions.json");
+  const versions = existsSync(versionsPath)
+    ? JSON.parse(readFileSync(versionsPath, "utf8"))
+    : {};
+  versions[version] = manifest.minAppVersion;
+  writeFileSync(versionsPath, `${JSON.stringify(versions, null, 2)}\n`, "utf8");
+  log(`版本号已更新为 ${version}（manifest / package / versions.json）`);
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+
+  // 1) Token 提前校验，避免推完才失败
+  const token = readGithubToken();
+  if (!token) fail(tokenHint());
+
+  // 2) 工作区必须干净，保证 tag 指向的内容与 Release 一致
+  const dirty = capture("git", ["status", "--porcelain"]);
+  if (dirty) fail(`工作区有未提交的改动，请先 git commit：\n${dirty}`);
+
+  // 3) 计算新版本号
+  const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
+  const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
+  if (manifest.version !== pkg.version) {
+    fail(`manifest.json(${manifest.version}) 与 package.json(${pkg.version}) 版本不一致`);
+  }
+
+  let version;
+  if (options.version) {
+    if (!/^\d+\.\d+\.\d+$/.test(options.version)) fail("--version 需要形如 1.2.3");
+    version = options.version;
+  } else if (options.noBump) {
+    version = manifest.version;
+  } else {
+    version = bumpVersion(manifest.version, options.bump);
+  }
+
+  const tag = `v${version}`;
+  const tagExists = Boolean(capture("git", ["tag", "--list", tag]));
+  if (tagExists && !options.noBump) {
+    fail(`tag ${tag} 已存在。若确认要重发，请加 --no-bump`);
+  }
+
+  // 4) 构建
+  if (!options.skipBuild) build();
+  if (!existsSync(join(projectRoot, "main.js"))) fail("缺少 main.js，构建可能失败");
+
+  // 5) 升版本并提交
+  writeVersionFiles(version, manifest, pkg);
+  run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
+  const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
+  if (staged) {
+    if (run("git", ["commit", "-m", `chore(release): ${tag}`]) !== 0) fail("提交失败");
+  } else {
+    log("版本号与构建产物无变化，跳过提交");
+  }
+
+  // 6) 打 tag
+  if (!tagExists) {
+    if (run("git", ["tag", "-a", tag, "-m", `Release ${tag}`]) !== 0) fail("创建 tag 失败");
+    log(`已创建 tag ${tag}`);
+  }
+
+  // 7) 推送 Gitee（沿用现有凭据）与 GitHub（Token + 可选代理）
+  const githubUrl = ensureGithubRemote();
+
+  log(`推送到 ${GITEE_REMOTE} …`);
+  if (run("git", ["push", GITEE_REMOTE, "main"]) !== 0) fail(`推送 main 到 ${GITEE_REMOTE} 失败`);
+  if (run("git", ["push", GITEE_REMOTE, tag]) !== 0) fail(`推送 tag ${tag} 到 ${GITEE_REMOTE} 失败`);
+
+  log(`推送到 ${GITHUB_REMOTE} …`);
+  if (pushToGithub(token, ["main"]) !== 0) {
+    fail(
+      `推送 main 到 ${GITHUB_REMOTE} 失败。\n若提示连接被重置，请确认代理可用：\n` +
+        `  $env:GITHUB_PROXY = "http://127.0.0.1:7897"`,
+    );
+  }
+  if (pushToGithub(token, [tag]) !== 0) {
+    if (tagExists) log(`提示：tag ${tag} 推送 GitHub 未成功（远端可能已存在），继续`);
+    else fail(`推送 tag ${tag} 到 ${GITHUB_REMOTE} 失败`);
+  }
+
+  // 8) 创建 GitHub Release 并上传附件
+  const { owner, repo } = parseRepoSlug(githubUrl);
+  const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
+  log(`创建 GitHub Release ${tag} …`);
+  const release = await ensureRelease(token, owner, repo, tag, changelog);
+  await syncAssets(token, owner, repo, release.id);
+
+  log(`发布完成：${tag}`);
+  console.log(`\nGitee ：https://gitee.com/goodzs/ObPlugin`);
+  console.log(`GitHub：https://github.com/${owner}/${repo}`);
+  console.log(`Release：${release.html_url}`);
+  console.log(`\nBRAT 安装：Obsidian → BRAT → Add Beta plugin → 输入 ${owner}/${repo}\n`);
+}
+
+main().catch((error) => fail(error.message));

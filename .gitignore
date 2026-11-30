@@ -3,4 +3,5 @@ main.js.map
 *.map
 data.json
 .deploy-vault
+.gh-token
 .DS_Store
