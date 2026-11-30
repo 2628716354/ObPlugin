@@ -110,12 +110,12 @@ async function writeIntoVault(
   fileName: string,
   overwrite = false,
 ): Promise<SaveResult> {
-  const base = fileName.replace(/\.docx$/i, "");
-  let path = normalizePath(`${base}.docx`);
+  const { base, ext } = splitName(fileName);
+  let path = normalizePath(`${base}${ext}`);
   if (!overwrite) {
     let index = 1;
     while (app.vault.getAbstractFileByPath(path)) {
-      path = normalizePath(`${base} (${index++}).docx`);
+      path = normalizePath(`${base} (${index++})${ext}`);
     }
   }
 
@@ -127,17 +127,16 @@ async function writeIntoVault(
 }
 
 /**
- * 保存到 Vault 内指定目录（目录不存在时自动创建），自动避开重名。
- * 用于「默认导出目录」配置：配置后跳过系统另存为对话框。
+ * 保存到指定目录（Vault 内相对路径或桌面端绝对路径），自动避开重名。
+ * 用于「默认导出目录」配置：配置后跳过系统另存为对话框。fileName 需自带扩展名。
  */
-export async function saveDocxToFolder(
+export async function saveFileToFolder(
   app: App,
   bytes: Uint8Array,
-  defaultFileName: string,
+  fileName: string,
   folder: string,
   overwrite = false,
 ): Promise<SaveResult> {
-  const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
   const raw = folder.trim();
 
   // 绝对路径（D:\xxx、D:/xxx、\\server\share）：桌面端直接写本地磁盘
@@ -151,12 +150,12 @@ export async function saveDocxToFolder(
     await app.vault.adapter.mkdir(dir);
   }
 
-  const base = fileName.replace(/\.docx$/i, "");
-  let path = normalizePath(`${dir}/${base}.docx`);
+  const { base, ext } = splitName(fileName);
+  let path = normalizePath(`${dir}/${base}${ext}`);
   if (!overwrite) {
     let index = 1;
     while (app.vault.getAbstractFileByPath(path)) {
-      path = normalizePath(`${dir}/${base} (${index++}).docx`);
+      path = normalizePath(`${dir}/${base} (${index++})${ext}`);
     }
   }
 
@@ -166,8 +165,76 @@ export async function saveDocxToFolder(
   return { path, overwrote: existed };
 }
 
+/** 保存 DOCX 到目录（补 .docx 扩展名后转交通用实现） */
+export async function saveDocxToFolder(
+  app: App,
+  bytes: Uint8Array,
+  defaultFileName: string,
+  folder: string,
+  overwrite = false,
+): Promise<SaveResult> {
+  return saveFileToFolder(app, bytes, sanitizeFileName(withDocxExtension(defaultFileName)), folder, overwrite);
+}
+
+/** 保存 PDF：配置了目录直接写入，否则弹系统另存为 */
+export async function savePdf(
+  app: App,
+  bytes: Uint8Array,
+  defaultFileName: string,
+  folder: string,
+  overwrite = false,
+): Promise<SaveResult | null> {
+  const fileName = sanitizeFileName(withExtension(defaultFileName, ".pdf"));
+
+  if (folder.trim()) return saveFileToFolder(app, bytes, fileName, folder, overwrite);
+
+  const dialog = getElectronDialog();
+  if (dialog?.showSaveDialogSync) {
+    let target: string | undefined;
+    let dialogFailed = false;
+
+    try {
+      target = dialog.showSaveDialogSync(undefined, {
+        title: "导出为 PDF",
+        defaultPath: fileName,
+        buttonLabel: "导出",
+        filters: [{ name: "PDF 文档", extensions: ["pdf"] }],
+        properties: ["createDirectory", "showOverwriteConfirmation"],
+      });
+    } catch (error) {
+      dialogFailed = true;
+      console.warn("[docx-image-export] PDF 保存对话框调用失败，改用 Vault 保存：", error);
+    }
+
+    if (!dialogFailed) {
+      if (typeof target !== "string" || !target) return null;
+
+      const outputPath = withExtension(target, ".pdf");
+      const nodeRequire = getNodeRequire();
+      if (!nodeRequire) throw new Error("当前环境不支持写入本地文件");
+      const fs = nodeRequire("fs");
+      const overwrote = Boolean(fs.existsSync(outputPath));
+      fs.writeFileSync(outputPath, bytes);
+      return { path: outputPath, overwrote };
+    }
+  }
+
+  new Notice("未能调起系统保存对话框，已改为保存到 Vault 根目录");
+  return writeIntoVault(app, bytes, fileName, overwrite);
+}
+
 function withDocxExtension(path: string): string {
-  return path.toLowerCase().endsWith(".docx") ? path : `${path}.docx`;
+  return withExtension(path, ".docx");
+}
+
+function withExtension(path: string, ext: string): string {
+  return path.toLowerCase().endsWith(ext) ? path : `${path}${ext}`;
+}
+
+/** 拆出主名与扩展名（无扩展名时 ext 为空串） */
+function splitName(fileName: string): { base: string; ext: string } {
+  const dot = fileName.lastIndexOf(".");
+  return dot > 0 ? { base: fileName.slice(0, dot), ext: fileName.slice(dot) } : { base: fileName, ext: "" };
 }
 
 /** 是否为本地绝对路径（盘符或 UNC 共享路径） */
@@ -185,12 +252,12 @@ function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string,
 
   fs.mkdirSync(folder, { recursive: true });
 
-  const base = fileName.replace(/\.docx$/i, "");
-  let target = path.join(folder, `${base}.docx`);
+  const { base, ext } = splitName(fileName);
+  let target = path.join(folder, `${base}${ext}`);
   if (!overwrite) {
     let index = 1;
     while (fs.existsSync(target)) {
-      target = path.join(folder, `${base} (${index++}).docx`);
+      target = path.join(folder, `${base} (${index++})${ext}`);
     }
   }
 
@@ -201,5 +268,5 @@ function writeToLocalFolder(bytes: Uint8Array, fileName: string, folder: string,
 
 /** 去掉 Windows/macOS 文件名中的非法字符 */
 function sanitizeFileName(name: string): string {
-  return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "未命名.docx";
+  return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "未命名";
 }

@@ -118,7 +118,7 @@ const TEMPLATE = `
         <div class="obplugin-badge" x-text="badge"></div>
       </div>
     </div>
-    <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为内嵌图片 DOCX」</div>
+    <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为 DOCX / PDF」</div>
 
     <div class="obplugin-actions">
       <div class="obplugin-switch-group">

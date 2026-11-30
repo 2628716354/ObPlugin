@@ -8,7 +8,8 @@ import { Packer } from "docx";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
 import { ImageResolver } from "./images/resolve";
-import { saveDocx, saveDocxToFolder } from "./save";
+import { saveDocx, saveDocxToFolder, savePdf } from "./save";
+import { renderPdf } from "./pdf/export";
 import {
   DEFAULT_SETTINGS,
   ObPluginSettingTab,
@@ -37,9 +38,19 @@ export default class ObPluginPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "export-current-note-as-pdf",
+      name: "导出当前笔记为 PDF",
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void this.exportNoteAsPdf(file);
+        return true;
+      },
+    });
+
     // 设置面板：版本信息 + 检查更新
     this.addSettingTab(new ObPluginSettingTab(this.app, this));
-
     if (this.settings.autoCheckUpdates) {
       this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
     }
@@ -121,6 +132,31 @@ export default class ObPluginPlugin extends Plugin {
     } catch (error) {
       console.error("[docx-image-export] 导出失败", error);
       new Notice(`导出失败：${error instanceof Error ? error.message : String(error)}`, 12000);
+    } finally {
+      progress.hide();
+    }
+  }
+
+  /** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
+  private async exportNoteAsPdf(file: TFile): Promise<void> {
+    const progress = new Notice("正在生成 PDF…", 0);
+
+    try {
+      const markdown = await this.app.vault.cachedRead(file);
+      const tree = parseMarkdown(markdown);
+      const resolver = new ImageResolver(this.app, file.path);
+      const bytes = await renderPdf(tree, resolver, file.basename);
+
+      const overwrite = this.settings.conflictMode === "overwrite";
+      const result = await savePdf(this.app, bytes, `${file.basename}.pdf`, this.settings.exportFolder, overwrite);
+      if (!result) {
+        new Notice("已取消导出");
+        return;
+      }
+      new Notice(`${result.overwrote ? "已覆盖" : "已导出"}：${result.path}`, 6000);
+    } catch (error) {
+      console.error("[obplugin] 导出 PDF 失败", error);
+      new Notice(`导出 PDF 失败：${error instanceof Error ? error.message : String(error)}`, 12000);
     } finally {
       progress.hide();
     }
