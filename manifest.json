@@ -1,7 +1,7 @@
 {
   "id": "obplugin",
   "name": "★ ObPlugin",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "minAppVersion": "1.4.0",
   "description": "ObPlugin 插件工具箱：当前包含「导出当前笔记为内嵌图片 DOCX」，后续会陆续加入更多实用插件。",
   "author": "zinbox",
