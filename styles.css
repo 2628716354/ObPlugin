@@ -101,9 +101,19 @@
   gap: var(--size-4-2);
 }
 
-.obplugin-switch-label {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+.obplugin-select {
+  padding: 6px 8px;
+  min-width: 130px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-select:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
 }
 
 .obplugin-input {

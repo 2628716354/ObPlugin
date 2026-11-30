@@ -11,19 +11,21 @@ const REPO = "2628716354/ObPlugin";
 const GITEE_REPO = "goodzs/ObPlugin";
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
-export interface ObPluginSettings {
-  /** 启动时自动检查 GitHub 新版本 */
+/** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
+export type ConflictMode = "overwrite" | "rename";
+
+export interface ObPluginSettings {  /** 启动时自动检查 GitHub 新版本 */
   autoCheckUpdates: boolean;
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
   exportFolder: string;
-  /** 目录中存在同名文件时是否直接覆盖（关闭则自动加序号） */
-  overwriteExisting: boolean;
+  /** 目录中存在同名文件时的处理方式 */
+  conflictMode: ConflictMode;
 }
 
 export const DEFAULT_SETTINGS: ObPluginSettings = {
   autoCheckUpdates: true,
   exportFolder: "",
-  overwriteExisting: false,
+  conflictMode: "overwrite",
 };
 
 export interface UpdateCheckResult {
@@ -163,15 +165,12 @@ const TEMPLATE = `
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">同名文件处理</span>
-        <span class="obplugin-help" title="开启：直接覆盖目录中的同名文件；关闭：自动追加 (1)、(2) 等序号，保留旧文件。">?</span>
+        <span class="obplugin-help" title="覆盖：直接替换目录中的同名文件；自动加序号：保留旧文件，新文件命名追加 (1)、(2)。">?</span>
       </div>
-      <div class="obplugin-switch-row">
-        <span class="obplugin-switch-label" x-text="overwriteExisting ? '覆盖' : '自动加序号'"></span>
-        <label class="obplugin-switch">
-          <input type="checkbox" x-model="overwriteExisting" x-on:change="persistOverwrite" />
-          <span class="obplugin-slider"></span>
-        </label>
-      </div>
+      <select class="obplugin-select" x-model="conflictMode" x-on:change="persistConflictMode">
+        <option value="overwrite">覆盖</option>
+        <option value="rename">自动加序号</option>
+      </select>
     </div>
   </div>
 </div>
@@ -188,15 +187,15 @@ interface SettingsState {
   latest: string;
   /** 默认导出目录（输入框绑定） */
   exportFolder: string;
-  /** 同名文件直接覆盖（开关绑定） */
-  overwriteExisting: boolean;
+  /** 同名文件处理方式（下拉框绑定） */
+  conflictMode: ConflictMode;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
   update(): Promise<void>;
   primaryAction(): Promise<void>;
   persistFolder(): Promise<void>;
-  persistOverwrite(): Promise<void>;
+  persistConflictMode(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -235,7 +234,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       statusState: "idle",
       latest: "",
       exportFolder: plugin.settings.exportFolder,
-      overwriteExisting: plugin.settings.overwriteExisting,
+      conflictMode: plugin.settings.conflictMode,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -309,10 +308,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
       },
 
-      async persistOverwrite(this: SettingsState): Promise<void> {
-        plugin.settings.overwriteExisting = this.overwriteExisting;
+      async persistConflictMode(this: SettingsState): Promise<void> {
+        const mode: ConflictMode = this.conflictMode === "rename" ? "rename" : "overwrite";
+        this.conflictMode = mode;
+        plugin.settings.conflictMode = mode;
         await plugin.saveSettings();
-        new Notice(this.overwriteExisting ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
+        new Notice(mode === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
       },
     };
   }

@@ -98,7 +98,7 @@ export default class ObPluginPlugin extends Plugin {
       // 5) 保存：配置了默认目录就直接写入，否则弹系统另存为
       const fileName = `${file.basename}.docx`;
       const exportFolder = this.settings.exportFolder.trim();
-      const overwrite = this.settings.overwriteExisting;
+      const overwrite = this.settings.conflictMode === "overwrite";
       const savedPath = exportFolder
         ? await saveDocxToFolder(this.app, bytes, fileName, exportFolder, overwrite)
         : await saveDocx(this.app, bytes, fileName, overwrite);
