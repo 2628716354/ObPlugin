@@ -37,7 +37,7 @@ export interface UpdateCheckResult {
   message?: string;
 }
 
-/** 加时间戳绕过 CDN 缓存（Gitee raw / jsDelivr 都会缓存旧文件） */
+/** 加时间戳尽量绕过 CDN 缓存（实测 jsDelivr 对 @main 仍可能返回旧文件，故检查逻辑改为多源取最大值） */
 function cacheBuster(): string {
   return `?t=${Date.now()}`;
 }
@@ -113,7 +113,29 @@ async function fetchVersionFromGithub(): Promise<string> {
   return tag.replace(/^v/i, "").trim();
 }
 
-/** 读取最新版本号：jsDelivr → Gitee raw → Gitee API → GitHub API，前两者不限流 */
+/** 单个版本源最多等 8 秒，避免某个 CDN / 接口挂起拖死整次检查 */
+function withTimeout<T>(task: Promise<T>, ms = 8000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("请求超时")), ms);
+    task.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * 读取最新版本号：并发查询所有源，取其中最大的版本号。
+ * 不能「第一个源成功就返回」——jsDelivr 对 @main/manifest.json 有 CDN 缓存，
+ * 发版后仍会返回旧版本号（带时间戳也绕不过），会把更新检测一直卡在旧版本。
+ * 多源取最大值后，只要任一源拿到新版本就能正常提示更新。
+ */
 export async function fetchLatestVersion(): Promise<string> {
   const errors: string[] = [];
   const sources = [
@@ -122,15 +144,19 @@ export async function fetchLatestVersion(): Promise<string> {
     fetchVersionFromGitee,
     fetchVersionFromGithub,
   ];
-  for (const source of sources) {
-    try {
-      return await source();
-    } catch (error) {
-      const raw = error instanceof Error ? error.message : String(error);
+  const results = await Promise.allSettled(sources.map((source) => withTimeout(source())));
+  const versions: string[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      const version = result.value.trim();
+      if (version) versions.push(version);
+    } else {
+      const raw = result.reason instanceof Error ? result.reason.message : String(result.reason);
       errors.push(/rate limit/i.test(raw) ? "接口限流" : raw);
     }
   }
-  throw new Error(errors.join("；"));
+  if (versions.length === 0) throw new Error(errors.join("；"));
+  return versions.reduce((best, version) => (compareVersion(version, best) > 0 ? version : best));
 }
 
 /** 语义化版本比较：a > b 返回正数 */

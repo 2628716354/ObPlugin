@@ -267,6 +267,26 @@ function writeVersionFiles(version, manifest, pkg) {
   log(`版本号已更新为 ${version}（manifest / package / versions.json）`);
 }
 
+/**
+ * 通知 jsDelivr 重新拉取 main 分支的 manifest.json。
+ * 停留旧版本的客户端只读 jsDelivr 的 @main/manifest.json，不刷缓存会一直拿到旧版本号。
+ * 失败只警告，不影响发布结果（旧客户端仍可通过 BRAT 手动更新）。
+ */
+async function purgeJsDelivrCache(owner, repo) {
+  const url = `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    log(`已刷新 jsDelivr 缓存：${url}`);
+  } catch (error) {
+    log(`警告：刷新 jsDelivr 缓存失败（${error.message}），旧版本客户端可能暂时检测不到更新`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
@@ -350,6 +370,10 @@ async function main() {
   log(`创建 GitHub Release ${tag} …`);
   const release = await ensureRelease(token, owner, repo, tag, changelog);
   await syncAssets(token, owner, repo, release.id);
+
+  // 9) 刷新 jsDelivr 的 CDN 缓存：停留旧版本的客户端只会读 @main/manifest.json，
+  //    不刷新的话它会一直拿到旧版本号，检测不到刚发布的新版本。
+  await purgeJsDelivrCache(owner, repo);
 
   log(`发布完成：${tag}`);
   console.log(`\nGitee ：https://gitee.com/goodzs/ObPlugin`);
