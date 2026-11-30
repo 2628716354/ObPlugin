@@ -1,0 +1,9 @@
+{
+  "id": "docx-image-export",
+  "name": "导出当前笔记为内嵌图片DOCX",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "把当前笔记导出为图片全部内嵌的单个 DOCX 文件，支持 ![[图片.png]] 与标准 Markdown 图片语法。",
+  "author": "zinbox",
+  "isDesktopOnly": true
+}

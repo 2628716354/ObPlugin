@@ -1,0 +1,113 @@
+/**
+ * 【保存弹窗层】
+ * 桌面端：通过 Electron 的远程 dialog 拉起系统原生「另存为」对话框，
+ * 用户可自由选择任意本地路径与文件名，确认后用 Node fs 写入二进制。
+ *
+ * 若当前 Obsidian/Electron 版本拿不到原生对话框（remote 被移除），
+ * 自动降级为写入 Vault 根目录，保证功能可用。
+ */
+import { App, Notice, normalizePath } from "obsidian";
+
+interface ElectronDialog {
+  showSaveDialogSync?: (window: unknown, options: Record<string, unknown>) => string | undefined;
+}
+
+type NodeRequire = (id: string) => any;
+
+/** 取 Electron 渲染进程可用的 Node require（Obsidian 桌面端注入在 window 上） */
+function getNodeRequire(): NodeRequire | null {
+  const customWindow = window as unknown as { require?: NodeRequire };
+  return typeof customWindow.require === "function" ? customWindow.require : null;
+}
+
+/**
+ * 依次尝试 @electron/remote 与 electron.remote 获取 dialog。
+ * 新版 Electron 已默认移除 remote，两处都失败时返回 null。
+ */
+function getElectronDialog(): ElectronDialog | null {
+  const nodeRequire = getNodeRequire();
+  if (!nodeRequire) return null;
+
+  try {
+    const remote = nodeRequire("@electron/remote");
+    if (remote?.dialog?.showSaveDialogSync) return remote.dialog as ElectronDialog;
+  } catch {
+    /* 未内置 @electron/remote，继续尝试 electron.remote */
+  }
+
+  try {
+    const electron = nodeRequire("electron");
+    if (electron?.remote?.dialog?.showSaveDialogSync) return electron.remote.dialog as ElectronDialog;
+  } catch {
+    /* Electron 新版本已移除 remote */
+  }
+
+  return null;
+}
+
+/**
+ * 保存 docx 二进制。
+ * @returns 实际保存的路径；用户取消时返回 null
+ */
+export async function saveDocx(app: App, bytes: Uint8Array, defaultFileName: string): Promise<string | null> {
+  const fileName = sanitizeFileName(withDocxExtension(defaultFileName));
+  const dialog = getElectronDialog();
+
+  if (dialog?.showSaveDialogSync) {
+    let target: string | undefined;
+    let dialogFailed = false;
+
+    try {
+      target = dialog.showSaveDialogSync(undefined, {
+        title: "导出为内嵌图片 DOCX",
+        defaultPath: fileName,
+        buttonLabel: "导出",
+        filters: [{ name: "Word 文档", extensions: ["docx"] }],
+        properties: ["createDirectory", "showOverwriteConfirmation"],
+      });
+    } catch (error) {
+      dialogFailed = true;
+      console.warn("[docx-image-export] 系统保存对话框调用失败，改用 Vault 保存：", error);
+    }
+
+    // 对话框正常弹出：undefined 表示用户取消，直接结束（不降级写 Vault）
+    if (!dialogFailed) {
+      if (typeof target !== "string" || !target) return null;
+
+      const outputPath = withDocxExtension(target);
+      const nodeRequire = getNodeRequire();
+      if (!nodeRequire) throw new Error("当前环境不支持写入本地文件");
+      // Node 的 writeFileSync 原生支持 Uint8Array，无需再转 Buffer
+      nodeRequire("fs").writeFileSync(outputPath, bytes);
+      return outputPath;
+    }
+  }
+
+  // —— 降级：写入 Vault 根目录 ——
+  new Notice("未能调起系统保存对话框，已改为保存到 Vault 根目录");
+  return writeIntoVault(app, bytes, fileName);
+}
+
+/** 写入 Vault 根目录（自动避开重名文件） */
+async function writeIntoVault(app: App, bytes: Uint8Array, fileName: string): Promise<string> {
+  const base = fileName.replace(/\.docx$/i, "");
+  let path = normalizePath(`${base}.docx`);
+  let index = 1;
+  while (app.vault.getAbstractFileByPath(path)) {
+    path = normalizePath(`${base} (${index++}).docx`);
+  }
+
+  // 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  await app.vault.createBinary(path, buffer as ArrayBuffer);
+  return path;
+}
+
+function withDocxExtension(path: string): string {
+  return path.toLowerCase().endsWith(".docx") ? path : `${path}.docx`;
+}
+
+/** 去掉 Windows/macOS 文件名中的非法字符 */
+function sanitizeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|]/g, "_").trim() || "未命名.docx";
+}
