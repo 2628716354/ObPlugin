@@ -1,0 +1,219 @@
+/*
+ * ObPlugin 设置面板样式
+ * 颜色、圆角、间距全部取自 Obsidian 主题变量，自动适配亮/暗主题与第三方主题。
+ * 所有选择器都限定在 .obplugin-root 下，避免污染其他界面。
+ */
+
+.obplugin-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  padding-bottom: var(--size-4-6);
+}
+
+/* 顶部信息卡 */
+.obplugin-hero {
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-4);
+}
+
+.obplugin-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.obplugin-name {
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  line-height: 1.2;
+}
+
+.obplugin-badge {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.obplugin-hero-desc {
+  margin-top: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+/* 设置卡片 */
+.obplugin-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-4);
+}
+
+.obplugin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-4);
+}
+
+.obplugin-row-text {
+  min-width: 0;
+}
+
+.obplugin-row-title {
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-row-desc {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* 开关 */
+.obplugin-switch {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 22px;
+  cursor: pointer;
+}
+
+.obplugin-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.obplugin-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background-color: var(--background-modifier-border);
+  transition: background-color 0.15s ease;
+}
+
+.obplugin-slider::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  transition: transform 0.15s ease;
+}
+
+.obplugin-switch input:checked + .obplugin-slider {
+  background-color: var(--interactive-accent);
+}
+
+.obplugin-switch input:checked + .obplugin-slider::after {
+  transform: translateX(18px);
+}
+
+/* 按钮 */
+.obplugin-btn {
+  flex: 0 0 auto;
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-s);
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.obplugin-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.obplugin-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* 状态行 */
+.obplugin-status {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--text-faint);
+}
+
+.obplugin-status[data-state="checking"] .obplugin-dot {
+  background-color: var(--color-yellow);
+}
+
+.obplugin-status[data-state="ok"] {
+  color: var(--text-normal);
+}
+
+.obplugin-status[data-state="ok"] .obplugin-dot {
+  background-color: var(--color-green);
+}
+
+.obplugin-status[data-state="update"] {
+  color: var(--text-normal);
+}
+
+.obplugin-status[data-state="update"] .obplugin-dot {
+  background-color: var(--interactive-accent);
+}
+
+.obplugin-status[data-state="error"] {
+  color: var(--text-error);
+}
+
+.obplugin-status[data-state="error"] .obplugin-dot {
+  background-color: var(--text-error);
+}
+
+/* 底部链接 */
+.obplugin-links {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+
+.obplugin-link {
+  color: var(--text-accent);
+  text-decoration: none;
+}
+
+.obplugin-link:hover {
+  text-decoration: underline;
+}

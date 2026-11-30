@@ -1,11 +1,13 @@
 /**
- * 设置面板：显示当前版本，提供「检查更新」与启动自动检查。
+ * 设置面板：Alpine.js 管理交互状态，样式全部走 Obsidian 主题变量（自动适配亮/暗主题）。
  * 版本信息来自 GitHub Releases（与 BRAT 使用的是同一个来源）。
  */
-import { App, PluginSettingTab, Setting, requestUrl } from "obsidian";
+import { App, PluginSettingTab, requestUrl } from "obsidian";
+import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "./main";
 
-const RELEASE_API = "https://api.github.com/repos/2628716354/ObPlugin/releases/latest";
+const REPO = "2628716354/ObPlugin";
+const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
 
 export interface ObPluginSettings {
   /** 启动时自动检查 GitHub 新版本 */
@@ -50,9 +52,69 @@ export function compareVersion(a: string, b: string): number {
   return 0;
 }
 
+/** 面板结构：静态模板，只有文本节点由 Alpine 绑定 */
+const TEMPLATE = `
+<div class="obplugin-root" x-data="obpluginSettings">
+  <div class="obplugin-hero">
+    <div class="obplugin-hero-top">
+      <div class="obplugin-name">ObPlugin</div>
+      <div class="obplugin-badge" x-text="badge"></div>
+    </div>
+    <div class="obplugin-hero-desc">插件工具箱 · 当前包含「导出当前笔记为内嵌图片 DOCX」</div>
+  </div>
+
+  <div class="obplugin-card">
+    <div class="obplugin-row">
+      <div class="obplugin-row-text">
+        <div class="obplugin-row-title">启动时自动检查更新</div>
+        <div class="obplugin-row-desc">发现新版本时弹窗提示，更新动作仍通过 BRAT 完成</div>
+      </div>
+      <label class="obplugin-switch">
+        <input type="checkbox" x-model="autoCheck" />
+        <span class="obplugin-slider"></span>
+      </label>
+    </div>
+  </div>
+
+  <div class="obplugin-card">
+    <div class="obplugin-row">
+      <div class="obplugin-row-text">
+        <div class="obplugin-row-title">版本检查</div>
+        <div class="obplugin-row-desc">从 GitHub Releases 读取最新版本号</div>
+      </div>
+      <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="check">
+        <span x-show="!busy">检查更新</span>
+        <span x-show="busy">检查中…</span>
+      </button>
+    </div>
+    <div class="obplugin-status" x-bind:data-state="statusState">
+      <span class="obplugin-dot"></span>
+      <span x-text="statusText"></span>
+    </div>
+  </div>
+
+  <div class="obplugin-links">
+    <a class="obplugin-link" href="https://github.com/${REPO}" target="_blank" rel="noopener">GitHub 仓库</a>
+    <span class="obplugin-sep">·</span>
+    <a class="obplugin-link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">更新日志</a>
+  </div>
+</div>
+`;
+
+/** Alpine 组件状态 */
+interface SettingsState {
+  badge: string;
+  autoCheck: boolean;
+  busy: boolean;
+  statusText: string;
+  statusState: "idle" | "checking" | "ok" | "update" | "error";
+  $watch?(path: string, callback: (value: boolean) => void): void;
+  init(): void;
+  check(): Promise<void>;
+}
+
 export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
-  private statusEl?: HTMLElement;
 
   constructor(app: App, plugin: ObPluginPlugin) {
     super(app, plugin);
@@ -63,54 +125,57 @@ export class ObPluginSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    const currentVersion = this.plugin.manifest.version;
+    const root = containerEl.createDiv();
+    root.innerHTML = TEMPLATE;
 
-    containerEl.createEl("h2", { text: "ObPlugin 插件工具箱" });
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text: `当前版本：${currentVersion}`,
-    });
-
-    new Setting(containerEl)
-      .setName("启动时自动检查更新")
-      .setDesc("检测到 GitHub 有新版本时弹窗提示，更新动作仍通过 BRAT 完成")
-      .addToggle((toggle) =>
-        toggle.setValue(this.plugin.settings.autoCheckUpdates).onChange(async (value) => {
-          this.plugin.settings.autoCheckUpdates = value;
-          await this.plugin.saveSettings();
-        }),
-      );
-
-    new Setting(containerEl)
-      .setName("检查更新")
-      .setDesc("从 GitHub 读取最新 Release 版本号")
-      .addButton((button) =>
-        button.setButtonText("检查").onClick(async () => {
-          await this.runCheck();
-        }),
-      );
-
-    this.statusEl = containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "",
-    });
+    // 每次 display 前重新注册，保证拿到最新的插件实例与设置
+    Alpine.data("obpluginSettings", () => this.createState());
+    Alpine.initTree(root);
   }
 
-  private async runCheck(): Promise<void> {
-    const currentVersion = this.plugin.manifest.version;
-    this.statusEl?.setText("正在检查…");
-    const result = await this.plugin.checkForUpdates(false);
-    this.statusEl?.setText(describeResult(result, currentVersion));
+  hide(): void {
+    Alpine.destroyTree(this.containerEl);
   }
-}
 
-/** 把检查结果转成面板上的提示文本 */
-export function describeResult(result: UpdateCheckResult, currentVersion: string): string {
-  if (result.state === "update") {
-    return `发现新版本 ${result.latest}（当前 ${currentVersion}），可在 BRAT 中更新`;
+  private createState(): SettingsState {
+    const plugin = this.plugin;
+    const currentVersion = plugin.manifest.version;
+
+    return {
+      badge: `v${currentVersion}`,
+      autoCheck: plugin.settings.autoCheckUpdates,
+      busy: false,
+      statusText: "尚未检查更新",
+      statusState: "idle",
+
+      init(this: SettingsState): void {
+        // x-model 改动后写回插件设置
+        this.$watch?.("autoCheck", (value: boolean) => {
+          plugin.settings.autoCheckUpdates = value;
+          void plugin.saveSettings();
+        });
+      },
+
+      async check(this: SettingsState): Promise<void> {
+        if (this.busy) return;
+        this.busy = true;
+        this.statusState = "checking";
+        this.statusText = "正在检查…";
+
+        const result = await plugin.checkForUpdates(true);
+
+        this.busy = false;
+        if (result.state === "update") {
+          this.statusState = "update";
+          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}），可在 BRAT 中更新`;
+        } else if (result.state === "latest") {
+          this.statusState = "ok";
+          this.statusText = `已是最新版本（${currentVersion}）`;
+        } else {
+          this.statusState = "error";
+          this.statusText = `检查失败：${result.message ?? "未知错误"}`;
+        }
+      },
+    };
   }
-  if (result.state === "latest") {
-    return `已是最新版本（${currentVersion}）`;
-  }
-  return `检查失败：${result.message ?? "未知错误"}`;
 }
