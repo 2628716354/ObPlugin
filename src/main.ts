@@ -64,7 +64,7 @@ export default class ObPluginPlugin extends Plugin {
       if (!latest) return { state: "error", message: "未获取到版本号" };
 
       if (compareVersion(latest, currentVersion) > 0) {
-        new Notice(`ObPlugin 发现新版本 ${latest}，可在 BRAT 中更新`, 8000);
+        new Notice(`ObPlugin 发现新版本 ${latest}，可在设置面板中更新`, 8000);
         return { state: "update", latest };
       }
       if (!silent) new Notice(`已是最新版本（${currentVersion}）`);

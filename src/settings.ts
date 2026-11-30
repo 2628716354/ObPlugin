@@ -2,9 +2,10 @@
  * 设置面板：Alpine.js 管理交互状态，样式全部走 Obsidian 主题变量（自动适配亮/暗主题）。
  * 版本信息来自 GitHub Releases（与 BRAT 使用的是同一个来源）。
  */
-import { App, PluginSettingTab, requestUrl } from "obsidian";
+import { App, Notice, PluginSettingTab, requestUrl } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "./main";
+import { installRelease } from "./updater";
 
 const REPO = "2628716354/ObPlugin";
 const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
@@ -67,7 +68,7 @@ const TEMPLATE = `
     <div class="obplugin-row">
       <div class="obplugin-row-text">
         <div class="obplugin-row-title">启动时自动检查更新</div>
-        <div class="obplugin-row-desc">发现新版本时弹窗提示，更新动作仍通过 BRAT 完成</div>
+        <div class="obplugin-row-desc">发现新版本时弹窗提示，可在本面板内一键更新</div>
       </div>
       <label class="obplugin-switch">
         <input type="checkbox" x-model="autoCheck" />
@@ -80,11 +81,12 @@ const TEMPLATE = `
     <div class="obplugin-row">
       <div class="obplugin-row-text">
         <div class="obplugin-row-title">版本检查</div>
-        <div class="obplugin-row-desc">从 GitHub Releases 读取最新版本号</div>
+        <div class="obplugin-row-desc">从 GitHub 读取最新版本，可直接覆盖安装并重载</div>
       </div>
-      <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="check">
-        <span x-show="!busy">检查更新</span>
-        <span x-show="busy">检查中…</span>
+      <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
+        <span x-show="busy">处理中…</span>
+        <span x-show="!busy && statusState !== 'update'">检查更新</span>
+        <span x-show="!busy && statusState === 'update'">立即更新</span>
       </button>
     </div>
     <div class="obplugin-status" x-bind:data-state="statusState">
@@ -108,9 +110,13 @@ interface SettingsState {
   busy: boolean;
   statusText: string;
   statusState: "idle" | "checking" | "ok" | "update" | "error";
+  /** 检查到的新版本号，没有则为空 */
+  latest: string;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
+  update(): Promise<void>;
+  primaryAction(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -147,6 +153,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       busy: false,
       statusText: "尚未检查更新",
       statusState: "idle",
+      latest: "",
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -161,19 +168,58 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.busy = true;
         this.statusState = "checking";
         this.statusText = "正在检查…";
+        this.latest = "";
 
         const result = await plugin.checkForUpdates(true);
 
         this.busy = false;
         if (result.state === "update") {
+          this.latest = result.latest ?? "";
           this.statusState = "update";
-          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}），可在 BRAT 中更新`;
+          this.statusText = `发现新版本 ${result.latest}（当前 ${currentVersion}），点击立即更新`;
         } else if (result.state === "latest") {
           this.statusState = "ok";
           this.statusText = `已是最新版本（${currentVersion}）`;
         } else {
           this.statusState = "error";
           this.statusText = `检查失败：${result.message ?? "未知错误"}`;
+        }
+      },
+
+      async update(this: SettingsState): Promise<void> {
+        if (this.busy || !this.latest) return;
+        this.busy = true;
+        this.statusText = "正在下载更新…";
+
+        try {
+          await installRelease(plugin.app, plugin, this.latest, (progress) => {
+            this.statusText = `正在下载 ${progress.file}（${progress.index}/${progress.total}）…`;
+          });
+          this.statusState = "ok";
+          this.statusText = `已更新到 ${this.latest}，正在重新加载 Obsidian…`;
+          new Notice(`ObPlugin 已更新到 ${this.latest}，正在重新加载…`, 4000);
+          // 等文件写入稳定后重载，让新 main.js 生效
+          // app.commands 未包含在公开类型里，这里做窄类型断言
+          const appWithCommands = plugin.app as App & {
+            commands?: { executeCommandById(id: string): boolean };
+          };
+          window.setTimeout(() => {
+            appWithCommands.commands?.executeCommandById("app:reload");
+          }, 1200);
+        } catch (error) {
+          this.busy = false;
+          const message = error instanceof Error ? error.message : String(error);
+          this.statusState = "error";
+          this.statusText = `更新失败：${message}`;
+          new Notice(`ObPlugin 更新失败：${message}`, 8000);
+        }
+      },
+
+      async primaryAction(this: SettingsState): Promise<void> {
+        if (this.statusState === "update") {
+          await this.update();
+        } else {
+          await this.check();
         }
       },
     };
