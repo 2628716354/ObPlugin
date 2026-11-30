@@ -20,6 +20,12 @@ export interface MissingImageReport {
   reason: string;
 }
 
+/** walkRoot 内部收集的脚注定义，遍历结束后统一渲染到文末 */
+interface CollectedFootnote {
+  identifier: string;
+  children: MdNode[];
+}
+
 export interface WalkContext {
   resolver: ImageResolver;
   /**
@@ -29,6 +35,8 @@ export interface WalkContext {
   accept?: (meta: ImageMeta) => boolean;
   /** 图片缺失/格式不可用时上报（DOCX 用于导出后提示，PDF 可不传） */
   onMissing?: (report: MissingImageReport) => void;
+  /** 内部使用：收集脚注定义，walkRoot 末尾统一渲染。外部无需设置。 */
+  _footnotes?: CollectedFootnote[];
 }
 
 /* ============================ 行内 ============================ */
@@ -88,6 +96,24 @@ export async function walkInline<TInline>(
         }
         break;
       }
+      case "footnoteReference": {
+        // [^1] 渲染为可见的上标式标记 [1]，定义在文末统一渲染，避免正文丢字
+        const id = node.label || node.identifier || "?";
+        out.push(emitter.text(`[${id}]`, format));
+        break;
+      }
+      case "linkReference":
+        // 引用式链接：保留下划线文字（与普通 link 一致）；URL 不在导出中可点击
+        out.push(
+          ...(await walkInline(node.children ?? [], ctx, emitter, { ...format, underline: true })),
+        );
+        break;
+      case "imageReference": {
+        // 不解析 definition 取真实图片，至少保住 alt/label 文本，避免静默丢失
+        const alt = node.alt || node.label || node.identifier || "";
+        if (alt) out.push(emitter.text(alt, format));
+        break;
+      }
       case "html":
         break;
       default:
@@ -124,6 +150,8 @@ export interface ListMeta {
 export interface ListItemModel<TBlock> {
   index: number;
   blocks: TBlock[];
+  /** GFM 任务列表勾选状态；undefined 表示普通列表项 */
+  checked?: boolean;
 }
 
 export interface TableRowModel<TInline> {
@@ -160,13 +188,50 @@ function onlyImage(children: MdNode[]): boolean {
   return children.length === 1 && isImageNode(children[0]);
 }
 
-/** 遍历整篇文档，返回扁平的块片段 */
-export function walkRoot<TBlock, TInline>(
+/** 遍历整篇文档，返回扁平的块片段；脚注定义在文末统一渲染 */
+export async function walkRoot<TBlock, TInline>(
   root: Root,
   ctx: WalkContext,
   renderer: Renderer<TBlock, TInline>,
 ): Promise<TBlock[]> {
-  return walkBlocks(rootChildren(root), ctx, renderer);
+  const blocks = await walkBlocks(rootChildren(root), ctx, renderer);
+
+  const notes = ctx._footnotes;
+  if (notes && notes.length > 0) {
+    blocks.push(...renderer.thematicBreak());
+    for (const note of notes) {
+      blocks.push(...(await renderFootnoteDefinition(note, ctx, renderer)));
+    }
+  }
+
+  return blocks;
+}
+
+/** 渲染一条脚注定义：首段行内前置 `[id]: ` 标记，其余块照常遍历 */
+async function renderFootnoteDefinition<TBlock, TInline>(
+  note: CollectedFootnote,
+  ctx: WalkContext,
+  renderer: Renderer<TBlock, TInline>,
+): Promise<TBlock[]> {
+  const children = note.children;
+  const marker = `[${note.identifier}]: `;
+  const out: TBlock[] = [];
+  const first = children[0];
+
+  if (first && first.type === "paragraph") {
+    const inline = await walkInline(first.children ?? [], ctx, renderer);
+    out.push(
+      ...renderer.paragraph([renderer.text(marker, {}), ...inline], { onlyImage: false }),
+    );
+    for (let i = 1; i < children.length; i++) {
+      out.push(...(await walkBlocks([children[i]], ctx, renderer, 0)));
+    }
+  } else {
+    out.push(...renderer.fallbackText(marker.trim()));
+    out.push(...(await walkBlocks(children, ctx, renderer, 0)));
+  }
+
+  return out;
 }
 
 export async function walkBlocks<TBlock, TInline>(
@@ -229,12 +294,20 @@ export async function walkBlocks<TBlock, TInline>(
         case "thematicBreak":
           out.push(...renderer.thematicBreak());
           break;
-        // 前置元数据、链接定义、脚注定义、内嵌 HTML 不进入正文
+        // 前置元数据、链接定义、内嵌 HTML 不进入正文
         case "yaml":
         case "definition":
-        case "footnoteDefinition":
         case "html":
           break;
+        case "footnoteDefinition": {
+          // 脚注定义暂存到 ctx，walkRoot 文末统一渲染，否则脚注正文整段丢失
+          ctx._footnotes ??= [];
+          ctx._footnotes.push({
+            identifier: node.label || node.identifier || "?",
+            children: node.children ?? [],
+          });
+          break;
+        }
         default: {
           const text = node.value;
           if (typeof text === "string" && text.trim()) {
@@ -269,6 +342,8 @@ async function renderList<TBlock, TInline>(
   let index = meta.start;
 
   for (const item of node.children ?? []) {
+    const checked = typeof item.checked === "boolean" ? item.checked : undefined;
+    const isTask = checked !== undefined;
     const blocks: TBlock[] = [];
     let first = true;
 
@@ -278,10 +353,12 @@ async function renderList<TBlock, TInline>(
       } else if (child.type === "paragraph") {
         const children = child.children ?? [];
         const inline = await walkInline(children, ctx, renderer);
+        // 任务列表用复选框替换 bullet（☑/☐），普通列表维持原有 • / 1. 前缀
+        const marker = isTask ? (checked ? "☑ " : "☐ ") : listMarker(meta, index);
         blocks.push(
           ...renderer.paragraph(inline, {
             onlyImage: onlyImage(children),
-            bullet: first ? listMarker(meta, index) : undefined,
+            bullet: first ? marker : undefined,
             indentLevel: level,
           }),
         );
@@ -291,7 +368,7 @@ async function renderList<TBlock, TInline>(
       first = false;
     }
 
-    items.push({ index, blocks });
+    items.push({ index, blocks, checked });
     if (meta.ordered) index++;
   }
 

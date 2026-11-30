@@ -111,58 +111,45 @@ async function saveWithDialog(
 
 /* ============================ 对外保存入口 ============================ */
 
-/** 保存 DOCX：弹系统另存为；fileName 不必带扩展名 */
-export async function saveDocx(
+export interface SaveExportOptions {
+  /** 不带扩展名的默认文件名（会 sanitize 并自动补扩展名） */
+  fileName: string;
+  /** 导出目录：空/未配置 → 弹系统另存为；Vault 相对或本地绝对 → 直接写入 */
+  folder?: string;
+  overwrite?: boolean;
+  /** 不带点的扩展名，如 "docx" / "pdf" */
+  extension: string;
+  /** 对话框过滤器名称，如 "Word 文档" / "PDF 文档" */
+  filterName: string;
+  /** 对话框标题，缺省用「导出为 <filterName>」 */
+  title?: string;
+}
+
+/**
+ * 统一保存入口：DOCX / PDF 共用，差异只剩扩展名与对话框文案。
+ * 内部决定落盘方式——配置了目录就直接写入（Vault 相对 / 本地绝对），
+ * 否则弹系统另存为；拿不到对话框时降级写 Vault 根目录，保证功能可用。
+ */
+export async function saveExport(
   app: App,
   bytes: Uint8Array,
-  defaultFileName: string,
-  overwrite = false,
+  options: SaveExportOptions,
 ): Promise<SaveResult | null> {
+  const folder = (options.folder ?? "").trim();
+  const fileName = sanitizeFileName(withExtension(options.fileName, `.${options.extension}`));
+  const overwrite = options.overwrite ?? false;
+
+  if (folder) return saveFileToFolder(app, bytes, fileName, folder, overwrite);
+
   return saveWithDialog(
     app,
     bytes,
     {
-      title: "导出为内嵌图片 DOCX",
-      fileName: sanitizeFileName(withExtension(defaultFileName, ".docx")),
-      filterName: "Word 文档",
-      extension: "docx",
+      title: options.title ?? `导出为 ${options.filterName}`,
+      fileName,
+      filterName: options.filterName,
+      extension: options.extension,
     },
-    overwrite,
-  );
-}
-
-/** 保存 PDF：配置了目录直接写入，否则弹系统另存为 */
-export async function savePdf(
-  app: App,
-  bytes: Uint8Array,
-  defaultFileName: string,
-  folder: string,
-  overwrite = false,
-): Promise<SaveResult | null> {
-  const fileName = sanitizeFileName(withExtension(defaultFileName, ".pdf"));
-  if (folder.trim()) return saveFileToFolder(app, bytes, fileName, folder, overwrite);
-
-  return saveWithDialog(
-    app,
-    bytes,
-    { title: "导出为 PDF", fileName, filterName: "PDF 文档", extension: "pdf" },
-    overwrite,
-  );
-}
-
-/** 保存 DOCX 到目录（补 .docx 扩展名后转交通用实现） */
-export async function saveDocxToFolder(
-  app: App,
-  bytes: Uint8Array,
-  defaultFileName: string,
-  folder: string,
-  overwrite = false,
-): Promise<SaveResult> {
-  return saveFileToFolder(
-    app,
-    bytes,
-    sanitizeFileName(withExtension(defaultFileName, ".docx")),
-    folder,
     overwrite,
   );
 }
@@ -171,7 +158,7 @@ export async function saveDocxToFolder(
  * 保存到指定目录（Vault 内相对路径或桌面端绝对路径），fileName 需自带扩展名。
  * 绝对/相对判定、目录创建、重名处理都收敛到这里。
  */
-export async function saveFileToFolder(
+async function saveFileToFolder(
   app: App,
   bytes: Uint8Array,
   fileName: string,

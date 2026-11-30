@@ -10,19 +10,31 @@ import type { ResolvedInlineImage } from "../render/image";
 import { escapeHtml, type InlineFormat } from "../render/types";
 import {
   walkRoot,
+  type MissingImageReport,
   type Renderer,
   type TableRowModel,
   type WalkContext,
 } from "../render/walk";
 
-export async function renderHtml(root: Root, resolver: ImageResolver, title: string): Promise<string> {
+export interface RenderHtmlResult {
+  html: string;
+  missing: MissingImageReport[];
+}
+
+export async function renderHtml(
+  root: Root,
+  resolver: ImageResolver,
+  title: string,
+): Promise<RenderHtmlResult> {
+  const missing: MissingImageReport[] = [];
   const ctx: WalkContext = {
     resolver,
     // Chromium 能渲染全部已识别格式（含 WebP/SVG），不做能力过滤
+    onMissing: (report) => missing.push(report),
   };
   const blocks = await walkRoot<string, string>(root, ctx, createPdfRenderer());
 
-  return [
+  const html = [
     "<!doctype html>",
     '<html lang="zh-CN"><head><meta charset="utf-8" />',
     `<title>${escapeHtml(title)}</title>`,
@@ -31,6 +43,8 @@ export async function renderHtml(root: Root, resolver: ImageResolver, title: str
     blocks.join("\n") || "<p>（空笔记）</p>",
     "</body></html>",
   ].join("\n");
+
+  return { html, missing };
 }
 
 /* ============================ Renderer 实现 ============================ */
@@ -57,7 +71,13 @@ function createPdfRenderer(): Renderer<string, string> {
     list: (items, meta) => {
       const tag = meta.ordered ? "ol" : "ul";
       const start = meta.ordered && meta.start !== 1 ? ` start="${meta.start}"` : "";
-      const body = items.map((item) => `<li>${item.blocks.join("\n")}</li>`).join("\n");
+      const body = items
+        .map((item) => {
+          // 任务列表复选框：PDF 段落不渲染 bullet，需在此处补上 ☑/☐
+          const checkbox = item.checked === undefined ? "" : item.checked ? "☑ " : "☐ ";
+          return `<li>${checkbox}${item.blocks.join("\n")}</li>`;
+        })
+        .join("\n");
       return [`<${tag}${start}>${body}</${tag}>`];
     },
     table: (rows) => [renderTable(rows)],

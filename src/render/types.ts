@@ -16,6 +16,12 @@ export interface MdNode {
   width?: number;
   height?: number;
   alt?: string;
+  /** GFM 任务列表项的勾选状态（remark-gfm 产出）；null/undefined = 普通列表项 */
+  checked?: boolean | null;
+  /** 脚注引用/定义、引用式链接/图片的标识 */
+  identifier?: string;
+  /** 引用式节点的可读标签 */
+  label?: string;
   children?: MdNode[];
 }
 

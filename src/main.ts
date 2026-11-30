@@ -8,7 +8,7 @@ import { Packer } from "docx";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
 import { ImageResolver } from "./images/resolve";
-import { saveDocx, saveDocxToFolder, savePdf } from "./save";
+import { saveExport } from "./save";
 import { renderPdf } from "./pdf/export";
 import {
   ObPluginSettingTab,
@@ -99,82 +99,88 @@ export default class ObPluginPlugin extends Plugin {
     }
   }
 
-  /** 导出当前笔记 */
-  private async exportNote(file: TFile): Promise<void> {
-    const progress = new Notice("正在导出 DOCX…", 0);
-
-    try {
-      // 1) 读取笔记正文
-      const markdown = await this.app.vault.cachedRead(file);
-
-      // 2) markdown 解析（含 wiki 图片语法转换）
-      const tree = parseMarkdown(markdown);
-
-      // 3) 图片解析 + docx 文档构造
-      const resolver = new ImageResolver(this.app, file.path);
-      const { doc, missing } = await buildDocument(tree, resolver, file.basename);
-
-      // 4) 打包为 docx 二进制（图片已全部内嵌进包体）
-      const blob = await Packer.toBlob(doc);
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-
-      // 5) 保存：配置了默认目录就直接写入，否则弹系统另存为
-      const fileName = `${file.basename}.docx`;
-      const exportFolder = this.settings.exportModule.folder.trim();
-      const overwrite = this.settings.exportModule.conflictMode === "overwrite";
-      const result = exportFolder
-        ? await saveDocxToFolder(this.app, bytes, fileName, exportFolder, overwrite)
-        : await saveDocx(this.app, bytes, fileName, overwrite);
-      if (!result) {
-        new Notice("已取消导出");
-        return;
-      }
-      const action = result.overwrote ? "已覆盖" : "已导出";
-      const savedPath = result.path;
-
-      if (missing.length > 0) {
-        console.warn("[obplugin] 未嵌入的图片：", missing);
-        new Notice(
-          `${action}：${savedPath}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
-          12000,
-        );
-      } else {
-        new Notice(`${action}：${savedPath}`, 6000);
-      }
-    } catch (error) {
-      console.error("[obplugin] 导出 DOCX 失败", error);
-      new Notice(`导出失败：${error instanceof Error ? error.message : String(error)}`, 12000);
-    } finally {
-      progress.hide();
-    }
+  /** 导出当前笔记为 DOCX */
+  private exportNote(file: TFile): void {
+    void this.runExport(file, {
+      label: "DOCX",
+      extension: "docx",
+      filterName: "Word 文档",
+      title: "导出为内嵌图片 DOCX",
+      render: async (tree, resolver) => {
+        const { doc, missing } = await buildDocument(tree, resolver, file.basename);
+        // 打包为 docx 二进制（图片已全部内嵌进包体）
+        const blob = await Packer.toBlob(doc);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        return { bytes, missing };
+      },
+    });
   }
 
   /** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
-  private async exportNoteAsPdf(file: TFile): Promise<void> {
-    const progress = new Notice("正在生成 PDF…", 0);
+  private exportNoteAsPdf(file: TFile): void {
+    void this.runExport(file, {
+      label: "PDF",
+      extension: "pdf",
+      filterName: "PDF 文档",
+      render: (tree, resolver) => renderPdf(tree, resolver, file.basename),
+    });
+  }
+
+  /**
+   * 统一导出流水线：读笔记 → 解析 → 渲染 → 保存 → 提示。
+   * DOCX 与 PDF 的差异（打包步骤、扩展名、文案）通过参数注入，
+   * 缺失图片提示口径两条流水线完全一致。
+   */
+  private async runExport(
+    file: TFile,
+    options: {
+      label: string;
+      extension: string;
+      filterName: string;
+      title?: string;
+      render: (
+        tree: ReturnType<typeof parseMarkdown>,
+        resolver: ImageResolver,
+      ) => Promise<{ bytes: Uint8Array; missing: { linkpath: string; reason: string }[] }>;
+    },
+  ): Promise<void> {
+    const progress = new Notice(`正在导出 ${options.label}…`, 0);
 
     try {
       const markdown = await this.app.vault.cachedRead(file);
       const tree = parseMarkdown(markdown);
       const resolver = new ImageResolver(this.app, file.path);
-      const bytes = await renderPdf(tree, resolver, file.basename);
+      const { bytes, missing } = await options.render(tree, resolver);
 
-      const overwrite = this.settings.exportModule.conflictMode === "overwrite";
-      const result = await savePdf(
-        this.app,
-        bytes,
-        `${file.basename}.pdf`,
-        this.settings.exportModule.folder,
-        overwrite,
-      );
+      const result = await saveExport(this.app, bytes, {
+        fileName: file.basename,
+        folder: this.settings.exportModule.folder,
+        overwrite: this.settings.exportModule.conflictMode === "overwrite",
+        extension: options.extension,
+        filterName: options.filterName,
+        title: options.title,
+      });
       if (!result) {
         new Notice("已取消导出");
         return;
       }
-      new Notice(`${result.overwrote ? "已覆盖" : "已导出"}：${result.path}`, 6000);
+
+      const action = result.overwrote ? "已覆盖" : "已导出";
+      if (missing.length > 0) {
+        console.warn("[obplugin] 未嵌入的图片：", missing);
+        new Notice(
+          `${action}：${result.path}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
+          12000,
+        );
+      } else {
+        new Notice(`${action}：${result.path}`, 6000);
+      }
     } catch (error) {
-      console.error("[obplugin] 导出 PDF 失败", error);
-      new Notice(`导出 PDF 失败：${error instanceof Error ? error.message : String(error)}`, 12000);
+      console.error(`[obplugin] 导出 ${options.label} 失败`, error);
+      new Notice(
+        `导出 ${options.label} 失败：${error instanceof Error ? error.message : String(error)}`,
+        12000,
+      );
     } finally {
       progress.hide();
     }

@@ -8,7 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）、设置面板内检查更新与一键自更新（只重载本插件）
+- 功能：导出当前笔记为 **DOCX**（图片内嵌）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）、设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接，不静默丢文本
 - 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
@@ -49,15 +49,15 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 | 路径 | 职责 |
 |---|---|
-| `src/main.ts` | 入口、命令注册、DOCX/PDF 导出流水线、`checkForUpdates` |
+| `src/main.ts` | 入口、命令注册、DOCX/PDF 统一导出流水线（`runExport`，差异参数注入）、`checkForUpdates` |
 | `src/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
 | `src/images/` | 图片链接解析、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
-| `src/render/` | **共享遍历层**：`types` 节点类型与小工具、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口 |
+| `src/render/` | **共享遍历层**：`types` 节点类型与小工具、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口；任务列表 / 脚注 / 引用式链接分派集中在此，脚注定义文末统一渲染 |
 | `src/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
-| `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI） |
-| `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`） |
-| `src/save.ts` | 保存：Vault 相对 / 本地绝对 / 系统另存为；目录逐级创建、同名覆盖或加序号 |
+| `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
+| `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`）；`loadFile` 超时 / `did-fail-load` 保护，临时目录纳入 `finally` 清理 |
+| `src/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号 |
 | `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/settings/template.ts` | 面板静态模板（hero + 每张模块卡片一个函数） |
 | `src/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较） |

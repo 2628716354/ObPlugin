@@ -7,6 +7,15 @@
 import type { Root } from "mdast";
 import { renderHtml } from "./render";
 import type { ImageResolver } from "../images/resolve";
+import type { MissingImageReport } from "../render/walk";
+
+export interface RenderPdfResult {
+  bytes: Uint8Array;
+  missing: MissingImageReport[];
+}
+
+/** 加载本地 HTML 的超时（毫秒）：兜底防止 loadFile 挂起 */
+const LOAD_TIMEOUT_MS = 15000;
 
 type NodeRequire = (id: string) => any;
 
@@ -37,7 +46,11 @@ function getElectronRemote(): any | null {
   return null;
 }
 
-export async function renderPdf(root: Root, resolver: ImageResolver, title: string): Promise<Uint8Array> {
+export async function renderPdf(
+  root: Root,
+  resolver: ImageResolver,
+  title: string,
+): Promise<RenderPdfResult> {
   const req = getNodeRequire();
   if (!req) throw new Error("仅桌面端支持导出 PDF");
 
@@ -48,18 +61,24 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
   const os = req("os");
   const path = req("path");
 
-  const html = await renderHtml(root, resolver, title);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "obplugin-pdf-"));
-  const htmlPath = path.join(dir, "note.html");
-  fs.writeFileSync(htmlPath, html, "utf8");
-
-  const win = new remote.BrowserWindow({
-    show: false,
-    webPreferences: { javascript: false },
-  });
+  let win: any = null;
+  let dir: string | null = null;
 
   try {
-    await win.loadFile(htmlPath);
+    // 渲染、临时目录创建、HTML 写入都纳入 try：任何一步失败都走 finally 清理，
+    // 避免在 %TEMP% 下泄漏 obplugin-pdf-* 目录
+    const { html, missing } = await renderHtml(root, resolver, title);
+
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "obplugin-pdf-"));
+    const htmlPath = path.join(dir, "note.html");
+    fs.writeFileSync(htmlPath, html, "utf8");
+
+    win = new remote.BrowserWindow({
+      show: false,
+      webPreferences: { javascript: false },
+    });
+
+    await loadFileWithTimeout(win, htmlPath);
     const pdf: Buffer = await win.webContents.printToPDF({
       printBackground: true,
       preferCSSPageSize: true,
@@ -67,17 +86,58 @@ export async function renderPdf(root: Root, resolver: ImageResolver, title: stri
       generateDocumentOutline: true,
       generateTaggedPDF: true,
     });
-    return new Uint8Array(pdf);
+    return { bytes: new Uint8Array(pdf), missing };
   } finally {
-    try {
-      win.destroy();
-    } catch {
-      /* 窗口已销毁 */
+    if (win) {
+      try {
+        win.destroy();
+      } catch {
+        /* 窗口已销毁 */
+      }
     }
-    try {
-      fs.rmSync(dir, { recursive: true, force: true });
-    } catch {
-      /* 临时目录清理失败可忽略 */
+    if (dir) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+      } catch {
+        /* 临时目录清理失败可忽略 */
+      }
     }
   }
+}
+
+/** 加载本地 HTML，带 did-fail-load 事件与超时保护，避免加载失败时挂起 */
+function loadFileWithTimeout(win: any, htmlPath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(`加载 HTML 超时（${LOAD_TIMEOUT_MS}ms）`));
+    }, LOAD_TIMEOUT_MS);
+
+    win.webContents.once(
+      "did-fail-load",
+      (_event: unknown, code: number, description: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`加载 HTML 失败：${description}（${code}）`));
+      },
+    );
+
+    win.loadFile(htmlPath).then(
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      },
+      (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }
