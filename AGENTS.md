@@ -34,6 +34,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 ### 凭证与网络
 
 - GitHub 推送 token：仓库根 `.gh-token`（已 gitignore）或环境变量 `GITHUB_TOKEN`
+- token **必须带 workflow 权限**（fine-grained → Repository permissions → Workflows: Read and write；classic 需勾 `workflow`），否则推送 `.github/workflows/` 下的改动会被拒（`refusing to allow a Personal Access Token to create or update workflow`）。只改普通文件不受影响，但一旦动 CI 配置就会卡在推 main 这一步
 - `github.com` 直连被重置，需代理 `127.0.0.1:7897`（仓库级已配 `git config http.https://github.com.proxy`）；`api.github.com` / `cdn.jsdelivr.net` / `gitee.com` 可直连
 
 ## 3. 硬性约束
