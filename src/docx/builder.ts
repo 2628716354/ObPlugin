@@ -9,6 +9,7 @@ import {
   BorderStyle,
   Document,
   HeadingLevel,
+  HighlightColor,
   ImageRun,
   Paragraph,
   ShadingType,
@@ -181,6 +182,8 @@ function makeTextRun(text: string, format: InlineFormat): TextRun {
     italics: format.italics || undefined,
     strike: format.strike || undefined,
     underline: format.underline ? {} : undefined,
+    // Obsidian 的 ==高亮==：用 Word 的黄色底纹，与 Obsidian 观感一致
+    highlight: format.highlight ? HighlightColor.YELLOW : undefined,
   });
 }
 

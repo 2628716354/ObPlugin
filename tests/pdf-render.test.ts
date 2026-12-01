@@ -39,6 +39,18 @@ describe("PDF 渲染后端", () => {
     expect(html).toContain("脚注正文");
   });
 
+  it("==高亮== 输出 mark 标签，标记本身不出现", async () => {
+    const { html } = await renderHtml(parseMarkdown("前==重点==后"), missingResolver, "t");
+    expect(html).toContain("<mark>重点</mark>");
+    expect(html).not.toContain("==");
+  });
+
+  it("块级 HTML 保留可见文字，标签被剥离", async () => {
+    const { html } = await renderHtml(parseMarkdown("<div>块级内容</div>"), missingResolver, "t");
+    expect(html).toContain("块级内容");
+    expect(html).not.toContain("<div>");
+  });
+
   it("空笔记输出占位段落", async () => {
     const { html } = await renderHtml(parseMarkdown(""), missingResolver, "t");
     expect(html).toContain("（空笔记）");

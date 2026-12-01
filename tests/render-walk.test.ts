@@ -8,6 +8,7 @@ import {
   type Renderer,
   type TableRowModel,
 } from "../src/render/walk";
+import type { InlineFormat } from "../src/render/types";
 import type { ImageResolver } from "../src/images/resolve";
 
 /** 解析阶段不依赖真实 Vault：所有图片都当作「找不到」 */
@@ -204,5 +205,53 @@ describe("共享遍历层", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it("块级 HTML 保留可见文本，不整块丢弃", async () => {
+    const { html } = await render("<div>块级内容</div>\n\n后续段落");
+    expect(html).toContain("块级内容");
+    expect(html).toContain("后续段落");
+    expect(html).not.toContain("<div>");
+  });
+
+  it("块级 HTML 的 script/style 内容不算可见文本", async () => {
+    const { html } = await render("<script>alert('x')</script><style>.a{}</style>\n\n正文");
+    expect(html).not.toContain("alert");
+    expect(html).not.toContain(".a{}");
+    expect(html).toContain("正文");
+  });
+
+  it("行内 <br> 转成换行", async () => {
+    const { html } = await render("上<br>下");
+    expect(html).toContain("<br>");
+    expect(html).toContain("上");
+    expect(html).toContain("下");
+  });
+
+  it("Obsidian 注释 %%…%% 不进入导出", async () => {
+    const { html } = await render("可见%%这是注释%%可见");
+    expect(html).toBe("<p>可见可见</p>");
+  });
+
+  it("==高亮== 转成 highlight 格式，标记本身不出现", async () => {
+    const pieces: { text: string; highlight: boolean }[] = [];
+    const { html } = await render("前==重点==后", {
+      text: (value: string, format: InlineFormat) => {
+        pieces.push({ text: value, highlight: Boolean(format.highlight) });
+        return value;
+      },
+    });
+
+    expect(html).toBe("<p>前重点后</p>");
+    expect(pieces).toEqual([
+      { text: "前", highlight: false },
+      { text: "重点", highlight: true },
+      { text: "后", highlight: false },
+    ]);
+  });
+
+  it("跨行内节点的高亮宁可不高亮也不能吞字", async () => {
+    const { html } = await render("==**加粗**==");
+    expect(html).toContain("加粗");
   });
 });

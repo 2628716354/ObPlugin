@@ -99,6 +99,7 @@ function renderTable(rows: TableRowModel<string>[]): string {
 function wrapText(text: string, format: InlineFormat): string {
   if (!text) return "";
   let out = escapeHtml(text);
+  if (format.highlight) out = `<mark>${out}</mark>`;
   if (format.underline) out = `<span class="pdf-underline">${out}</span>`;
   if (format.strike) out = `<s>${out}</s>`;
   if (format.italics) out = `<em>${out}</em>`;
@@ -142,6 +143,7 @@ table { width: 100%; border-collapse: collapse; margin: 0.8em 0; page-break-insi
 th, td { border: 1px solid #999; padding: 5px 8px; text-align: left; vertical-align: top; }
 th { background: #efefef; font-weight: 600; }
 img { max-width: 100%; height: auto; }
+mark { background: #fff3a3; color: inherit; padding: 0 1px; }
 .pdf-center { text-align: center; }
 .pdf-underline { text-decoration: underline; }
 .pdf-missing { color: #c00000; font-weight: 600; }

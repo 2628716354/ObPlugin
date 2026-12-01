@@ -8,9 +8,12 @@ import type { ImageMeta } from "../images/meta";
 import type { ImageResolver } from "../images/resolve";
 import { resolveInlineImage, type ResolvedInlineImage } from "./image";
 import {
+  htmlToText,
   isImageNode,
   missingImageLabel,
   rootChildren,
+  splitHighlight,
+  stripObsidianComments,
   type InlineFormat,
   type MdNode,
 } from "./types";
@@ -61,9 +64,15 @@ export async function walkInline<TInline>(
 
   for (const node of nodes) {
     switch (node.type) {
-      case "text":
-        if (node.value) out.push(emitter.text(node.value, format));
+      case "text": {
+        // %%注释%% 在 Obsidian 里不可见；==高亮== 是 Obsidian 核心语法，拆成独立片段
+        const value = stripObsidianComments(node.value ?? "");
+        for (const piece of splitHighlight(value)) {
+          if (!piece.text) continue;
+          out.push(emitter.text(piece.text, piece.highlight ? { ...format, highlight: true } : format));
+        }
         break;
+      }
       case "strong":
         out.push(...(await walkInline(node.children ?? [], ctx, emitter, { ...format, bold: true })));
         break;
@@ -116,8 +125,17 @@ export async function walkInline<TInline>(
         if (alt) out.push(emitter.text(alt, format));
         break;
       }
-      case "html":
+      case "html": {
+        // 行内 HTML 多为 <span>/<br> 之类：<br> 转成换行，其余标签取可见文本（没有就什么也不产出）
+        const raw = String(node.value ?? "").trim();
+        if (/^<br\s*\/?>$/i.test(raw)) {
+          out.push(emitter.lineBreak());
+          break;
+        }
+        const text = htmlToText(raw);
+        if (text) out.push(emitter.text(text, format));
         break;
+      }
       default:
         if (typeof node.value === "string" && node.value) {
           out.push(emitter.text(node.value, format));
@@ -323,11 +341,17 @@ export async function walkBlocks<TBlock, TInline>(
         case "thematicBreak":
           out.push(...renderer.thematicBreak());
           break;
-        // 前置元数据、链接定义、内嵌 HTML 不进入正文
+        // 前置元数据、链接定义不进入正文
         case "yaml":
         case "definition":
-        case "html":
           break;
+        case "html": {
+          // 块级 HTML（<div> / <details> / <table> 手写…）直接跳过会让整块内容消失，
+          // 这里剥离标签保留可见文本
+          const text = htmlToText(String(node.value ?? ""));
+          if (text) out.push(...renderer.fallbackText(text));
+          break;
+        }
         case "footnoteDefinition": {
           // 脚注定义暂存到 ctx，walkRoot 文末统一渲染，否则脚注正文整段丢失
           ctx._footnotes ??= [];

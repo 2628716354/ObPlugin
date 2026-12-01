@@ -1,35 +1,15 @@
-import { Packer } from "docx";
-import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { buildDocument } from "../src/docx/builder";
 import {
   BULLET_REFERENCE,
   DOCX_NUMBERING,
   ORDERED_REFERENCE,
   listNumbering,
 } from "../src/docx/list";
-import type { ImageResolver } from "../src/images/resolve";
-import { parseMarkdown } from "../src/markdown/parse";
 import { listItemText, type ListItemMarker } from "../src/render/walk";
-
-/** 这些用例不涉及图片，解析阶段统一当作「找不到」 */
-const noImageResolver = {
-  resolve: async () => ({ error: "测试环境无图片" }),
-} as unknown as ImageResolver;
+import { packDocx } from "./pack-docx";
 
 function marker(overrides: Partial<ListItemMarker> = {}): ListItemMarker {
   return { kind: "ordered", level: 0, start: 1, index: 1, listId: 1, ...overrides };
-}
-
-/** 走完整链路生成 docx，再把 zip 里关心的 XML 取出来 */
-async function packDocx(markdown: string) {
-  const { doc } = await buildDocument(parseMarkdown(markdown), noImageResolver, "测试");
-  const files = unzipSync(new Uint8Array(await Packer.toBuffer(doc)));
-  return {
-    numbering: strFromU8(files["word/numbering.xml"] ?? new Uint8Array()),
-    document: strFromU8(files["word/document.xml"] ?? new Uint8Array()),
-    styles: strFromU8(files["word/styles.xml"] ?? new Uint8Array()),
-  };
 }
 
 /** document.xml 里所有段落的 numId（含重复） */
