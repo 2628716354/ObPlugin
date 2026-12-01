@@ -23,7 +23,6 @@
     "@types/node": "^20.14.0",
     "builtin-modules": "^3.3.0",
     "esbuild": "^0.24.0",
-    "fflate": "^0.8.3",
     "obsidian": "latest",
     "tslib": "^2.6.3",
     "typescript": "^5.5.4",
@@ -33,6 +32,7 @@
     "@alpinejs/csp": "^3.17.5",
     "alpinejs": "^3.17.5",
     "docx": "^9.0.0",
+    "fflate": "^0.8.3",
     "remark": "^15.0.1",
     "remark-gfm": "^4.0.0"
   }

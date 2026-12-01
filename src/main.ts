@@ -1,12 +1,14 @@
 /**
  * 插件主入口。
- * 注册命令「导出当前笔记为内嵌图片 DOCX」「导出当前笔记为 PDF」与设置面板（含检查更新）。
+ * 注册命令「导出当前笔记为内嵌图片 DOCX」「导出当前笔记为 PDF」「导出当前笔记为 EPUB」
+ * 与设置面板（含检查更新）。
  * 流水线：读取笔记 → markdown 解析 → 图片解析 → 共享渲染层 → 打包 → 保存。
  */
 import { Notice, Plugin, TFile } from "obsidian";
 import { Packer } from "docx";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
+import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { saveExport } from "./save";
 import { renderPdf } from "./pdf/export";
@@ -46,6 +48,17 @@ export default class ObPluginPlugin extends Plugin {
         const file = this.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
         if (!checking) void this.exportNoteAsPdf(file);
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "export-current-note-as-epub",
+      name: "导出当前笔记为 EPUB",
+      checkCallback: (checking: boolean) => {
+        const file = this.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void this.exportNoteAsEpub(file);
         return true;
       },
     });
@@ -127,10 +140,22 @@ export default class ObPluginPlugin extends Plugin {
     });
   }
 
+  /** 导出当前笔记为 EPUB（递归收录链接到的子笔记，合并成一本书） */
+  private exportNoteAsEpub(file: TFile): void {
+    void this.runExport(file, {
+      label: "EPUB",
+      extension: "epub",
+      filterName: "EPUB 电子书",
+      title: "导出为 EPUB",
+      // EPUB 需要自己读子笔记，这里忽略已解析的 tree
+      render: () => buildEpub(this.app, file),
+    });
+  }
+
   /**
    * 统一导出流水线：读笔记 → 解析 → 渲染 → 保存 → 提示。
-   * DOCX 与 PDF 的差异（打包步骤、扩展名、文案）通过参数注入，
-   * 缺失图片提示口径两条流水线完全一致。
+   * DOCX / PDF / EPUB 的差异（打包步骤、扩展名、文案）通过参数注入，
+   * 缺失图片提示口径三条流水线完全一致。
    */
   private async runExport(
     file: TFile,

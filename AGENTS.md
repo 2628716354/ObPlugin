@@ -8,7 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）、设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
+- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
 - 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
@@ -52,12 +52,13 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/save.ts`、`src/pdf/export.ts`）
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
 - **新增依赖前先确认与锁定的 `esbuild ^0.24` 兼容**：`vitest` 5 会拉 vite 8 + esbuild 0.28 与它冲突，所以测试框架锁在 `vitest@^3.2.7`。要动 esbuild 版本就得把构建 + 测试整条链路一起验证
+- **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
 
 ## 4. 代码地图
 
 | 路径 | 职责 |
 |---|---|
-| `src/main.ts` | 入口、命令注册、DOCX/PDF 统一导出流水线（`runExport`，差异参数注入）、`checkForUpdates` |
+| `src/main.ts` | 入口、命令注册、DOCX/PDF/EPUB 统一导出流水线（`runExport`，差异参数注入）、`checkForUpdates` |
 | `src/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
 | `src/images/` | 图片链接解析（全库兜底按文件名索引，一次导出只扫一遍）、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
@@ -66,6 +67,10 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/docx/list.ts` | Word 真列表编号：有序/无序各一套 `numbering` 定义（0~8 级）；`listNumbering()` 把 `ListItemMarker` 映射成段落编号，`start≠1` 时内联单独定义 |
 | `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
 | `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`）；`loadFile` 超时 / `did-fail-load` 保护，临时目录纳入 `finally` 清理 |
+| `src/epub/render.ts` | EPUB 章节后端（实现 `Renderer` → XHTML；图片引用 `OEBPS/images` 相对路径，`EPUB_IMAGE_FORMATS` 声明支持格式） |
+| `src/epub/links.ts` | 提取 `[[笔记]]` / `![[笔记]]` / `[文字](笔记.md)` 链接；`removeNoteEmbeds()` 剔除笔记嵌入节点 |
+| `src/epub/package.ts` | EPUB 3 打包：mimetype / container.xml / content.opf / nav.xhtml / toc.ncx / style.css（fflate，纯函数） |
+| `src/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/settings/template.ts` | 面板静态模板（hero + 每张模块卡片一个函数） |
@@ -75,12 +80,12 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
-- 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建）
+- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

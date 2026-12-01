@@ -57,7 +57,7 @@ function exportCard(): string {
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">导出设置</span>
       </div>
-      <div class="obplugin-card-desc">当前包含「导出当前笔记为 DOCX / PDF」</div>
+      <div class="obplugin-card-desc">当前包含「导出当前笔记为 DOCX / PDF / EPUB」</div>
     </div>
 
     <div class="obplugin-field">
