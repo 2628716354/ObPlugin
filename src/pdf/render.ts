@@ -73,7 +73,7 @@ function createPdfRenderer(): Renderer<string, string> {
       const start = meta.ordered && meta.start !== 1 ? ` start="${meta.start}"` : "";
       const body = items
         .map((item) => {
-          // 任务列表复选框：PDF 段落不渲染 bullet，需在此处补上 ☑/☐
+          // 编号由 ul/ol 负责，任务列表的复选框需在此补 ☑/☐
           const checkbox = item.checked === undefined ? "" : item.checked ? "☑ " : "☐ ";
           return `<li>${checkbox}${item.blocks.join("\n")}</li>`;
         })

@@ -37,6 +37,8 @@ export interface WalkContext {
   onMissing?: (report: MissingImageReport) => void;
   /** 内部使用：收集脚注定义，walkRoot 末尾统一渲染。外部无需设置。 */
   _footnotes?: CollectedFootnote[];
+  /** 内部使用：列表序号计数器，保证同篇文档内每个 list 有唯一 id。外部无需设置。 */
+  _listSeq?: number;
 }
 
 /* ============================ 行内 ============================ */
@@ -131,11 +133,30 @@ export async function walkInline<TInline>(
 
 /* ============================ 块级 ============================ */
 
+/**
+ * 列表项首段的语义标记。
+ * 共享层只描述「这是哪种列表的第几项」，具体怎么呈现交给后端：
+ * DOCX 映射成 Word 真编号（任务列表退化为文本前缀），PDF 忽略（由 list() 输出 ul/ol）。
+ */
+export interface ListItemMarker {
+  kind: "ordered" | "bullet" | "task";
+  /** 层级，从 0 开始 */
+  level: number;
+  /** 该列表的起始序号（ordered 有效，默认 1） */
+  start: number;
+  /** 本项序号（ordered 有效，已含 start 偏移） */
+  index: number;
+  /** 同一篇文档里每个 list 的唯一编号，后端用它区分相邻列表、避免跨列表续编号 */
+  listId: number;
+  /** 任务列表勾选状态（kind = task 时有效） */
+  checked?: boolean;
+}
+
 export interface ParagraphOptions {
   onlyImage: boolean;
-  /** 列表项首段的标记文本（DOCX 用文本前缀模拟列表，PDF 忽略） */
-  bullet?: string;
-  /** 列表层级，从 0 开始 */
+  /** 列表项**首段**的标记；同一项的后续段落不设 */
+  marker?: ListItemMarker;
+  /** 列表层级，从 0 开始（首段与后续段落都设，后端据此缩进） */
   indentLevel?: number;
   /** 引用块内的段落 */
   blockquote?: boolean;
@@ -145,6 +166,8 @@ export interface ListMeta {
   ordered: boolean;
   start: number;
   level: number;
+  /** 与 ListItemMarker.listId 一致 */
+  listId: number;
 }
 
 export interface ListItemModel<TBlock> {
@@ -176,8 +199,14 @@ export interface Renderer<TBlock, TInline>
 
 const BULLETS = ["•", "◦", "▪"];
 
-export function listMarker(meta: ListMeta, index: number): string {
-  return meta.ordered ? `${index}. ` : `${BULLETS[meta.level % BULLETS.length]} `;
+/**
+ * 列表项的纯文本标记。
+ * 给不支持真编号的场景用：任务列表复选框、DOCX 里没有对应编号格式的降级。
+ */
+export function listItemText(marker: ListItemMarker): string {
+  if (marker.kind === "task") return marker.checked ? "☑ " : "☐ ";
+  if (marker.kind === "ordered") return `${marker.index}. `;
+  return `${BULLETS[marker.level % BULLETS.length]} `;
 }
 
 function clampDepth(depth: number | undefined): number {
@@ -333,17 +362,21 @@ async function renderList<TBlock, TInline>(
   renderer: Renderer<TBlock, TInline>,
   level: number,
 ): Promise<TBlock[]> {
+  const listId = (ctx._listSeq = (ctx._listSeq ?? 0) + 1);
+  const start = typeof node.start === "number" ? node.start : 1;
   const meta: ListMeta = {
     ordered: Boolean(node.ordered),
-    start: typeof node.start === "number" ? node.start : 1,
+    start,
     level,
+    listId,
   };
   const items: ListItemModel<TBlock>[] = [];
-  let index = meta.start;
+  let index = start;
 
   for (const item of node.children ?? []) {
     const checked = typeof item.checked === "boolean" ? item.checked : undefined;
-    const isTask = checked !== undefined;
+    const kind: ListItemMarker["kind"] =
+      checked !== undefined ? "task" : meta.ordered ? "ordered" : "bullet";
     const blocks: TBlock[] = [];
     let first = true;
 
@@ -353,12 +386,10 @@ async function renderList<TBlock, TInline>(
       } else if (child.type === "paragraph") {
         const children = child.children ?? [];
         const inline = await walkInline(children, ctx, renderer);
-        // 任务列表用复选框替换 bullet（☑/☐），普通列表维持原有 • / 1. 前缀
-        const marker = isTask ? (checked ? "☑ " : "☐ ") : listMarker(meta, index);
         blocks.push(
           ...renderer.paragraph(inline, {
             onlyImage: onlyImage(children),
-            bullet: first ? marker : undefined,
+            marker: first ? { kind, level, start, index, listId, checked } : undefined,
             indentLevel: level,
           }),
         );

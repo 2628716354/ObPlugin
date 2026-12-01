@@ -45,8 +45,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
 - 渲染：节点分派统一在 `src/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
+- 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
 - 样式一律用 Obsidian 主题变量，选择器限定 `.obplugin-root`；不要引入 Tailwind 或会重置全局样式的 CSS
-- `tsconfig` 开了 `strict` + `noEmit`；改完必须 `npm run build` + `npm test` 通过
+- `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
 
 ## 4. 代码地图
 
@@ -58,6 +59,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/images/` | 图片链接解析（全库兜底按文件名索引，一次导出只扫一遍）、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
 | `src/render/` | **共享遍历层**：`types` 节点类型与小工具、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口；任务列表 / 脚注 / 引用式链接分派集中在此，脚注定义文末统一渲染 |
 | `src/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
+| `src/docx/list.ts` | Word 真列表编号：有序/无序各一套 `numbering` 定义（0~8 级）；`listNumbering()` 把 `ListItemMarker` 映射成段落编号，`start≠1` 时内联单独定义 |
 | `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
 | `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`）；`loadFile` 超时 / `did-fail-load` 保护，临时目录纳入 `finally` 清理 |
 | `src/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
@@ -69,12 +71,12 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身 |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层、DOCX 列表编号（含解包产物断言）、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片）、DOCX 列表编号（用 `fflate` 解包产物断言 `numbering.xml` 与 `numPr`）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建）
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

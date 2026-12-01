@@ -25,11 +25,13 @@ import type { ResolvedInlineImage } from "../render/image";
 import type { InlineFormat } from "../render/types";
 import {
   walkRoot,
+  listItemText,
   type ParagraphOptions,
   type Renderer,
   type TableRowModel,
   type WalkContext,
 } from "../render/walk";
+import { DOCX_NUMBERING, LIST_HANGING, LIST_LEVEL_INDENT, listNumbering } from "./list";
 
 /* ============================ 可微调常量 ============================ */
 
@@ -91,6 +93,8 @@ export async function buildDocument(
     creator: "Obsidian",
     title,
     description: `由 Obsidian 笔记「${title}」导出`,
+    // Word 真列表：有序/无序各一套编号定义，段落通过 numbering 引用
+    numbering: DOCX_NUMBERING,
     // ↓↓↓ 需要调整默认样式时改这里：字体 / 字号 / 行距 / 标题字号 ↓↓↓
     styles: {
       default: {
@@ -163,7 +167,7 @@ function createDocxRenderer(): Renderer<DocBlock, DocRun> {
     ],
     // 引用块缩进已在 paragraph 上加好，这里直接展开
     blockquote: (children) => children,
-    // 列表用「文本前缀 + 缩进」模拟，展开成扁平 Paragraph 序列
+    // 列表编号落在段落自身（numbering），这里按顺序展开成扁平 Paragraph 序列
     list: (items) => items.flatMap((item) => item.blocks),
     table: (rows) => [renderTable(rows)],
     fallbackText: (text) => [new Paragraph({ children: [new TextRun(text)] })],
@@ -182,6 +186,7 @@ function makeTextRun(text: string, format: InlineFormat): TextRun {
 
 /**
  * 段落统一构造：引用块 / 列表项 / 普通段落三种形态由 options 区分。
+ * 列表项首段走 Word 真编号（任务列表退化为 ☑/☐ 文本前缀），同项后续段落只缩进。
  * 整段只有一张图片时居中显示，更像文档里的插图。
  */
 function renderParagraph(runs: DocRun[], options: ParagraphOptions): Paragraph {
@@ -189,12 +194,23 @@ function renderParagraph(runs: DocRun[], options: ParagraphOptions): Paragraph {
     return new Paragraph({ children: runs, indent: { left: 480 }, spacing: { after: 60 } });
   }
 
-  if (options.indentLevel !== undefined) {
-    const left = 420 * (options.indentLevel + 1);
-    const children = options.bullet ? [new TextRun(options.bullet), ...runs] : runs;
+  if (options.marker) {
+    const numbering = listNumbering(options.marker);
+    if (numbering) {
+      return new Paragraph({ children: runs, numbering, spacing: { after: 40 } });
+    }
+    // 任务列表：Word 没有复选框编号格式，用 ☑/☐ 前缀 + 悬挂缩进模拟
     return new Paragraph({
-      children,
-      indent: options.bullet ? { left, hanging: 260 } : { left },
+      children: [new TextRun(listItemText(options.marker)), ...runs],
+      indent: { left: LIST_LEVEL_INDENT * (options.marker.level + 1), hanging: LIST_HANGING },
+      spacing: { after: 40 },
+    });
+  }
+
+  if (options.indentLevel !== undefined) {
+    return new Paragraph({
+      children: runs,
+      indent: { left: LIST_LEVEL_INDENT * (options.indentLevel + 1) },
       spacing: { after: 40 },
     });
   }

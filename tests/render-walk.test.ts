@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseMarkdown } from "../src/markdown/parse";
 import {
+  listItemText,
   walkRoot,
+  type ListItemMarker,
   type MissingImageReport,
   type Renderer,
   type TableRowModel,
@@ -27,7 +29,9 @@ function createRecorder(sink: Sink, overrides: Partial<Renderer<string, string>>
     image: () => "[IMG]",
     missing: (label) => `[MISSING:${label}]`,
     heading: (depth, inline) => [`<h${depth}>${inline.join("")}</h${depth}>`],
-    paragraph: (inline, options) => [`<p>${options.bullet ?? ""}${inline.join("")}</p>`],
+    paragraph: (inline, options) => [
+      `<p>${options.marker ? listItemText(options.marker) : ""}${inline.join("")}</p>`,
+    ],
     code: (value) => [`<pre>${value}</pre>`],
     thematicBreak: () => ["<hr>"],
     blockquote: (children) => [`<bq>${children.join("")}</bq>`],
@@ -86,6 +90,58 @@ describe("共享遍历层", () => {
     expect(html).toContain("☑ 已完成");
     expect(html).toContain("☐ 未完成");
     expect(html).toContain("• 普通项");
+  });
+
+  it("列表项首段带语义标记，同项后续段落只带层级", async () => {
+    const markers: (ListItemMarker | undefined)[] = [];
+    const levels: (number | undefined)[] = [];
+    await render("1. 首段\n\n   续段\n2. 第二项", {
+      paragraph: (inline, options) => {
+        markers.push(options.marker);
+        levels.push(options.indentLevel);
+        return [`<p>${inline.join("")}</p>`];
+      },
+    });
+
+    expect(markers).toHaveLength(3);
+    expect(markers[0]).toMatchObject({ kind: "ordered", level: 0, start: 1, index: 1 });
+    // 同一项的第二段不重复编号，但仍保留层级用于缩进
+    expect(markers[1]).toBeUndefined();
+    expect(markers[2]).toMatchObject({ kind: "ordered", index: 2 });
+    expect(levels).toEqual([0, 0, 0]);
+  });
+
+  it("相邻列表的 listId 不同，避免 Word 把两个列表续编号", async () => {
+    const ids: number[] = [];
+    await render("1. a\n2. b\n\n中间段落\n\n1. c", {
+      paragraph: (inline, options) => {
+        if (options.marker?.kind === "ordered") ids.push(options.marker.listId);
+        return [`<p>${inline.join("")}</p>`];
+      },
+    });
+
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it("有序列表保留起始序号与层级", async () => {
+    const markers: ListItemMarker[] = [];
+    const collect: Partial<Renderer<string, string>> = {
+      paragraph: (inline, options) => {
+        if (options.marker) markers.push(options.marker);
+        return [`<p>${inline.join("")}</p>`];
+      },
+    };
+
+    await render("3. 三\n4. 四", collect);
+    expect(markers.map((item) => item.index)).toEqual([3, 4]);
+    expect(markers.every((item) => item.start === 3)).toBe(true);
+
+    markers.length = 0;
+    await render("- a\n  - b", collect);
+    expect(markers.map((item) => item.kind)).toEqual(["bullet", "bullet"]);
+    expect(markers.map((item) => item.level)).toEqual([0, 1]);
   });
 
   it("表格首行标记为表头", async () => {
