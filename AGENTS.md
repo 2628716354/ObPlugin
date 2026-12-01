@@ -45,10 +45,13 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
 - 渲染：节点分派统一在 `src/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
+- **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
 - 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
 - 样式一律用 Obsidian 主题变量，选择器限定 `.obplugin-root`；不要引入 Tailwind 或会重置全局样式的 CSS
 - **设置面板不迁移 `getSettingDefinitions()`**（`@since 1.13.0`）：用它要把 `minAppVersion` 提到 1.13、直接拒绝 1.7~1.12 用户，且原生控件不支持现有卡片布局。除非用户明确要求，不要重做设置 UI
+- **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/save.ts`、`src/pdf/export.ts`）
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
+- **新增依赖前先确认与锁定的 `esbuild ^0.24` 兼容**：`vitest` 5 会拉 vite 8 + esbuild 0.28 与它冲突，所以测试框架锁在 `vitest@^3.2.7`。要动 esbuild 版本就得把构建 + 测试整条链路一起验证
 
 ## 4. 代码地图
 
