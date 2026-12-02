@@ -97,8 +97,18 @@ export function wikiSettingsCard(): string {
     </div>
 
     <div class="obplugin-divider"></div>
-    <div class="obplugin-section-title">运行时管理</div>
-    <div class="obplugin-card-desc">安装后自动复用当前服务商密钥；同一时间只启用一个运行时。仅桌面端可用。</div>
+    <div class="obplugin-section-head">
+      <div class="obplugin-section-head-text">
+        <div class="obplugin-section-title">运行时管理</div>
+        <div class="obplugin-card-desc">安装后自动复用当前服务商密钥；同一时间只启用一个运行时。仅桌面端可用。</div>
+      </div>
+      <label class="obplugin-switch" title="启用 ACP">
+        <input type="checkbox" x-model="acpEnabled" x-on:change="persistAcpMode" />
+        <span class="obplugin-slider"></span>
+      </label>
+    </div>
+
+    <div x-show="acpEnabled">
 
     <div class="obplugin-runtime-row">
       <label class="obplugin-runtime-main">
@@ -237,15 +247,9 @@ export function wikiSettingsCard(): string {
       </div>
     </div>
 
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">启用 ACP</span>
-        <span class="obplugin-help" data-tip="启用后对话改由所选运行时处理；未安装时无法启用">?</span>
-      </div>
-      <label class="obplugin-switch">
-        <input type="checkbox" x-model="acpEnabled" x-on:change="persistAcpMode" />
-        <span class="obplugin-slider"></span>
-      </label>
+    <div class="obplugin-card-desc" x-show="runtimeReady === false">
+      已启用 ACP，但当前选中的运行时还没安装；安装完成后对话才会走代理。
+    </div>
     </div>
   </div>`;
 }

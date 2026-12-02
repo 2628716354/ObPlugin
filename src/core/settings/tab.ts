@@ -56,6 +56,7 @@ interface SettingsState {
   /** LLM：全局策略与 ACP 运行时状态 */
   acpEnabled: boolean;
   runtimeId: string;
+  runtimeReady: boolean;
   runtimeBusy: boolean;
   claudeInstalled: boolean;
   claudeStatusText: string;
@@ -156,6 +157,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       llmSystemPrompt: llm.systemPrompt,
       acpEnabled: llm.mode === "acp",
       runtimeId: llm.runtimeId,
+      runtimeReady: false,
       runtimeBusy: false,
       claudeInstalled: false,
       claudeStatusText: "尚未检测",
@@ -370,25 +372,23 @@ export class ObPluginSettingTab extends PluginSettingTab {
         }).open();
       },
 
-      /** 启用/关闭 ACP；当前运行时未安装时不允许开启 */
+      /** 启用/关闭 ACP；未安装时也允许先打开，便于进入列表安装 */
       async persistAcpMode(this: SettingsState): Promise<void> {
-        if (this.acpEnabled) {
-          const status = getRuntimeStatus(this.runtimeId);
-          if (status.state !== "installed") {
-            this.acpEnabled = false;
-            new Notice("请先安装所选 ACP 运行时，再启用 ACP");
-            return;
-          }
-        }
         plugin.settings.llm.mode = this.acpEnabled ? "acp" : "api";
         await plugin.saveSettings();
-        new Notice(this.acpEnabled ? "已启用 ACP 代理" : "已切换为 API 直连", 3000);
+        new Notice(
+          this.acpEnabled
+            ? "已启用 ACP 代理，请安装并选择一个运行时"
+            : "已切换为 API 直连",
+          3000,
+        );
       },
 
       /** 切换当前运行时 */
       async persistRuntime(this: SettingsState): Promise<void> {
         plugin.settings.llm.runtimeId = this.runtimeId;
         await plugin.saveSettings();
+        this.refreshRuntimes();
       },
 
       /** 刷新两个可安装运行时的状态 */
@@ -400,6 +400,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
         const dsh = getRuntimeStatus("deepseek-harness");
         this.dshInstalled = dsh.state === "installed";
         this.dshStatusText = dsh.detail;
+
+        this.runtimeReady = getRuntimeStatus(this.runtimeId).state === "installed";
       },
 
       /** 安装指定运行时，带下载进度 */
