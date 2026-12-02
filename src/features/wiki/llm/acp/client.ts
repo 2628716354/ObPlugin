@@ -50,6 +50,7 @@ export class AcpClient {
       args: options.launch.args,
       env: options.launch.env,
       cwd: options.cwd,
+      verbatimArgs: options.launch.verbatimArgs,
     });
     const client = new AcpClient(channel, options.host, {
       timeoutMs: options.launch.timeoutMs,

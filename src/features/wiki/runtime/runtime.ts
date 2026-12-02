@@ -29,12 +29,17 @@ import {
 import { downloadFromMirrors, type DownloadProgress } from "./download";
 
 export type RuntimeState = "unsupported" | "not-installed" | "installed";
+export type RuntimeSource = "managed" | "official" | "path";
 
 export interface RuntimeStatus {
   id: string;
   state: RuntimeState;
   version?: string;
   executable?: string;
+  /** 安装来源：插件自装 / 官方桌面客户端内置 / 系统 PATH */
+  source?: RuntimeSource;
+  /** 打开目录时定位到这里 */
+  directory?: string;
   detail: string;
 }
 
@@ -73,7 +78,11 @@ interface NodeApi {
     dirname(path: string): string;
   };
   childProcess: {
-    execFileSync(file: string, args: string[]): void;
+    execFileSync(
+      file: string,
+      args: string[],
+      options?: { encoding?: string; timeout?: number },
+    ): string;
     spawn(
       file: string,
       args: string[],
@@ -145,6 +154,136 @@ function dshBinJs(node: NodeApi): string {
   );
 }
 
+function fileExists(fs: NodeApi["fs"], filePath: string): boolean {
+  try {
+    return fs.existsSync(filePath);
+  } catch {
+    return false;
+  }
+}
+
+function readText(fs: NodeApi["fs"], filePath: string): string | null {
+  try {
+    return new TextDecoder().decode(fs.readFileSync(filePath));
+  } catch {
+    return null;
+  }
+}
+
+interface DetectedDsh {
+  executable: string;
+  directory: string;
+  version?: string;
+}
+
+let officialCache: { at: number; value: DetectedDsh | null } | null = null;
+
+/**
+ * 检测官方 DeepSeek Harness 桌面客户端。
+ * 它自带 `resources/runtime/cli/bin/dsh.cmd`（Windows），可直接作为 ACP 运行时。
+ */
+function detectOfficialDsh(node: NodeApi): DetectedDsh | null {
+  const now = Date.now();
+  if (officialCache && now - officialCache.at < 60_000) return officialCache.value;
+
+  const platform = node.os.platform();
+  const roots: string[] = [];
+
+  if (platform === "win32") {
+    for (const hive of ["HKCU", "HKLM"]) {
+      try {
+        const output = node.childProcess.execFileSync(
+          "reg.exe",
+          [
+            "query",
+            `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall`,
+            "/s",
+            "/f",
+            "DeepSeek Harness",
+          ],
+          { encoding: "utf8", timeout: 8000 },
+        );
+        for (const line of String(output).split(/\r?\n/)) {
+          const location = line.match(/InstallLocation\s+REG_SZ\s+(.+)$/i);
+          if (location) {
+            roots.push(location[1].trim());
+            continue;
+          }
+
+          // 官方安装器不一定写 InstallLocation，用 DisplayIcon / UninstallString 反推
+          const icon = line.match(/DisplayIcon\s+REG_SZ\s+(.+)$/i);
+          if (icon) {
+            const iconPath = icon[1].trim().replace(/,\d+$/, "");
+            roots.push(node.path.dirname(iconPath));
+            continue;
+          }
+
+          const uninstall = line.match(/UninstallString\s+REG_SZ\s+"([^"]+)"/i);
+          if (uninstall) roots.push(node.path.dirname(uninstall[1]));
+        }
+      } catch {
+        /* 注册表项不存在 */
+      }
+    }
+    const local = node.process.env.LOCALAPPDATA;
+    if (local) {
+      roots.push(node.path.join(local, "Programs", "DeepSeek Harness"));
+      roots.push(node.path.join(local, "Programs", "DeepSeekHarness"));
+    }
+  } else if (platform === "darwin") {
+    roots.push("/Applications/DeepSeek Harness.app/Contents/Resources");
+  }
+
+  let result: DetectedDsh | null = null;
+  for (const root of roots) {
+    const runtimeRoot =
+      platform === "win32" ? node.path.join(root, "resources", "runtime") : root;
+    const executable = node.path.join(
+      runtimeRoot,
+      "cli",
+      "bin",
+      platform === "win32" ? "dsh.cmd" : "dsh",
+    );
+    if (!fileExists(node.fs, executable)) continue;
+
+    let version: string | undefined;
+    const runtimeJson = readText(node.fs, node.path.join(runtimeRoot, "primary-runtime", "runtime.json"));
+    if (runtimeJson) {
+      try {
+        const parsed = JSON.parse(runtimeJson) as { desktopVersion?: unknown };
+        if (typeof parsed.desktopVersion === "string") version = parsed.desktopVersion;
+      } catch {
+        /* 版本文件损坏时只显示“官方客户端” */
+      }
+    }
+
+    result = { executable, directory: root, version };
+    break;
+  }
+
+  officialCache = { at: now, value: result };
+  return result;
+}
+
+/** 检测系统 PATH 里的 dsh（例如 npm install -g @deepseek-ai/dsh） */
+function detectPathDsh(node: NodeApi): DetectedDsh | null {
+  const platform = node.os.platform();
+  const names =
+    platform === "win32" ? ["dsh.cmd", "dsh.exe", "dsh.bat"] : ["dsh"];
+  const env = node.process.env;
+  const pathValue = env.PATH ?? env.Path ?? "";
+  const separator = platform === "win32" ? ";" : ":";
+
+  for (const dir of pathValue.split(separator)) {
+    if (!dir) continue;
+    for (const name of names) {
+      const executable = node.path.join(dir, name);
+      if (fileExists(node.fs, executable)) return { executable, directory: dir };
+    }
+  }
+  return null;
+}
+
 /** 在根目录及一级子目录中查找可执行文件 */
 function findExecutable(
   fs: NodeApi["fs"],
@@ -189,9 +328,37 @@ export function getRuntimeStatus(id = "claude-code"): RuntimeStatus {
         state: "installed",
         version: DSH_VERSION,
         executable,
+        source: "managed",
+        directory: dshRoot(node),
         detail: `已安装 v${DSH_VERSION}`,
       };
     }
+
+    const official = detectOfficialDsh(node);
+    if (official) {
+      return {
+        id,
+        state: "installed",
+        version: official.version,
+        executable: official.executable,
+        source: "official",
+        directory: official.directory,
+        detail: `已检测到官方客户端${official.version ? ` v${official.version}` : ""}`,
+      };
+    }
+
+    const pathDsh = detectPathDsh(node);
+    if (pathDsh) {
+      return {
+        id,
+        state: "installed",
+        executable: pathDsh.executable,
+        source: "path",
+        directory: pathDsh.directory,
+        detail: "已检测到系统 dsh",
+      };
+    }
+
     return { id, state: "not-installed", detail: `尚未安装（${definition.approxSize}）` };
   }
 
@@ -210,6 +377,8 @@ export function getRuntimeStatus(id = "claude-code"): RuntimeStatus {
       state: "installed",
       version: ACP_RUNTIME_VERSION,
       executable,
+      source: "managed",
+      directory: node.path.dirname(executable),
       detail: `已安装 v${ACP_RUNTIME_VERSION}`,
     };
   }
@@ -420,11 +589,10 @@ export function uninstallRuntime(id: string): void {
 export function getRuntimeDirectory(id: string): string | null {
   const node = nodeApi();
   if (!node) return null;
-  if (id === "deepseek-harness") return dshRoot(node);
 
   const status = getRuntimeStatus(id);
-  if (status.executable) return node.path.dirname(status.executable);
-  return claudeDir(node);
+  if (status.state === "installed" && status.directory) return status.directory;
+  return id === "deepseek-harness" ? dshRoot(node) : claudeDir(node);
 }
 
 /** 在系统文件管理器中打开安装目录 */
@@ -457,10 +625,34 @@ export function buildAgentLaunch(llm: LLMModuleSettings): AcpLaunchConfig {
   }
 
   if (id === "deepseek-harness") {
+    const node = nodeApi();
+    if (!node) throw new Error("仅桌面端支持");
+    const env = buildRuntimeEnv(llm, id);
+
+    // 插件自装：便携 Node + dsh 的 bin.js
+    if (status.source === "managed") {
+      return {
+        command: status.executable,
+        args: [dshBinJs(node), "--profile", "acp"],
+        env,
+        timeoutMs: llm.acp.timeoutMs,
+      };
+    }
+
+    // 官方客户端内置的 dsh.cmd / 系统 PATH 的 dsh
+    if (node.os.platform() === "win32") {
+      return {
+        command: node.process.env.ComSpec || "cmd.exe",
+        args: ["/d", "/s", "/c", `"${status.executable}" --profile acp`],
+        env,
+        timeoutMs: llm.acp.timeoutMs,
+        verbatimArgs: true,
+      };
+    }
     return {
       command: status.executable,
-      args: [dshBinJs(nodeApi()!), "--profile", "acp"],
-      env: buildRuntimeEnv(llm, id),
+      args: ["--profile", "acp"],
+      env,
       timeoutMs: llm.acp.timeoutMs,
     };
   }

@@ -63,6 +63,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
+- **DeepSeek Harness 运行时优先复用官方桌面客户端**：检测顺序为官方客户端（注册表 InstallLocation，缺失时用 DisplayIcon / UninstallString 反推）→ 系统 PATH 的 `dsh` → 插件自装。官方客户端用 `resources/runtime/cli/bin/dsh.cmd`，Windows 下必须 `cmd /d /s /c` + `windowsVerbatimArguments`（否则引号被转义成文件名）；只有自装才走便携 Node + `bin.js`。插件密钥为空时不要注入 `DEEPSEEK_API_KEY`，让 dsh 复用 `~/.dsh` 的桌面端凭证
 - **ACP 危险操作默认拦截**：写文件 / 终端默认 `prompt`（弹 `ApprovalModal` 确认），写文件前必须展示 diff；自动允许只能由用户显式切换；关闭弹窗视为拒绝。所有提示、权限决定、写入、终端命令都写 `<configDir>/plugins/obplugin/llm-audit.jsonl`（JSONL）
 - **ACP plan 同步**：`session/update` 的 plan 更新写入 `<wikiRoot>/todo.md`，必须保留用户手写的 `## 手动待办` 段落（`src/features/wiki/logic/todo.ts`）
 - **Wiki 纯逻辑与 IO 分离**：`src/features/wiki/logic/` 只做路径、初始化、ingest 解析、lint、索引、日志、检索、斜杠命令与待办，不依赖 obsidian；Vault 读写只在 `src/features/wiki/ui/wiki-service.ts`
@@ -95,7 +96,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
-| `src/features/wiki/runtime/runtime.ts` | 运行时安装/检测/卸载/启动：Claude 独立二进制与 dsh（便携 Node + npm）、`buildAgentLaunch`、`testRuntime` |
+| `src/features/wiki/runtime/runtime.ts` | 运行时安装/检测/卸载/启动：Claude 独立二进制与 dsh（优先官方桌面客户端内置 dsh.cmd → 系统 PATH → 便携 Node + npm）、`buildAgentLaunch`、`testRuntime`、打开安装目录 |
 | `src/features/wiki/llm/cli/stream.ts` | CLI stream-json 解析（JSONL 拆行、Claude/Codex 文本提取），供后续非 ACP 运行时 |
 | `src/features/wiki/llm/presets.ts` | 服务商预设（默认 DeepSeek `deepseek-flash`）与旧配置推断 |
 | `src/features/wiki/llm/health.ts` | 设置面板「保存并测试」的最小连接测试 |

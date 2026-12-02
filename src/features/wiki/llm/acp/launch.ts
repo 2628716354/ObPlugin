@@ -9,6 +9,8 @@ export interface AcpLaunchConfig {
   args: string[];
   env: Record<string, string>;
   timeoutMs: number;
+  /** Windows 下让 cmd.exe 自行解析参数（用于 .cmd 启动器，避免引号被转义） */
+  verbatimArgs?: boolean;
 }
 
 /** 按空白拆分参数，引号内的空白不拆分；不处理转义，保持可预期 */

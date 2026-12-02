@@ -61,6 +61,7 @@ interface SettingsState {
   claudeInstalled: boolean;
   claudeStatusText: string;
   dshInstalled: boolean;
+  dshManaged: boolean;
   dshStatusText: string;
   runtimeProgressVisible: boolean;
   runtimeProgressStyle: string;
@@ -162,6 +163,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       claudeInstalled: false,
       claudeStatusText: "尚未检测",
       dshInstalled: false,
+      dshManaged: false,
       dshStatusText: "尚未检测",
       runtimeProgressVisible: false,
       runtimeProgressStyle: "width: 0%",
@@ -399,6 +401,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
         const dsh = getRuntimeStatus("deepseek-harness");
         this.dshInstalled = dsh.state === "installed";
+        this.dshManaged = dsh.source === "managed";
         this.dshStatusText = dsh.detail;
 
         this.runtimeReady = getRuntimeStatus(this.runtimeId).state === "installed";

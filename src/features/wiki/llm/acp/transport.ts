@@ -232,6 +232,8 @@ export interface SpawnChannelOptions {
   args: string[];
   env?: Record<string, string>;
   cwd?: string;
+  /** 交给 Windows cmd.exe 原样解析参数（.cmd 启动器需要） */
+  verbatimArgs?: boolean;
 }
 
 /**
@@ -265,6 +267,7 @@ export function createSpawnChannel(options: SpawnChannelOptions): RpcChannel {
     cwd: options.cwd,
     env: { ...process.env, ...(options.env ?? {}) },
     stdio: ["pipe", "pipe", "pipe"],
+    windowsVerbatimArguments: options.verbatimArgs === true,
   });
 
   const lineHandlers: ((line: string) => void)[] = [];

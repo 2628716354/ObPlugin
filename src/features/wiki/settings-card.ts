@@ -215,7 +215,7 @@ export function wikiSettingsCard(): string {
         <button
           class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
           type="button"
-          x-show="dshInstalled"
+          x-show="dshManaged"
           x-bind:disabled="runtimeBusy"
           x-on:click="uninstallDsh"
         >卸载</button>
