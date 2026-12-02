@@ -8,7 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
+- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用；可切换到 **ACP 代理**（仅桌面端）：读写文件、终端命令、权限确认、diff 预览、审计日志、计划同步待办）；**LLM Wiki**（对话面板内 `/init`、`/ingest`、`/query`、`/lint` 斜杠命令，页面/索引/日志/待办落在 `wikiRoot`）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
 - 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
@@ -57,7 +57,12 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/llm/context.ts`，行为被测试锁住）
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
-- **ACP / 写文件 / 终端 / Wiki 工作流属于后续阶段**：设置结构里已有 `mode` / `writePolicy` / `terminalPolicy` / `acp` / `wikiRoot` 字段，但当前 UI 未暴露、默认值必须是 `prompt` 或 `api`；没有实现前不要放开 allow
+- **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
+- **ACP 危险操作默认拦截**：写文件 / 终端默认 `prompt`（弹 `ApprovalModal` 确认），写文件前必须展示 diff；自动允许只能由用户显式切换；关闭弹窗视为拒绝。所有提示、权限决定、写入、终端命令都写 `<configDir>/plugins/obplugin/llm-audit.jsonl`（JSONL）
+- **ACP plan 同步**：`session/update` 的 plan 更新写入 `<wikiRoot>/todo.md`，必须保留用户手写的 `## 手动待办` 段落（`src/wiki/todo.ts`）
+- **Wiki 纯逻辑与 IO 分离**：`src/wiki/` 只做路径、初始化、ingest 解析、lint、索引、日志、检索、斜杠命令与待办，不依赖 obsidian；Vault 读写只在 `src/ui/wiki-service.ts`
+- **Wiki 路径安全**：ingest 页面只允许写入 `<wikiRoot>/wiki` 下且必须以 `.md` 结尾，`..` 越界、重复路径、非法 JSON 一律拒绝，且失败时不落盘
+- **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图
 
@@ -83,6 +88,24 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
 | `src/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
 | `src/llm/sessions.ts` | 会话增删改、分支、快照序列化（纯内存，持久化由视图负责） |
+| `src/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
+| `src/llm/audit.ts` | 审计事件 JSONL 序列化（writer 注入） |
+| `src/llm/acp/types.ts` | ACP 协议类型、JSON-RPC 错误码、终端/权限/宿主接口 |
+| `src/llm/acp/launch.ts` | 启动配置解析（引号参数拆分、KEY=VALUE 环境变量） |
+| `src/llm/acp/transport.ts` | JSON-RPC 2.0 over NDJSON、超时/关闭、`createSpawnChannel`（桌面端子进程） |
+| `src/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
+| `src/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、终端宿主、审计、todo 同步 |
+| `src/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
+| `src/wiki/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug |
+| `src/wiki/scaffold.ts` | `/init`：创建 raw/wiki/drafts/legacy + index.md + log.md（幂等） |
+| `src/wiki/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
+| `src/wiki/log.ts` | 操作日志格式化与追加 |
+| `src/wiki/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝） |
+| `src/wiki/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面检查与报告 |
+| `src/wiki/query.ts` | 按查询词打分、字符预算内拼上下文 |
+| `src/wiki/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助 |
+| `src/wiki/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
+| `src/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
 | `src/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘 |
 | `src/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择弹窗 |
 | `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
@@ -93,13 +116,15 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令）、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/HTTP 错误）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/HTTP 错误）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、lint、索引分组、检索预算、日志、待办、斜杠命令）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在
+- ACP 需桌面端实机验证：填写启动命令/参数/env 后能连上代理；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`
+- Wiki 需实机验证：`/init` 建目录与索引、`/ingest` 写入页面并更新 index/log、`/query` 能引用 Wiki 内容、`/lint` 报告断链；`wikiRoot` 改动后路径跟着变化
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

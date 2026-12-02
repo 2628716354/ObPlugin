@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { parseSlashCommand, SLASH_HELP } from "../src/wiki/slash";
+
+describe("Wiki 斜杠命令", () => {
+  it("解析已知命令与参数", () => {
+    expect(parseSlashCommand("/init")).toEqual({ name: "init", arg: "" });
+    expect(parseSlashCommand("/QUERY 苹果是什么")).toEqual({
+      name: "query",
+      arg: "苹果是什么",
+    });
+    expect(parseSlashCommand("/ingest [[笔记]]")).toEqual({
+      name: "ingest",
+      arg: "[[笔记]]",
+    });
+    expect(parseSlashCommand("/lint")).toEqual({ name: "lint", arg: "" });
+  });
+
+  it("未知命令与普通文本返回 null", () => {
+    expect(parseSlashCommand("/unknown x")).toBeNull();
+    expect(parseSlashCommand("你好")).toBeNull();
+    expect(parseSlashCommand("/")).toBeNull();
+  });
+
+  it("帮助文本列出全部命令", () => {
+    for (const command of ["/init", "/ingest", "/query", "/lint", "/help"]) {
+      expect(SLASH_HELP).toContain(command);
+    }
+  });
+});

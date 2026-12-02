@@ -6,7 +6,7 @@ import { App, Notice, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../main";
 import { installRelease, reloadPlugin } from "../updater";
-import type { ProviderId } from "../llm/types";
+import type { LLMMode, PolicyMode, ProviderId } from "../llm/types";
 import type { ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
 
@@ -35,6 +35,15 @@ interface SettingsState {
   llmMaxTokens: number | string;
   llmContextBudget: number | string;
   llmSystemPrompt: string;
+  /** LLM：后端模式与 ACP 配置 */
+  llmMode: LLMMode;
+  acpCommand: string;
+  acpArgs: string;
+  acpEnv: string;
+  acpTimeout: number | string;
+  writePolicy: PolicyMode;
+  terminalPolicy: PolicyMode;
+  wikiRoot: string;
   /** LLM 协议下拉菜单是否展开 */
   llmProviderOpen: boolean;
   $watch?(path: string, callback: (value: boolean) => void): void;
@@ -50,6 +59,9 @@ interface SettingsState {
   closeLlmProviderMenu(): void;
   chooseLlmProvider(provider: string): Promise<void>;
   persistLlm(): Promise<void>;
+  persistMode(): Promise<void>;
+  persistAcp(): Promise<void>;
+  persistPolicies(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -100,6 +112,14 @@ export class ObPluginSettingTab extends PluginSettingTab {
       llmMaxTokens: llm.maxTokens,
       llmContextBudget: llm.contextTokenBudget,
       llmSystemPrompt: llm.systemPrompt,
+      llmMode: llm.mode,
+      acpCommand: llm.acp.command,
+      acpArgs: llm.acp.args,
+      acpEnv: llm.acp.env,
+      acpTimeout: llm.acp.timeoutMs,
+      writePolicy: llm.writePolicy,
+      terminalPolicy: llm.terminalPolicy,
+      wikiRoot: llm.wikiRoot,
       llmProviderOpen: false,
 
       init(this: SettingsState): void {
@@ -250,6 +270,46 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.llmContextBudget = settings.contextTokenBudget;
 
         await plugin.saveSettings();
+      },
+
+      async persistMode(this: SettingsState): Promise<void> {
+        const next: LLMMode = this.llmMode === "acp" ? "acp" : "api";
+        this.llmMode = next;
+        plugin.settings.llm.mode = next;
+        await plugin.saveSettings();
+        new Notice(
+          next === "acp"
+            ? "已切换到 ACP 代理模式（仅桌面端可用）"
+            : "已切换到 API 直连模式",
+          3000,
+        );
+      },
+
+      async persistAcp(this: SettingsState): Promise<void> {
+        const acp = plugin.settings.llm.acp;
+        acp.command = this.acpCommand.trim();
+        acp.args = this.acpArgs.trim();
+        acp.env = this.acpEnv.replace(/\r\n/g, "\n").trim();
+
+        const timeout = Number(this.acpTimeout);
+        if (Number.isFinite(timeout)) {
+          acp.timeoutMs = Math.min(600000, Math.max(1000, Math.round(timeout)));
+        }
+        this.acpTimeout = acp.timeoutMs;
+        await plugin.saveSettings();
+      },
+
+      async persistPolicies(this: SettingsState): Promise<void> {
+        const settings = plugin.settings.llm;
+        settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
+        settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
+        settings.wikiRoot = this.wikiRoot.trim() || "LLM Wiki";
+
+        this.writePolicy = settings.writePolicy;
+        this.terminalPolicy = settings.terminalPolicy;
+        this.wikiRoot = settings.wikiRoot;
+        await plugin.saveSettings();
+        new Notice("LLM 策略已保存", 3000);
       },
     };
   }

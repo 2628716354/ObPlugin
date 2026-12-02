@@ -631,6 +631,20 @@
   margin-top: var(--size-4-3);
 }
 
+.obplugin-chat-diff {
+  max-height: 320px;
+  overflow: auto;
+  margin: var(--size-4-2) 0;
+  padding: var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .obplugin-chat-suggest-title {
   color: var(--text-normal);
 }

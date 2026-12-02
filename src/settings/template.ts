@@ -112,8 +112,21 @@ function llmCard(): string {
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">LLM 对话</span>
       </div>
-      <div class="obplugin-card-desc">侧边栏对话面板，支持 OpenAI 兼容 / Anthropic 直连、会话管理与笔记上下文。当前版本为 API 直连，ACP 与 Wiki 工作流将在后续版本提供。</div>
+      <div class="obplugin-card-desc">侧边栏对话面板：API 直连或 ACP 代理（桌面端），支持会话管理、笔记上下文与 Wiki 斜杠命令（/init、/ingest、/query、/lint）。</div>
     </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">后端模式</span>
+        <span class="obplugin-help" data-tip="API 直连：使用下方协议与 Key&#10;ACP：启动本地代理进程，可读写 Vault 文件、执行终端命令（仅桌面端）">?</span>
+      </div>
+      <select class="dropdown" x-model="llmMode" x-on:change="persistMode">
+        <option value="api">API 直连</option>
+        <option value="acp">ACP 代理（桌面端）</option>
+      </select>
+    </div>
+
+    <div x-show="llmMode === 'api'">
 
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
@@ -240,6 +253,101 @@ function llmCard(): string {
         x-model="llmSystemPrompt"
         x-on:change="persistLlm"
       ></textarea>
+    </div>
+    </div>
+
+    <div x-show="llmMode === 'acp'">
+      <div class="obplugin-field">
+        <div class="obplugin-card-head">
+          <span class="obplugin-row-title">启动命令</span>
+          <span class="obplugin-help" data-tip="ACP 代理可执行文件，例如 npx、claude-code-acp&#10;仅桌面端可用；命令与参数之间按空格拆分">?</span>
+        </div>
+        <input
+          class="obplugin-input"
+          type="text"
+          placeholder="例如：npx"
+          x-model="acpCommand"
+          x-on:change="persistAcp"
+        />
+      </div>
+
+      <div class="obplugin-field">
+        <div class="obplugin-card-head">
+          <span class="obplugin-row-title">启动参数</span>
+          <span class="obplugin-help" data-tip="支持双引号 / 单引号包裹带空格的参数">?</span>
+        </div>
+        <input
+          class="obplugin-input"
+          type="text"
+          placeholder="例如：-y @zed-industries/claude-code-acp"
+          x-model="acpArgs"
+          x-on:change="persistAcp"
+        />
+      </div>
+
+      <div class="obplugin-field">
+        <div class="obplugin-card-head">
+          <span class="obplugin-row-title">环境变量</span>
+          <span class="obplugin-help" data-tip="每行一条 KEY=VALUE；可填写模型网关地址或鉴权信息">?</span>
+        </div>
+        <textarea
+          class="obplugin-input obplugin-textarea"
+          rows="3"
+          placeholder="ANTHROPIC_API_KEY=sk-..."
+          x-model="acpEnv"
+          x-on:change="persistAcp"
+        ></textarea>
+      </div>
+
+      <div class="obplugin-field obplugin-field--row">
+        <div class="obplugin-card-head">
+          <span class="obplugin-row-title">请求超时（毫秒）</span>
+        </div>
+        <input
+          class="obplugin-input obplugin-input--short"
+          type="number"
+          min="1000"
+          step="1000"
+          x-model="acpTimeout"
+          x-on:change="persistAcp"
+        />
+      </div>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">写文件策略</span>
+        <span class="obplugin-help" data-tip="每次确认：写入前弹窗展示 diff&#10;自动允许：直接写入（仍会记录审计日志）">?</span>
+      </div>
+      <select class="dropdown" x-model="writePolicy" x-on:change="persistPolicies">
+        <option value="prompt">每次确认</option>
+        <option value="allow">自动允许</option>
+      </select>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">终端命令策略</span>
+        <span class="obplugin-help" data-tip="每次确认：执行前弹窗确认命令&#10;自动允许：直接执行（仍会记录审计日志）">?</span>
+      </div>
+      <select class="dropdown" x-model="terminalPolicy" x-on:change="persistPolicies">
+        <option value="prompt">每次确认</option>
+        <option value="allow">自动允许</option>
+      </select>
+    </div>
+
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">Wiki 根目录</span>
+        <span class="obplugin-help" data-tip="Wiki 页面、索引、日志与待办都放在该目录下；默认 LLM Wiki">?</span>
+      </div>
+      <input
+        class="obplugin-input"
+        type="text"
+        placeholder="LLM Wiki"
+        x-model="wikiRoot"
+        x-on:change="persistPolicies"
+      />
     </div>
   </div>`;
 }

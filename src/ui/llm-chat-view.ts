@@ -11,11 +11,18 @@
  */
 import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf } from "obsidian";
 import type ObPluginPlugin from "../main";
+import type { AcpSessionUpdate } from "../llm/acp/types";
 import { buildContext } from "../llm/context";
 import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import type { ChatMessage, ChatRole } from "../llm/types";
+import type { LLMModuleSettings } from "../settings/config";
+import { parseIngestResponse, validateIngestPages } from "../wiki/ingest";
+import { selectQueryContext } from "../wiki/query";
+import { parseSlashCommand, SLASH_HELP, type ParsedSlashCommand } from "../wiki/slash";
+import { AcpController } from "./acp-controller";
 import { ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
+import { WikiService } from "./wiki-service";
 
 export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
 
@@ -37,6 +44,9 @@ export class LlmChatView extends ItemView {
   private abortController: AbortController | null = null;
   private streamTimer: number | null = null;
   private streamingEl: HTMLElement | null = null;
+  private acp: AcpController | null = null;
+  private stopped = false;
+  private readonly wiki: WikiService;
 
   private sessionSelect: HTMLSelectElement | null = null;
   private messagesEl: HTMLElement | null = null;
@@ -47,6 +57,7 @@ export class LlmChatView extends ItemView {
   constructor(leaf: WorkspaceLeaf, plugin: ObPluginPlugin) {
     super(leaf);
     this.plugin = plugin;
+    this.wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
   }
 
   getViewType(): string {
@@ -69,6 +80,8 @@ export class LlmChatView extends ItemView {
 
   async onClose(): Promise<void> {
     this.abortController?.abort();
+    this.acp?.close();
+    this.acp = null;
     await this.saveSessions();
     await super.onClose();
   }
@@ -97,7 +110,8 @@ export class LlmChatView extends ItemView {
     const composer = root.createDiv({ cls: "obplugin-chat-composer" });
     this.contextEl = composer.createDiv({ cls: "obplugin-chat-context" });
     this.composerEl = composer.createEl("textarea", { cls: "obplugin-chat-input" });
-    this.composerEl.placeholder = "输入问题，Enter 发送，Shift+Enter 换行；用 @[[笔记]] 引用笔记";
+    this.composerEl.placeholder =
+      "输入问题，Enter 发送，Shift+Enter 换行；@[[笔记]] 引用笔记，/help 查看 Wiki 命令";
     this.composerEl.rows = 3;
     this.composerEl.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -250,10 +264,16 @@ export class LlmChatView extends ItemView {
     const text = this.composerEl.value.trim();
     if (!text) return;
 
+    this.composerEl.value = "";
+    const slash = parseSlashCommand(text);
+    if (slash) {
+      await this.handleSlash(slash, text);
+      return;
+    }
+
     let session = this.store.active();
     if (!session) session = this.store.create();
     this.store.append(session.id, { role: "user", content: text });
-    this.composerEl.value = "";
     // 先渲染用户消息，即使随后因缺少配置而提前返回也能看到输入内容
     this.renderAll();
     await this.runCompletion(session);
@@ -261,8 +281,20 @@ export class LlmChatView extends ItemView {
 
   private async runCompletion(session: ChatSession): Promise<void> {
     const llm = this.plugin.settings.llm;
-    if (llm.mode !== "api") {
-      new Notice("ACP 模式尚未启用，请先在设置面板切换为 API 直连");
+    const last = session.messages[session.messages.length - 1];
+    if (!last || last.role !== "user") {
+      new Notice("没有可发送的问题");
+      return;
+    }
+
+    if (llm.mode === "acp") {
+      const contextText = await this.buildAttachedContext(last.content);
+      const prompt = [llm.systemPrompt.trim(), contextText, last.content]
+        .filter(Boolean)
+        .join("\n\n");
+      const assistant = this.store.append(session.id, { role: "assistant", content: "" });
+      if (!assistant) return;
+      await this.streamAcp(assistant, prompt);
       return;
     }
 
@@ -273,12 +305,6 @@ export class LlmChatView extends ItemView {
     }
     if (!api.baseUrl.trim() || !api.model.trim()) {
       new Notice("请先在设置面板填写 Base URL 与模型");
-      return;
-    }
-
-    const last = session.messages[session.messages.length - 1];
-    if (!last || last.role !== "user") {
-      new Notice("没有可发送的问题");
       return;
     }
 
@@ -296,17 +322,216 @@ export class LlmChatView extends ItemView {
 
     const assistant = this.store.append(session.id, { role: "assistant", content: "" });
     if (!assistant) return;
+    await this.streamApi(assistant, trimmed, llm);
+  }
 
-    this.streaming = true;
+  // ---------- Wiki 斜杠命令 ----------
+
+  private async handleSlash(command: ParsedSlashCommand, raw: string): Promise<void> {
+    let session = this.store.active();
+    if (!session) session = this.store.create();
+    this.store.append(session.id, { role: "user", content: raw });
+    this.renderAll();
+
+    if (command.name === "help") {
+      this.finishLocal(session, SLASH_HELP);
+      return;
+    }
+
+    if (command.name === "init") {
+      try {
+        const result = await this.wiki.ensure();
+        await this.wiki.appendLog("init", `初始化完成，新建 ${result.created.length} 项`);
+        this.finishLocal(
+          session,
+          [
+            "Wiki 已初始化。",
+            "",
+            `- 根目录：\`${this.wiki.root()}\``,
+            `- 新建：${result.created.length} 项`,
+            `- 已存在跳过：${result.skipped.length} 项`,
+            "",
+            "接下来可用 `/ingest [[笔记]]` 整理内容，或 `/query 问题` 提问。",
+          ].join("\n"),
+        );
+      } catch (error) {
+        this.finishLocal(session, `初始化失败：${errorMessage(error)}`);
+      }
+      return;
+    }
+
+    if (command.name === "lint") {
+      try {
+        const { issues, report } = await this.wiki.lint();
+        await this.wiki.appendLog("lint", `发现 ${issues.length} 个问题`);
+        this.finishLocal(session, report);
+      } catch (error) {
+        this.finishLocal(session, `体检失败：${errorMessage(error)}`);
+      }
+      return;
+    }
+
+    if (command.name === "ingest") {
+      await this.runIngest(session, command.arg);
+      return;
+    }
+
+    await this.runQuery(session, command.arg);
+  }
+
+  private finishLocal(session: ChatSession, content: string): void {
+    this.store.append(session.id, { role: "assistant", content });
+    this.renderMessages();
+    this.scrollToBottom();
+    void this.saveSessions();
+  }
+
+  private async runIngest(session: ChatSession, arg: string): Promise<void> {
+    const note = this.resolveNote(arg);
+    if (!note) {
+      this.finishLocal(
+        session,
+        "找不到要整理的笔记。用法：`/ingest [[笔记]]`，留空则使用当前打开的笔记。",
+      );
+      return;
+    }
+
+    try {
+      const content = await this.app.vault.cachedRead(note);
+      const answer = await this.runScoped(session, buildIngestPrompt(note.path, content));
+      if (!answer.trim()) return;
+
+      const parsed = parseIngestResponse(answer);
+      const pages = validateIngestPages(this.wiki.root(), parsed.pages);
+      await this.wiki.ensure();
+      await this.wiki.writePages(pages);
+      await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面`);
+
+      const summary = parsed.summary ? `${parsed.summary}\n\n` : "";
+      this.finishLocal(
+        session,
+        `${summary}已写入 ${pages.length} 个 Wiki 页面：\n\n${pages
+          .map((page) => `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]`)
+          .join("\n")}`,
+      );
+    } catch (error) {
+      this.finishLocal(
+        session,
+        `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。`,
+      );
+    }
+  }
+
+  private async runQuery(session: ChatSession, question: string): Promise<void> {
+    if (!question) {
+      this.finishLocal(session, "用法：`/query 你的问题`");
+      return;
+    }
+
+    try {
+      const pages = await this.wiki.listPages();
+      if (pages.length === 0) {
+        this.finishLocal(session, "Wiki 还没有页面。先运行 `/init` 与 `/ingest [[笔记]]`。");
+        return;
+      }
+
+      // 粗略按 1 token ≈ 2 字符换算，给回答留出余量
+      const budget = Math.max(4000, this.plugin.settings.llm.contextTokenBudget * 2);
+      const selection = selectQueryContext(pages, question, budget);
+      const prompt = [
+        "请只依据下面提供的 Wiki 内容回答问题；资料不足时明确说明缺少哪些信息。",
+        "",
+        selection.text,
+        "",
+        `问题：${question}`,
+      ].join("\n");
+      await this.runScoped(session, prompt);
+      await this.wiki.appendLog("query", question);
+    } catch (error) {
+      this.finishLocal(session, `检索失败：${errorMessage(error)}`);
+    }
+  }
+
+  private resolveNote(arg: string): TFile | null {
+    const target = arg.replace(/^\[\[|\]\]$/g, "").split("|")[0].trim();
+    if (!target) return this.app.workspace.getActiveFile();
+
+    const direct = this.app.vault.getAbstractFileByPath(
+      target.endsWith(".md") ? target : `${target}.md`,
+    );
+    if (direct instanceof TFile) return direct;
+    const activePath = this.app.workspace.getActiveFile()?.path ?? "";
+    return this.app.metadataCache.getFirstLinkpathDest(target, activePath);
+  }
+
+  /** 一次性请求：不进对话历史，流式写入新助手消息，返回最终内容 */
+  private async runScoped(session: ChatSession, prompt: string): Promise<string> {
+    const assistant = this.store.append(session.id, { role: "assistant", content: "" });
+    if (!assistant) return "";
+    const llm = this.plugin.settings.llm;
+
+    if (llm.mode === "acp") {
+      await this.streamAcp(assistant, prompt);
+      return assistant.content;
+    }
+
+    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
+    if (!api.apiKey.trim() || !api.baseUrl.trim() || !api.model.trim()) {
+      assistant.content = "请先在设置面板填写 API Key、Base URL 与模型。";
+      this.renderMessages();
+      return assistant.content;
+    }
+
+    const messages: ChatMessage[] = [];
+    if (llm.systemPrompt.trim()) {
+      messages.push({ role: "system", content: llm.systemPrompt.trim() });
+    }
+    messages.push({ role: "user", content: prompt });
+    await this.streamApi(assistant, buildContext(messages, llm.contextTokenBudget), llm);
+    return assistant.content;
+  }
+
+  // ---------- 流式实现 ----------
+
+  private beginStreaming(): AbortController {
     const controller = new AbortController();
     this.abortController = controller;
+    this.stopped = false;
+    this.streaming = true;
     this.updateSendButton();
     this.renderAll();
     this.captureStreamingEl();
+    return controller;
+  }
+
+  private finishStream(assistant: ChatMessage, emptyText = "（无输出）"): void {
+    if (!assistant.content.trim()) {
+      assistant.content = this.stopped ? "（已停止生成）" : emptyText;
+    }
+    this.streaming = false;
+    this.stopped = false;
+    this.abortController = null;
+    this.streamingEl = null;
+    if (this.streamTimer !== null) {
+      window.clearTimeout(this.streamTimer);
+      this.streamTimer = null;
+    }
+    this.updateSendButton();
+    this.renderMessages();
+    void this.saveSessions();
+  }
+
+  private async streamApi(
+    assistant: ChatMessage,
+    messages: ChatMessage[],
+    llm: LLMModuleSettings,
+  ): Promise<void> {
+    const controller = this.beginStreaming();
+    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
 
     try {
       for await (const event of createProvider(llm.provider).stream({
-        messages: trimmed,
+        messages,
         model: api.model.trim(),
         apiKey: api.apiKey.trim(),
         baseUrl: api.baseUrl.trim(),
@@ -323,23 +548,72 @@ export class LlmChatView extends ItemView {
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
-        const message = error instanceof Error ? error.message : String(error);
+      if (!controller.signal.aborted && !this.stopped) {
+        const message = errorMessage(error);
         assistant.content += `\n\n> 请求失败：${message}`;
         new Notice(`LLM 请求失败：${message}`, 8000);
       }
     } finally {
-      if (!assistant.content.trim()) assistant.content = "（已停止生成）";
-      this.streaming = false;
-      this.abortController = null;
-      this.streamingEl = null;
-      if (this.streamTimer !== null) {
-        window.clearTimeout(this.streamTimer);
-        this.streamTimer = null;
+      this.finishStream(assistant);
+    }
+  }
+
+  private async streamAcp(assistant: ChatMessage, prompt: string): Promise<void> {
+    this.beginStreaming();
+    try {
+      if (!this.acp) {
+        this.acp = new AcpController({ app: this.app, plugin: this.plugin });
       }
-      this.updateSendButton();
-      this.renderMessages();
-      void this.saveSessions();
+      for await (const update of this.acp.prompt(prompt)) {
+        this.applyAcpUpdate(assistant, update);
+      }
+    } catch (error) {
+      if (!this.stopped) {
+        const message = errorMessage(error);
+        assistant.content += `\n\n> ACP 请求失败：${message}`;
+        new Notice(`ACP 请求失败：${message}`, 10000);
+      }
+    } finally {
+      if (this.stopped) this.acp = null;
+      this.finishStream(assistant, "（ACP 未返回内容）");
+    }
+  }
+
+  private applyAcpUpdate(assistant: ChatMessage, update: AcpSessionUpdate): void {
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk": {
+        const content = update.content as { type?: unknown; text?: unknown } | undefined;
+        if (content && content.type === "text" && typeof content.text === "string") {
+          assistant.content += content.text;
+          this.scheduleStreamRender();
+        }
+        break;
+      }
+      case "agent_thought_chunk":
+        break;
+      case "tool_call": {
+        const title = update.title ?? update.toolCallId;
+        assistant.content += `\n\n> 🛠 ${title}${update.status ? `（${update.status}）` : ""}`;
+        this.scheduleStreamRender();
+        break;
+      }
+      case "tool_call_update": {
+        if (update.status) {
+          assistant.content += `\n> ↳ ${update.title ?? update.toolCallId}：${update.status}`;
+          this.scheduleStreamRender();
+        }
+        break;
+      }
+      case "plan": {
+        if (Array.isArray(update.entries)) {
+          void this.acp?.syncPlan(update.entries).catch((error) => {
+            console.warn("[obplugin] 同步待办失败", error);
+          });
+        }
+        break;
+      }
+      default:
+        break;
     }
   }
 
@@ -362,7 +636,10 @@ export class LlmChatView extends ItemView {
   }
 
   private stop(): void {
+    this.stopped = true;
     this.abortController?.abort();
+    this.acp?.stop();
+    this.acp = null;
   }
 
   /** 把附加笔记与用户文本里 @[[笔记]] 引用的内容拼成上下文字符串 */
@@ -525,4 +802,27 @@ export class LlmChatView extends ItemView {
       console.warn("[obplugin] 保存 LLM 会话失败", error);
     }
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** /ingest 的任务提示：要求模型只输出约定结构的 JSON */
+function buildIngestPrompt(notePath: string, content: string): string {
+  return [
+    "你正在整理一个 Obsidian 知识库的 LLM Wiki。请把下面的笔记拆解成结构化的 Wiki 页面。",
+    "",
+    "输出要求（必须严格遵守）：",
+    "1. 只输出一个 JSON 对象，不要输出解释文字或 Markdown 代码块以外的内容；",
+    '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","content":"Markdown 正文"}]}',
+    "3. 每个页面都必须有以 \"# \" 开头的一级标题，正文使用 Markdown；",
+    "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
+    "5. 页面之间用 [[主题/页面|页面标题]] 互相链接，便于建立知识网络。",
+    "",
+    `笔记路径：${notePath}`,
+    "",
+    "笔记内容：",
+    content,
+  ].join("\n");
 }

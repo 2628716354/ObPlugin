@@ -80,6 +80,70 @@ export class ConfirmModal extends Modal {
   }
 }
 
+export type ApprovalChoice = "once" | "always" | "reject";
+
+export interface ApprovalOptions {
+  heading: string;
+  message: string;
+  /** 详情：diff、命令或原始参数，等宽滚动展示 */
+  detail?: string;
+  /** 是否提供「本会话始终允许」 */
+  allowAlways?: boolean;
+}
+
+/**
+ * 危险操作确认：ACP 写文件 / 执行命令 / 申请权限时使用。
+ * 关闭弹窗视为拒绝。
+ */
+export class ApprovalModal extends Modal {
+  private decided = false;
+
+  constructor(
+    app: App,
+    private readonly options: ApprovalOptions,
+    private readonly onChoice: (choice: ApprovalChoice) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.options.heading);
+    this.contentEl.createEl("p", { text: this.options.message });
+    if (this.options.detail) {
+      const pre = this.contentEl.createEl("pre", { cls: "obplugin-chat-diff" });
+      pre.setText(this.options.detail);
+    }
+
+    const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
+    actions.createEl("button", { text: "拒绝" }).addEventListener("click", () => {
+      this.decide("reject");
+    });
+    actions.createEl("button", { text: "仅本次允许" }).addEventListener("click", () => {
+      this.decide("once");
+    });
+    if (this.options.allowAlways !== false) {
+      const always = actions.createEl("button", { text: "本会话始终允许", cls: "mod-cta" });
+      always.addEventListener("click", () => this.decide("always"));
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+    // 用户直接关闭弹窗按拒绝处理，避免请求永久挂起
+    if (!this.decided) {
+      this.decided = true;
+      this.onChoice("reject");
+    }
+  }
+
+  private decide(choice: ApprovalChoice): void {
+    if (this.decided) return;
+    this.decided = true;
+    this.onChoice(choice);
+    this.close();
+  }
+}
+
 /** 笔记选择器：按路径模糊过滤 Markdown 文件 */
 export class NoteSuggestModal extends SuggestModal<TFile> {
   constructor(
