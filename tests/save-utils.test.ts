@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAbsoluteFolder, sanitizeFileName, splitName, withExtension } from "../src/save";
+import { isAbsoluteFolder, sanitizeFileName, splitName, withExtension } from "../src/core/save";
 
 describe("保存路径工具", () => {
   it("withExtension 只在缺少扩展名时补，且大小写不敏感", () => {

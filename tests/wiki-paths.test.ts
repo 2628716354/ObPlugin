@@ -9,7 +9,7 @@ import {
   slugifyTitle,
   titleFromPath,
   wikiDir,
-} from "../src/wiki/paths";
+} from "../src/features/wiki/logic/paths";
 
 describe("Wiki 路径", () => {
   it("统一分隔符并折叠空段", () => {

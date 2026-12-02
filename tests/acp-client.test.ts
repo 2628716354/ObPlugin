@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { AcpClient } from "../src/llm/acp/client";
-import type { AcpClientHost, AcpSessionUpdate } from "../src/llm/acp/types";
-import type { RpcChannel } from "../src/llm/acp/transport";
+import { AcpClient } from "../src/features/wiki/llm/acp/client";
+import type { AcpClientHost, AcpSessionUpdate } from "../src/features/wiki/llm/acp/types";
+import type { RpcChannel } from "../src/features/wiki/llm/acp/transport";
 
 type Message = Record<string, unknown> & { id?: number; method?: string; params?: unknown };
 

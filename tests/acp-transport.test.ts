@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JsonRpcError, JsonRpcPeer, type RpcChannel } from "../src/llm/acp/transport";
+import { JsonRpcError, JsonRpcPeer, type RpcChannel } from "../src/features/wiki/llm/acp/transport";
 
 class MemoryChannel implements RpcChannel {
   private lineHandlers: ((line: string) => void)[] = [];

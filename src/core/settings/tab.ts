@@ -4,9 +4,9 @@
  */
 import { App, Notice, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
-import type ObPluginPlugin from "../main";
+import type ObPluginPlugin from "../../main";
 import { installRelease, reloadPlugin } from "../updater";
-import type { LLMMode, PolicyMode, ProviderId } from "../llm/types";
+import type { LLMMode, PolicyMode, ProviderId } from "../../features/wiki/llm/types";
 import type { ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
 

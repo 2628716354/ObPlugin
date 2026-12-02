@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOCX_IMAGE_FORMATS, readImageMeta } from "../src/images/meta";
+import { DOCX_IMAGE_FORMATS, readImageMeta } from "../src/features/export/images/meta";
 
 function png(width: number, height: number): Uint8Array {
   const bytes = new Uint8Array(33);

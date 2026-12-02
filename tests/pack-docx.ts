@@ -4,9 +4,9 @@
  */
 import { Packer } from "docx";
 import { strFromU8, unzipSync } from "fflate";
-import { buildDocument } from "../src/docx/builder";
-import type { ImageResolver } from "../src/images/resolve";
-import { parseMarkdown } from "../src/markdown/parse";
+import { buildDocument } from "../src/features/export/docx/builder";
+import type { ImageResolver } from "../src/features/export/images/resolve";
+import { parseMarkdown } from "../src/features/export/markdown/parse";
 
 /** 这些用例不涉及图片，解析阶段统一当作「找不到」 */
 export const noImageResolver = {

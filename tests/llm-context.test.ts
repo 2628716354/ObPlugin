@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildContext, estimateTokens } from "../src/llm/context";
-import type { ChatMessage } from "../src/llm/types";
+import { buildContext, estimateTokens } from "../src/features/wiki/llm/context";
+import type { ChatMessage } from "../src/features/wiki/llm/types";
 
 describe("estimateTokens", () => {
   it("空文本为 0，中文按 1 token/字，其他字符按 4 字符 1 token", () => {

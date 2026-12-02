@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersion, fetchLatestVersion } from "../src/settings/update";
+import { compareVersion, fetchLatestVersion } from "../src/core/settings/update";
 import { setRequestUrl } from "./mocks/obsidian";
 
 type SourceName = "jsdelivr" | "giteeRaw" | "giteeApi" | "github";

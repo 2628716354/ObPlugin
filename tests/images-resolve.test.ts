@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TFile } from "obsidian";
-import { ImageResolver } from "../src/images/resolve";
+import { ImageResolver } from "../src/features/export/images/resolve";
 
 function pngBytes(width = 10, height = 10): Uint8Array {
   const bytes = new Uint8Array(33);

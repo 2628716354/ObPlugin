@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSlashCommand, SLASH_HELP } from "../src/wiki/slash";
+import { parseSlashCommand, SLASH_HELP } from "../src/features/wiki/logic/slash";
 
 describe("Wiki 斜杠命令", () => {
   it("解析已知命令与参数", () => {

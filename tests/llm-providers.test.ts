@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AnthropicProvider } from "../src/llm/providers/anthropic";
-import { OpenAIProvider } from "../src/llm/providers/openai";
-import type { StreamEvent, StreamRequest } from "../src/llm/types";
+import { AnthropicProvider } from "../src/features/wiki/llm/providers/anthropic";
+import { OpenAIProvider } from "../src/features/wiki/llm/providers/openai";
+import type { StreamEvent, StreamRequest } from "../src/features/wiki/llm/types";
 
 /** 构造一个假的流式 Response，body 按 chunks 顺序到达 */
 function streamResponse(chunks: string[]): Response {

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync } from "fflate";
 import { TFile } from "obsidian";
-import { parseMarkdown } from "../src/markdown/parse";
-import { renderEpubChapter } from "../src/epub/render";
-import { buildEpubPackage, type EpubChapter } from "../src/epub/package";
-import { extractLinkedNotes, removeNoteEmbeds } from "../src/epub/links";
-import { buildEpub } from "../src/epub/build";
-import type { ImageResolver } from "../src/images/resolve";
+import { parseMarkdown } from "../src/features/export/markdown/parse";
+import { renderEpubChapter } from "../src/features/export/epub/render";
+import { buildEpubPackage, type EpubChapter } from "../src/features/export/epub/package";
+import { extractLinkedNotes, removeNoteEmbeds } from "../src/features/export/epub/links";
+import { buildEpub } from "../src/features/export/epub/build";
+import type { ImageResolver } from "../src/features/export/images/resolve";
 
 const pngBytes = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0,

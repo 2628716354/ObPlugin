@@ -4,8 +4,8 @@ import {
   DOCX_NUMBERING,
   ORDERED_REFERENCE,
   listNumbering,
-} from "../src/docx/list";
-import { listItemText, type ListItemMarker } from "../src/render/walk";
+} from "../src/features/export/docx/list";
+import { listItemText, type ListItemMarker } from "../src/features/export/render/walk";
 import { packDocx } from "./pack-docx";
 
 function marker(overrides: Partial<ListItemMarker> = {}): ListItemMarker {

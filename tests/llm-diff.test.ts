@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffLines, diffStat, formatDiff } from "../src/llm/diff";
+import { diffLines, diffStat, formatDiff } from "../src/features/wiki/llm/diff";
 
 describe("行级 diff", () => {
   it("完全相同返回空", () => {

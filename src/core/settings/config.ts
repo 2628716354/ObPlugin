@@ -9,7 +9,7 @@
  * （exportFolder / conflictMode），这里把它们兜底读进 exportModule，
  * 写出时统一为当前结构，用户无需手动改配置。
  */
-import { PROVIDER_DEFAULTS, type LLMMode, type PolicyMode, type ProviderId } from "../llm/types";
+import { PROVIDER_DEFAULTS, type LLMMode, type PolicyMode, type ProviderId } from "../../features/wiki/llm/types";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";

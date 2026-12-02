@@ -3,7 +3,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   normalizeSettings,
-} from "../src/settings/config";
+} from "../src/core/settings/config";
 
 describe("normalizeSettings", () => {
   it("空值、损坏或非对象输入都回落到完整默认结构", () => {

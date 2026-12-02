@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseMarkdown } from "../src/markdown/parse";
+import { parseMarkdown } from "../src/features/export/markdown/parse";
 import {
   listItemText,
   walkRoot,
@@ -7,9 +7,9 @@ import {
   type MissingImageReport,
   type Renderer,
   type TableRowModel,
-} from "../src/render/walk";
-import type { InlineFormat } from "../src/render/types";
-import type { ImageResolver } from "../src/images/resolve";
+} from "../src/features/export/render/walk";
+import type { InlineFormat } from "../src/features/export/render/types";
+import type { ImageResolver } from "../src/features/export/images/resolve";
 
 /** 解析阶段不依赖真实 Vault：所有图片都当作「找不到」 */
 const missingResolver = {

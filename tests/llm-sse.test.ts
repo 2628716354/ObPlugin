@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SSEParser } from "../src/llm/sse";
+import { SSEParser } from "../src/features/wiki/llm/sse";
 
 describe("SSEParser", () => {
   it("跨 chunk 的半行与半条消息都能正确拼接", () => {

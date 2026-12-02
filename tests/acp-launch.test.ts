@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildLaunchConfig, parseEnv, splitArgs } from "../src/llm/acp/launch";
+import { buildLaunchConfig, parseEnv, splitArgs } from "../src/features/wiki/llm/acp/launch";
 
 describe("ACP 启动配置", () => {
   it("按空白拆参数", () => {

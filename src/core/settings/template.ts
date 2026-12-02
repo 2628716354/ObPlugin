@@ -1,0 +1,59 @@
+/**
+ * 设置面板静态模板（@alpinejs/csp）。
+ *
+ * 结构约定：**顶部 hero 只放插件级信息**，功能卡片由各 feature 的 settingsCard() 提供。
+ * 新增功能只需在自己的目录导出卡片，无需改动本文件。
+ *
+ * CSP 构建不支持任意 JS 表达式，模板里只绑定状态字段与组件方法。
+ */
+import { GITEE_REPO_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../config";
+import { exportSettingsCard } from "../../features/export/settings-card";
+import { wikiSettingsCard } from "../../features/wiki/settings-card";
+
+/** 插件级信息卡：名称、仓库链接、版本徽标、自动检查更新、检查/更新按钮、状态行 */
+function heroCard(): string {
+  return `
+  <div class="obplugin-hero">
+    <div class="obplugin-hero-top">
+      <div class="obplugin-name">ObPlugin</div>
+      <div class="obplugin-hero-meta">
+        <a class="obplugin-link" href="${GITEE_REPO_URL}" target="_blank" rel="noopener">Gitee</a>
+        <span class="obplugin-sep">·</span>
+        <a class="obplugin-link" href="${GITHUB_REPO_URL}" target="_blank" rel="noopener">GitHub</a>
+        <span class="obplugin-sep">·</span>
+        <a class="obplugin-link" href="${GITHUB_RELEASES_URL}" target="_blank" rel="noopener">更新日志</a>
+        <div class="obplugin-badge" x-text="badge"></div>
+      </div>
+    </div>
+    <div class="obplugin-hero-desc">插件工具箱</div>
+
+    <div class="obplugin-actions">
+      <div class="obplugin-switch-group">
+        <span class="obplugin-row-title">自动检查更新</span>
+        <span class="obplugin-help" data-tip="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
+        <label class="obplugin-switch">
+          <input type="checkbox" x-model="autoCheck" />
+          <span class="obplugin-slider"></span>
+        </label>
+      </div>
+      <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
+        <span x-text="busy ? '处理中…' : '检查更新'"></span>
+      </button>
+    </div>
+
+    <div class="obplugin-status" x-bind:data-state="statusState">
+      <span class="obplugin-dot"></span>
+      <span x-text="statusText"></span>
+      <span class="obplugin-help obplugin-help--inline" data-tip="并发查询多个版本源并取最新值&#10;发现新版本可直接覆盖安装并重载插件">?</span>
+    </div>
+  </div>`;
+}
+
+/** 功能模块通过 settingsCard() 贡献自己的卡片，按注册顺序拼接 */
+export const TEMPLATE = `
+<div class="obplugin-root" x-data="obpluginSettings">
+${heroCard()}
+${exportSettingsCard()}
+${wikiSettingsCard()}
+</div>
+`;

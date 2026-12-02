@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SESSION_TITLE, SessionStore } from "../src/llm/sessions";
+import { DEFAULT_SESSION_TITLE, SessionStore } from "../src/features/wiki/llm/sessions";
 
 function createStore(): SessionStore {
   let tick = 0;

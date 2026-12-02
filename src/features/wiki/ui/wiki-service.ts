@@ -4,10 +4,10 @@
  * 纯逻辑在 src/wiki/ 下，这里只负责把文件系统接口接到 Obsidian Vault。
  */
 import { App } from "obsidian";
-import { initWiki, type WikiIO, type WikiInitResult } from "../wiki/scaffold";
-import { renderIndex } from "../wiki/indexgen";
-import { appendLogContent, formatLogEntry, type WikiLogKind } from "../wiki/log";
-import { lintWiki, formatLintReport, type LintIssue } from "../wiki/lint";
+import { initWiki, type WikiIO, type WikiInitResult } from "../logic/scaffold";
+import { renderIndex } from "../logic/indexgen";
+import { appendLogContent, formatLogEntry, type WikiLogKind } from "../logic/log";
+import { lintWiki, formatLintReport, type LintIssue } from "../logic/lint";
 import {
   WIKI_INDEX_FILE,
   WIKI_LOG_FILE,
@@ -16,7 +16,7 @@ import {
   normalizeVaultPath,
   titleFromPath,
   wikiDir,
-} from "../wiki/paths";
+} from "../logic/paths";
 
 export interface WikiPage {
   path: string;

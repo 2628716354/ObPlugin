@@ -9,7 +9,7 @@
  * - plan 更新同步到 `<wikiRoot>/todo.md`。
  */
 import { App } from "obsidian";
-import type ObPluginPlugin from "../main";
+import type { FeatureHost } from "../../../core/feature";
 import { AcpClient } from "../llm/acp/client";
 import { buildLaunchConfig } from "../llm/acp/launch";
 import type {
@@ -23,7 +23,7 @@ import { JSON_RPC_ERRORS } from "../llm/acp/types";
 import { JsonRpcError, getNodeRequire } from "../llm/acp/transport";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat, formatDiff } from "../llm/diff";
-import { syncTodo } from "../wiki/todo";
+import { syncTodo } from "../logic/todo";
 import { createTerminalHost } from "./acp-terminal";
 import { ApprovalModal, type ApprovalChoice, type ApprovalOptions } from "./modals";
 import { WikiService } from "./wiki-service";
@@ -33,7 +33,7 @@ const DIFF_PREVIEW_LIMIT = 8000;
 
 export interface AcpControllerOptions {
   app: App;
-  plugin: ObPluginPlugin;
+  plugin: FeatureHost;
 }
 
 export class AcpController {

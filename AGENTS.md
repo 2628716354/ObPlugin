@@ -40,27 +40,28 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 ## 3. 硬性约束
 
 - **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
+- **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
-- 渲染：节点分派统一在 `src/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
+- 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
-- 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
+- 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/features/export/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
 - 样式一律用 Obsidian 主题变量，选择器限定 `.obplugin-root`；不要引入 Tailwind 或会重置全局样式的 CSS
 - **设置面板不迁移 `getSettingDefinitions()`**（`@since 1.13.0`）：用它要把 `minAppVersion` 提到 1.13、直接拒绝 1.7~1.12 用户，且原生控件不支持现有卡片布局。除非用户明确要求，不要重做设置 UI
-- **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/save.ts`、`src/pdf/export.ts`）
+- **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/core/save.ts`、`src/features/export/pdf/export.ts`）
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
 - **新增依赖前先确认与锁定的 `esbuild ^0.24` 兼容**：`vitest` 5 会拉 vite 8 + esbuild 0.28 与它冲突，所以测试框架锁在 `vitest@^3.2.7`。要动 esbuild 版本就得把构建 + 测试整条链路一起验证
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
-- **LLM 协议层不依赖 obsidian / DOM**：`src/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/ui/` 出现
+- **LLM 协议层不依赖 obsidian / DOM**：`src/features/wiki/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/features/wiki/ui/` 出现
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
-- **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/llm/context.ts`，行为被测试锁住）
+- **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
-- **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
+- **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
 - **ACP 危险操作默认拦截**：写文件 / 终端默认 `prompt`（弹 `ApprovalModal` 确认），写文件前必须展示 diff；自动允许只能由用户显式切换；关闭弹窗视为拒绝。所有提示、权限决定、写入、终端命令都写 `<configDir>/plugins/obplugin/llm-audit.jsonl`（JSONL）
-- **ACP plan 同步**：`session/update` 的 plan 更新写入 `<wikiRoot>/todo.md`，必须保留用户手写的 `## 手动待办` 段落（`src/wiki/todo.ts`）
-- **Wiki 纯逻辑与 IO 分离**：`src/wiki/` 只做路径、初始化、ingest 解析、lint、索引、日志、检索、斜杠命令与待办，不依赖 obsidian；Vault 读写只在 `src/ui/wiki-service.ts`
+- **ACP plan 同步**：`session/update` 的 plan 更新写入 `<wikiRoot>/todo.md`，必须保留用户手写的 `## 手动待办` 段落（`src/features/wiki/logic/todo.ts`）
+- **Wiki 纯逻辑与 IO 分离**：`src/features/wiki/logic/` 只做路径、初始化、ingest 解析、lint、索引、日志、检索、斜杠命令与待办，不依赖 obsidian；Vault 读写只在 `src/features/wiki/ui/wiki-service.ts`
 - **Wiki 路径安全**：ingest 页面只允许写入 `<wikiRoot>/wiki` 下且必须以 `.md` 结尾，`..` 越界、重复路径、非法 JSON 一律拒绝，且失败时不落盘
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
@@ -68,52 +69,57 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 | 路径 | 职责 |
 |---|---|
-| `src/main.ts` | 入口、命令注册、DOCX/PDF/EPUB 统一导出流水线（`runExport`，差异参数注入）、`checkForUpdates` |
-| `src/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
-| `src/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
-| `src/images/` | 图片链接解析（全库兜底按文件名索引，一次导出只扫一遍）、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
-| `src/render/` | **共享遍历层**：`types` 节点类型与小工具（HTML→文本、`%%注释%%` 剥离、`==高亮==` 切分，行内格式含 `highlight`）、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口；任务列表 / 脚注 / 引用式链接 / 高亮分派集中在此，脚注定义文末统一渲染 |
-| `src/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
-| `src/docx/list.ts` | Word 真列表编号：有序/无序各一套 `numbering` 定义（0~8 级）；`listNumbering()` 把 `ListItemMarker` 映射成段落编号，`start≠1` 时内联单独定义 |
-| `src/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
-| `src/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`）；`loadFile` 超时 / `did-fail-load` 保护，临时目录纳入 `finally` 清理 |
-| `src/epub/render.ts` | EPUB 章节后端（实现 `Renderer` → XHTML；图片引用 `OEBPS/images` 相对路径，`EPUB_IMAGE_FORMATS` 声明支持格式） |
-| `src/epub/links.ts` | 提取 `[[笔记]]` / `![[笔记]]` / `[文字](笔记.md)` 链接；`removeNoteEmbeds()` 剔除笔记嵌入节点 |
-| `src/epub/package.ts` | EPUB 3 打包：mimetype / container.xml / content.opf / nav.xhtml / toc.ncx / style.css（fflate，纯函数） |
-| `src/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
-| `src/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
-| `src/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义 |
-| `src/llm/sse.ts` | 增量 SSE 解析（跨 chunk、CRLF、多行 data、flush） |
-| `src/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
-| `src/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
-| `src/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
-| `src/llm/sessions.ts` | 会话增删改、分支、快照序列化（纯内存，持久化由视图负责） |
-| `src/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
-| `src/llm/audit.ts` | 审计事件 JSONL 序列化（writer 注入） |
-| `src/llm/acp/types.ts` | ACP 协议类型、JSON-RPC 错误码、终端/权限/宿主接口 |
-| `src/llm/acp/launch.ts` | 启动配置解析（引号参数拆分、KEY=VALUE 环境变量） |
-| `src/llm/acp/transport.ts` | JSON-RPC 2.0 over NDJSON、超时/关闭、`createSpawnChannel`（桌面端子进程） |
-| `src/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
-| `src/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、终端宿主、审计、todo 同步 |
-| `src/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
-| `src/wiki/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug |
-| `src/wiki/scaffold.ts` | `/init`：创建 raw/wiki/drafts/legacy + index.md + log.md（幂等） |
-| `src/wiki/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
-| `src/wiki/log.ts` | 操作日志格式化与追加 |
-| `src/wiki/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝） |
-| `src/wiki/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面检查与报告 |
-| `src/wiki/query.ts` | 按查询词打分、字符预算内拼上下文 |
-| `src/wiki/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助 |
-| `src/wiki/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
-| `src/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
-| `src/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘 |
-| `src/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择弹窗 |
-| `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
-| `src/settings/template.ts` | 面板静态模板（hero + 每张模块卡片一个函数） |
-| `src/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
-| `src/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab` |
-| `src/settings/index.ts` | re-export，保持 `./settings` 导入路径不变 |
-| `src/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
+| `src/main.ts` | 入口：加载设置、按 `FeatureModule` 遍历注册各功能、设置面板与 `checkForUpdates`（不含具体业务） |
+| `src/core/feature.ts` | 功能契约：`FeatureModule`（register + settingsCard）与 `FeatureHost`（插件暴露给功能的能力） |
+| `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
+| `src/features/export/index.ts` | 注册 DOCX/PDF/EPUB 三个导出命令与统一导出流水线（`runExport`，差异参数注入） |
+| `src/features/export/settings-card.ts` | 「导出」设置卡片（默认目录、同名文件处理） |
+| `src/features/export/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
+| `src/features/export/images/` | 图片链接解析（全库兜底按文件名索引，一次导出只扫一遍）、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
+| `src/features/export/render/` | **共享遍历层**：`types` 节点类型与小工具（HTML→文本、`%%注释%%` 剥离、`==高亮==` 切分，行内格式含 `highlight`）、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口；任务列表 / 脚注 / 引用式链接 / 高亮分派集中在此，脚注定义文末统一渲染 |
+| `src/features/export/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
+| `src/features/export/docx/list.ts` | Word 真列表编号：有序/无序各一套 `numbering` 定义（0~8 级）；`listNumbering()` 把 `ListItemMarker` 映射成段落编号，`start≠1` 时内联单独定义 |
+| `src/features/export/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
+| `src/features/export/pdf/export.ts` | 隐藏 BrowserWindow + `printToPDF`（`generateDocumentOutline`）；`loadFile` 超时 / `did-fail-load` 保护，临时目录纳入 `finally` 清理 |
+| `src/features/export/epub/render.ts` | EPUB 章节后端（实现 `Renderer` → XHTML；图片引用 `OEBPS/images` 相对路径，`EPUB_IMAGE_FORMATS` 声明支持格式） |
+| `src/features/export/epub/links.ts` | 提取 `[[笔记]]` / `![[笔记]]` / `[文字](笔记.md)` 链接；`removeNoteEmbeds()` 剔除笔记嵌入节点 |
+| `src/features/export/epub/package.ts` | EPUB 3 打包：mimetype / container.xml / content.opf / nav.xhtml / toc.ncx / style.css（fflate，纯函数） |
+| `src/features/export/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
+| `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
+| `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` 命令与功能区图标 |
+| `src/features/wiki/settings-card.ts` | 「Wiki 维护」设置卡片（LLM 协议 / ACP / 策略 / wikiRoot） |
+| `src/features/wiki/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义 |
+| `src/features/wiki/llm/sse.ts` | 增量 SSE 解析（跨 chunk、CRLF、多行 data、flush） |
+| `src/features/wiki/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
+| `src/features/wiki/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
+| `src/features/wiki/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
+| `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、快照序列化（纯内存，持久化由视图负责） |
+| `src/features/wiki/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
+| `src/features/wiki/llm/audit.ts` | 审计事件 JSONL 序列化（writer 注入） |
+| `src/features/wiki/llm/acp/types.ts` | ACP 协议类型、JSON-RPC 错误码、终端/权限/宿主接口 |
+| `src/features/wiki/llm/acp/launch.ts` | 启动配置解析（引号参数拆分、KEY=VALUE 环境变量） |
+| `src/features/wiki/llm/acp/transport.ts` | JSON-RPC 2.0 over NDJSON、超时/关闭、`createSpawnChannel`（桌面端子进程） |
+| `src/features/wiki/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
+| `src/features/wiki/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、终端宿主、审计、todo 同步 |
+| `src/features/wiki/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
+| `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug |
+| `src/features/wiki/logic/scaffold.ts` | `/init`：创建 raw/wiki/drafts/legacy + index.md + log.md（幂等） |
+| `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
+| `src/features/wiki/logic/log.ts` | 操作日志格式化与追加 |
+| `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝） |
+| `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面检查与报告 |
+| `src/features/wiki/logic/query.ts` | 按查询词打分、字符预算内拼上下文 |
+| `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助 |
+| `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
+| `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘 |
+| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）弹窗 |
+| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
+| `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
+| `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
+| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab` |
+| `src/core/settings/index.ts` | re-export 设置模块，统一对外入口 |
+| `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
 | `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令）、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |

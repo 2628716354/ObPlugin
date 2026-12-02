@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { parseMarkdown } from "../src/markdown/parse";
-import { renderHtml } from "../src/pdf/render";
-import type { ImageResolver } from "../src/images/resolve";
+import { parseMarkdown } from "../src/features/export/markdown/parse";
+import { renderHtml } from "../src/features/export/pdf/render";
+import type { ImageResolver } from "../src/features/export/images/resolve";
 
 const missingResolver = {
   resolve: async () => ({ error: "测试环境无图片" }),

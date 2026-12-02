@@ -10,16 +10,16 @@
  * 会话数据写入插件目录的 llm-sessions.json（Vault adapter，桌面与移动端通用）。
  */
 import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf } from "obsidian";
-import type ObPluginPlugin from "../main";
+import type { FeatureHost } from "../../../core/feature";
 import type { AcpSessionUpdate } from "../llm/acp/types";
 import { buildContext } from "../llm/context";
 import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import type { ChatMessage, ChatRole } from "../llm/types";
-import type { LLMModuleSettings } from "../settings/config";
-import { parseIngestResponse, validateIngestPages } from "../wiki/ingest";
-import { selectQueryContext } from "../wiki/query";
-import { parseSlashCommand, SLASH_HELP, type ParsedSlashCommand } from "../wiki/slash";
+import type { LLMModuleSettings } from "../../../core/settings/config";
+import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
+import { selectQueryContext } from "../logic/query";
+import { parseSlashCommand, SLASH_HELP, type ParsedSlashCommand } from "../logic/slash";
 import { AcpController } from "./acp-controller";
 import { ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
 import { WikiService } from "./wiki-service";
@@ -37,7 +37,7 @@ const ROLE_LABELS: Record<ChatRole, string> = {
 };
 
 export class LlmChatView extends ItemView {
-  private readonly plugin: ObPluginPlugin;
+  private readonly plugin: FeatureHost;
   private store = new SessionStore();
   private attached: TFile[] = [];
   private streaming = false;
@@ -54,7 +54,7 @@ export class LlmChatView extends ItemView {
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
 
-  constructor(leaf: WorkspaceLeaf, plugin: ObPluginPlugin) {
+  constructor(leaf: WorkspaceLeaf, plugin: FeatureHost) {
     super(leaf);
     this.plugin = plugin;
     this.wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);

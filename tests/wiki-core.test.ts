@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { initWiki, type WikiIO } from "../src/wiki/scaffold";
-import { renderIndex } from "../src/wiki/indexgen";
-import { appendLogContent, formatLogEntry, LOG_HEADER } from "../src/wiki/log";
-import { formatLintReport, lintWiki } from "../src/wiki/lint";
-import { parseIngestResponse, validateIngestPages } from "../src/wiki/ingest";
-import { selectQueryContext } from "../src/wiki/query";
-import { renderTodo, syncTodo } from "../src/wiki/todo";
+import { initWiki, type WikiIO } from "../src/features/wiki/logic/scaffold";
+import { renderIndex } from "../src/features/wiki/logic/indexgen";
+import { appendLogContent, formatLogEntry, LOG_HEADER } from "../src/features/wiki/logic/log";
+import { formatLintReport, lintWiki } from "../src/features/wiki/logic/lint";
+import { parseIngestResponse, validateIngestPages } from "../src/features/wiki/logic/ingest";
+import { selectQueryContext } from "../src/features/wiki/logic/query";
+import { renderTodo, syncTodo } from "../src/features/wiki/logic/todo";
 
 class MemoryIO implements WikiIO {
   readonly files = new Map<string, string>();
