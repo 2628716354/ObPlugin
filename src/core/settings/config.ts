@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 4;
+export const SETTINGS_SCHEMA_VERSION = 5;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -53,6 +53,8 @@ export interface LLMAcpSettings {
 export interface LLMModuleSettings {
   /** 服务商预设：主界面据此展示密钥输入，并决定默认协议 / 地址 / 模型 */
   preset: LLMPreset;
+  /** 各服务商独立保存的 API Key，切换预设时显示对应那一份 */
+  keys: Record<LLMPreset, string>;
   /** 后端模式：api 直连 / acp 代理 */
   mode: LLMMode;
   /** API 直连时使用哪种协议 */
@@ -101,6 +103,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   },
   llm: {
     preset: "deepseek",
+    keys: { deepseek: "", openai: "", anthropic: "", custom: "" },
     mode: "api",
     provider: "openai",
     openai: {
@@ -230,6 +233,29 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     ? llm.preset
     : inferPreset(provider, activeBaseUrl);
 
+  // 每个服务商独立保存密钥；旧配置没有 keys 时，把当前协议的密钥迁到当前预设下
+  const rawKeys = record(llm.keys);
+  const hasKeys = Object.keys(rawKeys).length > 0;
+  const keys: Record<LLMPreset, string> = {
+    deepseek: string(rawKeys.deepseek, ""),
+    openai: string(rawKeys.openai, ""),
+    anthropic: string(rawKeys.anthropic, ""),
+    custom: string(rawKeys.custom, ""),
+  };
+  if (!hasKeys) {
+    const legacyKey = preset === "anthropic" ? anthropic.apiKey : openai.apiKey;
+    if (legacyKey.trim()) keys[preset] = legacyKey.trim();
+  }
+
+  // 当前生效协议的 apiKey 始终与预设密钥同步：对话与连接测试只读 apiKey
+  if (preset === "anthropic") {
+    anthropic.apiKey = keys.anthropic;
+  } else if (preset === "deepseek" || preset === "openai") {
+    openai.apiKey = keys[preset];
+  } else {
+    (provider === "anthropic" ? anthropic : openai).apiKey = keys.custom;
+  }
+
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
@@ -237,6 +263,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     exportModule: { folder, conflictMode: conflict },
     llm: {
       preset,
+      keys,
       mode: llmMode(llm.mode),
       provider,
       openai,

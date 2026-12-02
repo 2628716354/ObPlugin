@@ -76,4 +76,43 @@ describe("预设相关的设置迁移", () => {
     expect(settings.llm.acp.command).toBe("npx");
     expect(settings.llm.acp.args).toBe("-y @zed-industries/claude-code-acp");
   });
+
+  it("旧密钥迁移到当前预设，并同步给生效协议", () => {
+    const settings = normalizeSettings({
+      llm: {
+        provider: "openai",
+        openai: { baseUrl: "https://api.deepseek.com/v1", apiKey: "sk-ds" },
+      },
+    });
+    expect(settings.llm.preset).toBe("deepseek");
+    expect(settings.llm.keys.deepseek).toBe("sk-ds");
+    expect(settings.llm.keys.openai).toBe("");
+    expect(settings.llm.openai.apiKey).toBe("sk-ds");
+  });
+
+  it("各服务商密钥独立，切换预设互不影响", () => {
+    const settings = normalizeSettings({
+      llm: {
+        preset: "openai",
+        provider: "openai",
+        keys: { deepseek: "sk-ds", openai: "sk-oa", anthropic: "sk-an", custom: "" },
+        openai: { baseUrl: "https://api.openai.com/v1" },
+      },
+    });
+    expect(settings.llm.openai.apiKey).toBe("sk-oa");
+    expect(settings.llm.keys.deepseek).toBe("sk-ds");
+    expect(settings.llm.keys.anthropic).toBe("sk-an");
+  });
+
+  it("清空当前预设密钥不会被旧 apiKey 回填", () => {
+    const settings = normalizeSettings({
+      llm: {
+        preset: "deepseek",
+        provider: "openai",
+        keys: { deepseek: "", openai: "sk-oa", anthropic: "", custom: "" },
+        openai: { baseUrl: "https://api.deepseek.com/v1", apiKey: "old" },
+      },
+    });
+    expect(settings.llm.openai.apiKey).toBe("");
+  });
 });

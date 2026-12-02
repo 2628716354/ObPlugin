@@ -64,6 +64,7 @@ interface SettingsState {
   closeConflictMenu(): void;
   chooseConflict(mode: string): Promise<void>;
   choosePreset(preset?: string): Promise<void>;
+  onPresetChange(event?: Event): Promise<void>;
   persistLlm(): Promise<void>;
   testLlm(): Promise<void>;
   openAdvancedSettings(): void;
@@ -115,7 +116,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       llmPreset: llm.preset,
       llmProvider: llm.provider,
       llmBaseUrl: activeApi.baseUrl,
-      llmApiKey: activeApi.apiKey,
+      llmApiKey: llm.keys[llm.preset],
       llmModel: activeApi.model,
       llmTesting: false,
       llmTemperature: llm.temperature,
@@ -224,6 +225,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new Notice(next === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
       },
 
+      /** 下拉 change 入口：直接从事件取值，不依赖 x-model 与 x-on 的执行顺序 */
+      async onPresetChange(this: SettingsState, event?: Event): Promise<void> {
+        const value = (event?.target as HTMLSelectElement | null)?.value;
+        await this.choosePreset(value);
+      },
+
       /** 切换服务商预设：自动写回协议、Base URL、模型与对应密钥 */
       async choosePreset(this: SettingsState, preset?: string): Promise<void> {
         const candidate = isPreset(preset) ? preset : this.llmPreset;
@@ -238,11 +245,18 @@ export class ObPluginSettingTab extends PluginSettingTab {
           const api = config.provider === "anthropic" ? settings.anthropic : settings.openai;
           api.baseUrl = config.baseUrl;
           api.model = config.model;
+          // 切换后展示该服务商自己的密钥，并同步给对话流程
+          api.apiKey = settings.keys[next];
 
           this.llmProvider = config.provider;
           this.llmBaseUrl = api.baseUrl;
           this.llmModel = api.model;
-          this.llmApiKey = api.apiKey;
+          this.llmApiKey = settings.keys[next];
+        } else {
+          // 自定义：保留现有协议与地址，密钥切到 custom 那一份
+          this.llmApiKey = settings.keys.custom;
+          const api = settings.provider === "anthropic" ? settings.anthropic : settings.openai;
+          api.apiKey = settings.keys.custom;
         }
 
         await plugin.saveSettings();
@@ -258,6 +272,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
         api.baseUrl = this.llmBaseUrl.trim();
         api.apiKey = this.llmApiKey.trim();
         api.model = this.llmModel.trim();
+        // 密钥按服务商独立保存，切换预设时各显各的
+        settings.keys[this.llmPreset] = api.apiKey;
 
         const temperature = Number(this.llmTemperature);
         if (Number.isFinite(temperature)) {
@@ -304,7 +320,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.llmPreset = settings.preset;
           this.llmProvider = settings.provider;
           this.llmBaseUrl = api.baseUrl;
-          this.llmApiKey = api.apiKey;
+          this.llmApiKey = settings.keys[settings.preset];
           this.llmModel = api.model;
           this.llmTemperature = settings.temperature;
           this.llmMaxTokens = settings.maxTokens;

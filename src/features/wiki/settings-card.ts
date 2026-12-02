@@ -19,7 +19,7 @@ export function wikiSettingsCard(): string {
         <span class="obplugin-row-title">服务商</span>
         <span class="obplugin-help" data-tip="DeepSeek：默认 deepseek-flash（V4.1 Flash），只需粘贴密钥&#10;OpenAI / Anthropic：使用各自官方接口&#10;自定义：请在「高级设置」里填写 Base URL 与模型">?</span>
       </div>
-      <select class="dropdown" x-model="llmPreset" x-on:change="choosePreset($event.target.value)">
+      <select class="dropdown" x-model="llmPreset" x-on:change="onPresetChange">
         <option value="deepseek">DeepSeek</option>
         <option value="openai">OpenAI</option>
         <option value="anthropic">Anthropic</option>

@@ -161,7 +161,11 @@ export class AdvancedSettingsModal extends Modal {
     api.model = values.model.trim() || fallbackPreset.model;
 
     // 地址与模型变了就重新推断预设，主界面下拉会跟着更新
+    const previousKey = api.apiKey;
     llm.preset = inferPreset(llm.provider, api.baseUrl);
+    // 根密钥随预设走：新预设还没有密钥时沿用当前这份，避免切个地址就丢 Key
+    if (!llm.keys[llm.preset]) llm.keys[llm.preset] = previousKey;
+    api.apiKey = llm.keys[llm.preset];
 
     const temperature = Number(values.temperature);
     if (Number.isFinite(temperature)) {
