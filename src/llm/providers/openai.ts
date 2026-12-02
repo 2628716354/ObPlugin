@@ -1,0 +1,86 @@
+/**
+ * OpenAI 兼容协议的流式实现。
+ * 适用于 OpenAI 官方接口以及大多数兼容网关（/v1/chat/completions）。
+ */
+import { describeError, joinUrl, readErrorMessage } from "../http";
+import { iterateSSE, type SSEMessage } from "../sse";
+import type { LLMProvider, StreamEvent, StreamRequest } from "../types";
+
+interface OpenAIStreamPayload {
+  error?: { message?: string };
+  choices?: Array<{ delta?: { content?: string | null } }>;
+}
+
+/** 把单个 SSE 消息转换成事件；返回 null 表示这条消息无需处理 */
+function toEvent(message: SSEMessage): StreamEvent | "done" | null {
+  if (message.data === "[DONE]") return "done";
+
+  let payload: OpenAIStreamPayload;
+  try {
+    payload = JSON.parse(message.data) as OpenAIStreamPayload;
+  } catch {
+    // 兼容网关偶尔会发心跳 / 非 JSON 数据，直接跳过
+    return null;
+  }
+
+  const error = payload.error?.message;
+  if (typeof error === "string" && error) return { type: "error", message: error };
+
+  const text = payload.choices?.[0]?.delta?.content;
+  if (typeof text === "string" && text) return { type: "text", text };
+  return null;
+}
+
+export class OpenAIProvider implements LLMProvider {
+  readonly id = "openai" as const;
+
+  async *stream(request: StreamRequest): AsyncGenerator<StreamEvent, void, void> {
+    let response: Response;
+    try {
+      response = await fetch(joinUrl(request.baseUrl, "/chat/completions"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${request.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: request.model,
+          messages: request.messages,
+          temperature: request.temperature,
+          max_tokens: request.maxTokens,
+          stream: true,
+        }),
+        signal: request.signal,
+      });
+    } catch (error) {
+      if (request.signal?.aborted) return;
+      yield { type: "error", message: describeError(error) };
+      return;
+    }
+
+    if (!response.ok) {
+      yield { type: "error", message: await readErrorMessage(response) };
+      return;
+    }
+
+    try {
+      for await (const message of iterateSSE(response)) {
+        const event = toEvent(message);
+        if (event === "done") {
+          yield { type: "done" };
+          return;
+        }
+        if (event) {
+          yield event;
+          if (event.type === "error") return;
+        }
+      }
+    } catch (error) {
+      if (request.signal?.aborted) return;
+      yield { type: "error", message: describeError(error) };
+      return;
+    }
+
+    yield { type: "done" };
+  }
+}

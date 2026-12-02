@@ -421,3 +421,233 @@
 .obplugin-link:hover {
   text-decoration: underline;
 }
+
+/* ===== LLM 对话面板 ===== */
+
+.obplugin-chat {
+  height: 100%;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-3);
+  overflow: hidden;
+}
+
+.obplugin-chat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  flex-wrap: wrap;
+}
+
+.obplugin-chat-sessions {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.obplugin-chat-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2-2);
+  flex-wrap: wrap;
+}
+
+.obplugin-chat-btn {
+  height: auto;
+  padding: 4px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-btn:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-chat-messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-2-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+}
+
+.obplugin-chat-empty {
+  padding: var(--size-4-6) var(--size-4-2);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  text-align: center;
+}
+
+.obplugin-chat-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--size-4-2) var(--size-4-3);
+  border-radius: var(--radius-m);
+}
+
+.obplugin-chat-msg--user {
+  background-color: var(--background-secondary);
+}
+
+.obplugin-chat-msg--assistant {
+  border: 1px solid var(--background-modifier-border);
+  background-color: var(--background-primary-alt, var(--background-secondary));
+}
+
+.obplugin-chat-role {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+}
+
+.obplugin-chat-content {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  word-break: break-word;
+}
+
+/* 流式输出阶段：保留换行 */
+.obplugin-chat-content--plain {
+  white-space: pre-wrap;
+}
+
+.obplugin-chat-msg-actions {
+  display: flex;
+  gap: var(--size-2-2);
+  flex-wrap: wrap;
+}
+
+.obplugin-chat-msg-btn {
+  height: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-msg-btn:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-chat-context {
+  display: flex;
+  gap: var(--size-2-2);
+  flex-wrap: wrap;
+}
+
+.obplugin-chat-context--empty {
+  display: none;
+}
+
+.obplugin-chat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-chat-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obplugin-chat-chip-remove {
+  height: auto;
+  padding: 0 2px;
+  border: none;
+  background-color: transparent;
+  color: var(--text-faint);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-chip-remove:hover {
+  color: var(--text-error);
+}
+
+.obplugin-chat-input {
+  width: 100%;
+  min-height: 64px;
+  max-height: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+  resize: vertical;
+}
+
+.obplugin-chat-input:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
+.obplugin-chat-composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.obplugin-chat-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-3);
+}
+
+.obplugin-chat-suggest-title {
+  color: var(--text-normal);
+}
+
+.obplugin-chat-suggest-path {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+/* 设置面板：窄输入框与多行文本 */
+.obplugin-input--short {
+  max-width: 140px;
+}
+
+.obplugin-textarea {
+  min-height: 72px;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}

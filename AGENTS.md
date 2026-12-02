@@ -8,7 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
+- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
 - 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
@@ -53,6 +53,11 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
 - **新增依赖前先确认与锁定的 `esbuild ^0.24` 兼容**：`vitest` 5 会拉 vite 8 + esbuild 0.28 与它冲突，所以测试框架锁在 `vitest@^3.2.7`。要动 esbuild 版本就得把构建 + 测试整条链路一起验证
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
+- **LLM 协议层不依赖 obsidian / DOM**：`src/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/ui/` 出现
+- **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
+- **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/llm/context.ts`，行为被测试锁住）
+- **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
+- **ACP / 写文件 / 终端 / Wiki 工作流属于后续阶段**：设置结构里已有 `mode` / `writePolicy` / `terminalPolicy` / `acp` / `wikiRoot` 字段，但当前 UI 未暴露、默认值必须是 `prompt` 或 `api`；没有实现前不要放开 allow
 
 ## 4. 代码地图
 
@@ -72,6 +77,14 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/epub/package.ts` | EPUB 3 打包：mimetype / container.xml / content.opf / nav.xhtml / toc.ncx / style.css（fflate，纯函数） |
 | `src/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
+| `src/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义 |
+| `src/llm/sse.ts` | 增量 SSE 解析（跨 chunk、CRLF、多行 data、flush） |
+| `src/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
+| `src/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
+| `src/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
+| `src/llm/sessions.ts` | 会话增删改、分支、快照序列化（纯内存，持久化由视图负责） |
+| `src/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘 |
+| `src/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择弹窗 |
 | `src/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/settings/template.ts` | 面板静态模板（hero + 每张模块卡片一个函数） |
 | `src/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
@@ -86,6 +99,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/HTTP 错误）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
+- LLM 面板需实机验证：填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

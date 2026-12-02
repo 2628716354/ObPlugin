@@ -9,18 +9,63 @@
  * （exportFolder / conflictMode），这里把它们兜底读进 exportModule，
  * 写出时统一为当前结构，用户无需手动改配置。
  */
+import { PROVIDER_DEFAULTS, type LLMMode, type PolicyMode, type ProviderId } from "../llm/types";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 2;
+export const SETTINGS_SCHEMA_VERSION = 3;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
   folder: string;
   /** 目录中存在同名文件时的处理方式 */
   conflictMode: ConflictMode;
+}
+
+/** 单个 API 协议的接入配置 */
+export interface LLMApiSettings {
+  /** 接口根地址，如 https://api.openai.com/v1 或自建兼容网关 */
+  baseUrl: string;
+  /** API Key，仅保存在本地 data.json，不会上传 */
+  apiKey: string;
+  model: string;
+}
+
+/** ACP 通用代理配置（后续版本使用，先落结构避免迁移） */
+export interface LLMAcpSettings {
+  command: string;
+  /** 命令行参数，按空格拆分 */
+  args: string;
+  /** 环境变量，KEY=VALUE 每行一条 */
+  env: string;
+  /** 单次请求超时（毫秒） */
+  timeoutMs: number;
+}
+
+export interface LLMModuleSettings {
+  /** 后端模式：api 直连 / acp 代理 */
+  mode: LLMMode;
+  /** API 直连时使用哪种协议 */
+  provider: ProviderId;
+  openai: LLMApiSettings;
+  anthropic: LLMApiSettings;
+  /** 采样温度 0~2 */
+  temperature: number;
+  /** 单次回复最大 token 数 */
+  maxTokens: number;
+  /** 发送给模型的上下文 token 预算，超出按从旧到新裁剪 */
+  contextTokenBudget: number;
+  /** 系统提示词 */
+  systemPrompt: string;
+  /** 写文件策略：prompt 每次确认 / allow 自动执行（后续版本使用） */
+  writePolicy: PolicyMode;
+  /** 终端命令策略（后续版本使用） */
+  terminalPolicy: PolicyMode;
+  acp: LLMAcpSettings;
+  /** LLM Wiki 根目录（后续版本使用） */
+  wikiRoot: string;
 }
 
 export interface ObPluginSettings {
@@ -31,7 +76,12 @@ export interface ObPluginSettings {
   lastCheckAt: number;
   /** 「导出」工具模块的配置 */
   exportModule: ExportModuleSettings;
+  /** 「LLM 对话」工具模块的配置 */
+  llm: LLMModuleSettings;
 }
+
+const DEFAULT_SYSTEM_PROMPT =
+  "你是 ObPlugin 内置的知识库助手，运行在 Obsidian 中。请用简体中文简洁作答，使用 Markdown。若提供了笔记内容，请优先依据笔记回答，并在必要时标注出处。";
 
 export const DEFAULT_SETTINGS: ObPluginSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
@@ -40,6 +90,33 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
+  },
+  llm: {
+    mode: "api",
+    provider: "openai",
+    openai: {
+      baseUrl: PROVIDER_DEFAULTS.openai.baseUrl,
+      apiKey: "",
+      model: PROVIDER_DEFAULTS.openai.model,
+    },
+    anthropic: {
+      baseUrl: PROVIDER_DEFAULTS.anthropic.baseUrl,
+      apiKey: "",
+      model: PROVIDER_DEFAULTS.anthropic.model,
+    },
+    temperature: 0.7,
+    maxTokens: 4096,
+    contextTokenBudget: 32000,
+    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    writePolicy: "prompt",
+    terminalPolicy: "prompt",
+    acp: {
+      command: "",
+      args: "",
+      env: "",
+      timeoutMs: 120000,
+    },
+    wikiRoot: "LLM Wiki",
   },
 };
 
@@ -73,6 +150,51 @@ function conflictMode(value: unknown): ConflictMode {
   return value === "rename" ? "rename" : "overwrite";
 }
 
+function providerId(value: unknown): ProviderId {
+  return value === "anthropic" ? "anthropic" : "openai";
+}
+
+function llmMode(value: unknown): LLMMode {
+  return value === "acp" ? "acp" : "api";
+}
+
+function policyMode(value: unknown): PolicyMode {
+  return value === "allow" ? "allow" : "prompt";
+}
+
+/** 数值校验 + 夹紧到合法区间，round 用于 token 数这类整数字段 */
+function clampNumber(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+  round = false,
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const normalized = round ? Math.round(value) : value;
+  return Math.min(max, Math.max(min, normalized));
+}
+
+function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
+  const data = record(value);
+  return {
+    baseUrl: string(data.baseUrl, defaults.baseUrl),
+    apiKey: string(data.apiKey, defaults.apiKey),
+    model: string(data.model, defaults.model),
+  };
+}
+
+function acpSettings(value: unknown): LLMAcpSettings {
+  const defaults = DEFAULT_SETTINGS.llm.acp;
+  const data = record(value);
+  return {
+    command: string(data.command, defaults.command),
+    args: string(data.args, defaults.args),
+    env: string(data.env, defaults.env),
+    timeoutMs: clampNumber(data.timeoutMs, defaults.timeoutMs, 1000, 600000, true),
+  };
+}
+
 /**
  * 把磁盘数据规整成当前设置结构：深合并默认值 + 字段类型校验 + 旧版迁移。
  * 无论 data.json 损坏、缺字段还是旧结构，返回值都是完整可用的 ObPluginSettings。
@@ -80,6 +202,7 @@ function conflictMode(value: unknown): ConflictMode {
 export function normalizeSettings(raw: unknown): ObPluginSettings {
   const data = record(raw);
   const module_ = record(data.exportModule);
+  const llm = record(data.llm);
 
   // 旧版扁平字段作为兜底；新版优先读命名空间内字段
   const folder = string(module_.folder ?? data.exportFolder, DEFAULT_SETTINGS.exportModule.folder);
@@ -90,5 +213,25 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
     exportModule: { folder, conflictMode: conflict },
+    llm: {
+      mode: llmMode(llm.mode),
+      provider: providerId(llm.provider),
+      openai: apiSettings(llm.openai, DEFAULT_SETTINGS.llm.openai),
+      anthropic: apiSettings(llm.anthropic, DEFAULT_SETTINGS.llm.anthropic),
+      temperature: clampNumber(llm.temperature, DEFAULT_SETTINGS.llm.temperature, 0, 2),
+      maxTokens: clampNumber(llm.maxTokens, DEFAULT_SETTINGS.llm.maxTokens, 1, 131072, true),
+      contextTokenBudget: clampNumber(
+        llm.contextTokenBudget,
+        DEFAULT_SETTINGS.llm.contextTokenBudget,
+        1000,
+        1000000,
+        true,
+      ),
+      systemPrompt: string(llm.systemPrompt, DEFAULT_SETTINGS.llm.systemPrompt),
+      writePolicy: policyMode(llm.writePolicy),
+      terminalPolicy: policyMode(llm.terminalPolicy),
+      acp: acpSettings(llm.acp),
+      wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),
+    },
   };
 }

@@ -12,6 +12,7 @@ import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { saveExport } from "./save";
 import { renderPdf } from "./pdf/export";
+import { LlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
 import {
   ObPluginSettingTab,
   type ObPluginSettings,
@@ -63,6 +64,15 @@ export default class ObPluginPlugin extends Plugin {
       },
     });
 
+    // LLM 对话面板：右侧边栏视图 + 命令 + 功能区图标
+    this.registerView(VIEW_TYPE_LLM_CHAT, (leaf) => new LlmChatView(leaf, this));
+    this.addCommand({
+      id: "open-llm-chat",
+      name: "打开 LLM 对话面板",
+      callback: () => void this.openLlmChat(),
+    });
+    this.addRibbonIcon("message-square", "LLM 对话", () => void this.openLlmChat());
+
     // 设置面板：版本信息 + 检查更新
     this.addSettingTab(new ObPluginSettingTab(this.app, this));
     if (this.settings.autoCheckUpdates) {
@@ -110,6 +120,24 @@ export default class ObPluginPlugin extends Plugin {
         console.warn("[obplugin] 保存检查时间失败", error);
       }
     }
+  }
+
+  /** 打开（或聚焦）右侧 LLM 对话面板 */
+  private async openLlmChat(): Promise<void> {
+    const { workspace } = this.app;
+    const existing = workspace.getLeavesOfType(VIEW_TYPE_LLM_CHAT);
+    if (existing.length > 0) {
+      await workspace.revealLeaf(existing[0]);
+      return;
+    }
+
+    const leaf = workspace.getRightLeaf(false);
+    if (!leaf) {
+      new Notice("无法打开右侧面板");
+      return;
+    }
+    await leaf.setViewState({ type: VIEW_TYPE_LLM_CHAT, active: true });
+    await workspace.revealLeaf(leaf);
   }
 
   /** 导出当前笔记为 DOCX */

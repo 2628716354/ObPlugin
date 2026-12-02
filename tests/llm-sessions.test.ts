@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_SESSION_TITLE, SessionStore } from "../src/llm/sessions";
+
+function createStore(): SessionStore {
+  let tick = 0;
+  let seq = 0;
+  return new SessionStore(
+    () => (tick += 1),
+    () => `id-${++seq}`,
+  );
+}
+
+describe("SessionStore", () => {
+  it("创建会话后自动激活，默认标题", () => {
+    const store = createStore();
+    const session = store.create();
+
+    expect(store.active()?.id).toBe(session.id);
+    expect(session.title).toBe(DEFAULT_SESSION_TITLE);
+    expect(store.list()).toHaveLength(1);
+  });
+
+  it("首条用户消息自动成为标题", () => {
+    const store = createStore();
+    const session = store.create();
+    store.append(session.id, { role: "user", content: "## 帮我总结这篇笔记的内容" });
+
+    expect(store.get(session.id)?.title).toBe("帮我总结这篇笔记的内容");
+  });
+
+  it("重命名、截断与删除", () => {
+    const store = createStore();
+    const first = store.create();
+    store.append(first.id, { role: "user", content: "q1" });
+    store.append(first.id, { role: "assistant", content: "a1" });
+
+    store.rename(first.id, "新标题");
+    expect(store.get(first.id)?.title).toBe("新标题");
+
+    store.truncate(first.id, 1);
+    expect(store.get(first.id)?.messages).toEqual([{ role: "user", content: "q1" }]);
+
+    const second = store.create();
+    store.setActive(first.id);
+    store.remove(first.id);
+    expect(store.list()).toHaveLength(1);
+    expect(store.active()?.id).toBe(second.id);
+  });
+
+  it("fork 复制指定位置前的消息并激活新会话", () => {
+    const store = createStore();
+    const session = store.create("原会话");
+    store.append(session.id, { role: "user", content: "q1" });
+    store.append(session.id, { role: "assistant", content: "a1" });
+    store.append(session.id, { role: "user", content: "q2" });
+
+    const fork = store.fork(session.id, 2);
+    expect(fork).not.toBeNull();
+    expect(fork?.messages).toHaveLength(2);
+    expect(fork?.forkFrom).toEqual({ sessionId: session.id, messageIndex: 2 });
+    expect(store.active()?.id).toBe(fork?.id);
+  });
+
+  it("快照序列化与恢复", () => {
+    const store = createStore();
+    const session = store.create();
+    store.append(session.id, { role: "user", content: "你好" });
+    store.append(session.id, { role: "assistant", content: "你好！" });
+
+    const snapshot = JSON.parse(JSON.stringify(store.toSnapshot())) as unknown;
+    const restored = SessionStore.fromSnapshot(snapshot);
+
+    expect(restored.list()).toHaveLength(1);
+    expect(restored.active()?.messages).toEqual([
+      { role: "user", content: "你好" },
+      { role: "assistant", content: "你好！" },
+    ]);
+  });
+
+  it("非法快照被安全丢弃", () => {
+    const restored = SessionStore.fromSnapshot({
+      activeId: "missing",
+      sessions: [
+        null,
+        1,
+        { id: "" },
+        {
+          id: "x",
+          messages: [
+            { role: "bad", content: 1 },
+            { role: "user", content: "ok" },
+          ],
+        },
+      ],
+    });
+
+    expect(restored.list()).toHaveLength(1);
+    expect(restored.list()[0].messages).toEqual([{ role: "user", content: "ok" }]);
+    expect(restored.active()?.id).toBe("x");
+  });
+
+  it("空快照返回空 store", () => {
+    expect(SessionStore.fromSnapshot(null).list()).toEqual([]);
+    expect(SessionStore.fromSnapshot("broken").active()).toBeNull();
+  });
+});

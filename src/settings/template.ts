@@ -104,10 +104,151 @@ function exportCard(): string {
   </div>`;
 }
 
+/** 「LLM 对话」工具模块卡片：协议选择 + 接入参数 + 采样与上下文配置 */
+function llmCard(): string {
+  return `
+  <div class="obplugin-card">
+    <div class="obplugin-card-header">
+      <div class="obplugin-card-head">
+        <span class="obplugin-card-title">LLM 对话</span>
+      </div>
+      <div class="obplugin-card-desc">侧边栏对话面板，支持 OpenAI 兼容 / Anthropic 直连、会话管理与笔记上下文。当前版本为 API 直连，ACP 与 Wiki 工作流将在后续版本提供。</div>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">接口协议</span>
+        <span class="obplugin-help" data-tip="OpenAI 兼容：/v1/chat/completions，适用于 OpenAI 与多数兼容网关&#10;Anthropic：/v1/messages">?</span>
+      </div>
+      <div class="obplugin-dropdown" x-bind:data-open="llmProviderOpen" x-on:click.outside="closeLlmProviderMenu">
+        <button class="obplugin-dropdown-btn" type="button" x-on:click="toggleLlmProviderMenu">
+          <span x-show="llmProvider === 'openai'">OpenAI 兼容</span>
+          <span x-show="llmProvider !== 'openai'">Anthropic</span>
+          <span class="obplugin-caret"></span>
+        </button>
+        <div class="obplugin-dropdown-menu" x-show="llmProviderOpen">
+          <button
+            type="button"
+            class="obplugin-dropdown-item"
+            x-bind:data-active="llmProvider === 'openai'"
+            x-on:click="chooseLlmProvider('openai')"
+          >OpenAI 兼容</button>
+          <button
+            type="button"
+            class="obplugin-dropdown-item"
+            x-bind:data-active="llmProvider === 'anthropic'"
+            x-on:click="chooseLlmProvider('anthropic')"
+          >Anthropic</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">Base URL</span>
+        <span class="obplugin-help" data-tip="OpenAI 兼容默认 https://api.openai.com/v1&#10;Anthropic 默认 https://api.anthropic.com&#10;自建网关填到 /v1 层级即可">?</span>
+      </div>
+      <input
+        class="obplugin-input"
+        type="text"
+        placeholder="https://api.openai.com/v1"
+        x-model="llmBaseUrl"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">API Key</span>
+        <span class="obplugin-help" data-tip="仅保存在本机 data.json，不会上传到任何第三方服务">?</span>
+      </div>
+      <input
+        class="obplugin-input"
+        type="password"
+        placeholder="sk-..."
+        x-model="llmApiKey"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">模型</span>
+      </div>
+      <input
+        class="obplugin-input"
+        type="text"
+        placeholder="gpt-4o-mini / claude-sonnet-4-5"
+        x-model="llmModel"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">温度</span>
+        <span class="obplugin-help" data-tip="0 更确定，2 更发散；常用 0.7">?</span>
+      </div>
+      <input
+        class="obplugin-input obplugin-input--short"
+        type="number"
+        min="0"
+        max="2"
+        step="0.1"
+        x-model="llmTemperature"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">最大回复 token</span>
+      </div>
+      <input
+        class="obplugin-input obplugin-input--short"
+        type="number"
+        min="1"
+        step="1"
+        x-model="llmMaxTokens"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">上下文预算</span>
+        <span class="obplugin-help" data-tip="发送给模型的历史消息 token 上限，超出后从最旧的消息开始丢弃">?</span>
+      </div>
+      <input
+        class="obplugin-input obplugin-input--short"
+        type="number"
+        min="1000"
+        step="1000"
+        x-model="llmContextBudget"
+        x-on:change="persistLlm"
+      />
+    </div>
+
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">系统提示词</span>
+        <span class="obplugin-help" data-tip="每次对话都会作为 system 消息发送，可用来固定回答风格">?</span>
+      </div>
+      <textarea
+        class="obplugin-input obplugin-textarea"
+        rows="3"
+        x-model="llmSystemPrompt"
+        x-on:change="persistLlm"
+      ></textarea>
+    </div>
+  </div>`;
+}
+
 /** 新增工具模块：写一个 xxxCard() 并在此追加一行即可 */
 export const TEMPLATE = `
 <div class="obplugin-root" x-data="obpluginSettings">
 ${heroCard()}
 ${exportCard()}
+${llmCard()}
 </div>
 `;

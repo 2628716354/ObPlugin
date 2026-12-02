@@ -59,4 +59,55 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings(null).exportModule.folder).toBe("");
     expect(DEFAULT_SETTINGS.exportModule.folder).toBe("");
   });
+
+  it("llm 命名空间补全默认值并夹紧非法数值", () => {
+    const settings = normalizeSettings({
+      llm: {
+        provider: "anthropic",
+        temperature: 5,
+        maxTokens: -1,
+        contextTokenBudget: 12,
+        openai: { model: "custom-model" },
+      },
+    });
+
+    expect(settings.llm.provider).toBe("anthropic");
+    expect(settings.llm.temperature).toBe(2);
+    expect(settings.llm.maxTokens).toBe(1);
+    expect(settings.llm.contextTokenBudget).toBe(1000);
+    expect(settings.llm.openai.model).toBe("custom-model");
+    expect(settings.llm.openai.baseUrl).toBe(DEFAULT_SETTINGS.llm.openai.baseUrl);
+    expect(settings.llm.anthropic.apiKey).toBe("");
+    expect(settings.llm.writePolicy).toBe("prompt");
+    expect(settings.llm.acp.timeoutMs).toBe(120000);
+  });
+
+  it("每次返回独立的 llm 嵌套对象，不共享默认引用", () => {
+    const first = normalizeSettings(null);
+    first.llm.openai.apiKey = "被改过";
+    first.llm.acp.command = "被改过";
+
+    expect(normalizeSettings(null).llm.openai.apiKey).toBe("");
+    expect(normalizeSettings(null).llm.acp.command).toBe("");
+  });
+
+  it("llm 字段类型非法时逐项回落", () => {
+    const settings = normalizeSettings({
+      llm: {
+        mode: "weird",
+        provider: "bad",
+        temperature: "hot",
+        systemPrompt: 42,
+        writePolicy: "x",
+        acp: "broken",
+      },
+    });
+
+    expect(settings.llm.mode).toBe("api");
+    expect(settings.llm.provider).toBe("openai");
+    expect(settings.llm.temperature).toBe(DEFAULT_SETTINGS.llm.temperature);
+    expect(settings.llm.systemPrompt).toBe(DEFAULT_SETTINGS.llm.systemPrompt);
+    expect(settings.llm.writePolicy).toBe("prompt");
+    expect(settings.llm.acp).toEqual(DEFAULT_SETTINGS.llm.acp);
+  });
 });

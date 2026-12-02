@@ -7,6 +7,9 @@ export {
 export type {
   ConflictMode,
   ExportModuleSettings,
+  LLMAcpSettings,
+  LLMApiSettings,
+  LLMModuleSettings,
   ObPluginSettings,
   UpdateCheckResult,
 } from "./config";

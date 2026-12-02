@@ -1,0 +1,57 @@
+/**
+ * LLM 模块共享类型与常量。
+ *
+ * 这里不依赖 obsidian / DOM 之外的东西，设置层、协议层、UI 层都可以安全引用。
+ */
+
+/** API 直连协议：OpenAI 兼容 / Anthropic Messages */
+export type ProviderId = "openai" | "anthropic";
+
+/** 后端模式：api 直连（当前版本），acp 通用代理（后续版本） */
+export type LLMMode = "api" | "acp";
+
+/** 需要确认的策略：prompt 每次询问，allow 自动执行（后续版本使用） */
+export type PolicyMode = "prompt" | "allow";
+
+/** 各协议默认接入地址与模型，设置面板与归一化共用，避免两处硬编码漂移 */
+export const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> = {
+  openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  anthropic: { baseUrl: "https://api.anthropic.com", model: "claude-sonnet-4-5" },
+};
+
+/** 设置面板展示用名称 */
+export const PROVIDER_LABELS: Record<ProviderId, string> = {
+  openai: "OpenAI 兼容",
+  anthropic: "Anthropic",
+};
+
+export type ChatRole = "system" | "user" | "assistant";
+
+/** 一条对话消息；content 为纯文本 / Markdown，不做多模态 */
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+/** 流式输出的最小事件集：增量文本、结束、错误 */
+export type StreamEvent =
+  | { type: "text"; text: string }
+  | { type: "done" }
+  | { type: "error"; message: string };
+
+/** 一次流式请求的入参（与具体协议无关，由 provider 转换） */
+export interface StreamRequest {
+  messages: ChatMessage[];
+  model: string;
+  apiKey: string;
+  baseUrl: string;
+  temperature: number;
+  maxTokens: number;
+  signal?: AbortSignal;
+}
+
+/** 协议实现：把统一请求转成各自 HTTP 接口，并产出统一的流式事件 */
+export interface LLMProvider {
+  readonly id: ProviderId;
+  stream(request: StreamRequest): AsyncGenerator<StreamEvent, void, void>;
+}

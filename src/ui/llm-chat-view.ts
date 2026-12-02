@@ -1,0 +1,528 @@
+/**
+ * LLM 对话侧边栏视图。
+ *
+ * 纯 DOM + Obsidian MarkdownRenderer，不引入前端框架：
+ * - 会话列表 / 新建 / 重命名 / 分支 / 删除
+ * - 流式输出（逐 token 追加，结束后统一按 Markdown 渲染）
+ * - 停止、重新生成、复制、插入到当前笔记
+ * - 笔记上下文：点「附加笔记」或输入 @[[笔记]] 自动带入内容
+ *
+ * 会话数据写入插件目录的 llm-sessions.json（Vault adapter，桌面与移动端通用）。
+ */
+import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf } from "obsidian";
+import type ObPluginPlugin from "../main";
+import { buildContext } from "../llm/context";
+import { createProvider } from "../llm/provider";
+import { SessionStore, type ChatSession } from "../llm/sessions";
+import type { ChatMessage, ChatRole } from "../llm/types";
+import { ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
+
+export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
+
+const SESSIONS_FILE = "llm-sessions.json";
+/** 单篇笔记带入上下文的最大字符数，避免一篇长文直接撑爆预算 */
+const MAX_NOTE_CHARS = 8000;
+
+const ROLE_LABELS: Record<ChatRole, string> = {
+  system: "系统",
+  user: "你",
+  assistant: "助手",
+};
+
+export class LlmChatView extends ItemView {
+  private readonly plugin: ObPluginPlugin;
+  private store = new SessionStore();
+  private attached: TFile[] = [];
+  private streaming = false;
+  private abortController: AbortController | null = null;
+  private streamTimer: number | null = null;
+  private streamingEl: HTMLElement | null = null;
+
+  private sessionSelect: HTMLSelectElement | null = null;
+  private messagesEl: HTMLElement | null = null;
+  private composerEl: HTMLTextAreaElement | null = null;
+  private contextEl: HTMLElement | null = null;
+  private sendButton: HTMLButtonElement | null = null;
+
+  constructor(leaf: WorkspaceLeaf, plugin: ObPluginPlugin) {
+    super(leaf);
+    this.plugin = plugin;
+  }
+
+  getViewType(): string {
+    return VIEW_TYPE_LLM_CHAT;
+  }
+
+  getDisplayText(): string {
+    return "LLM 对话";
+  }
+
+  getIcon(): string {
+    return "message-square";
+  }
+
+  async onOpen(): Promise<void> {
+    this.buildLayout();
+    await this.loadSessions();
+    this.renderAll();
+  }
+
+  async onClose(): Promise<void> {
+    this.abortController?.abort();
+    await this.saveSessions();
+    await super.onClose();
+  }
+
+  // ---------- 布局 ----------
+
+  private buildLayout(): void {
+    const root = this.contentEl.createDiv({ cls: "obplugin-root obplugin-chat" });
+
+    const toolbar = root.createDiv({ cls: "obplugin-chat-toolbar" });
+    this.sessionSelect = toolbar.createEl("select", { cls: "dropdown obplugin-chat-sessions" });
+    this.sessionSelect.addEventListener("change", () => {
+      this.store.setActive(this.sessionSelect?.value ?? "");
+      this.renderMessages();
+      void this.saveSessions();
+    });
+
+    const toolbarActions = toolbar.createDiv({ cls: "obplugin-chat-toolbar-actions" });
+    this.createButton(toolbarActions, "新建", () => this.newSession());
+    this.createButton(toolbarActions, "重命名", () => this.renameSession());
+    this.createButton(toolbarActions, "分支", () => this.forkSession());
+    this.createButton(toolbarActions, "删除", () => this.deleteSession());
+
+    this.messagesEl = root.createDiv({ cls: "obplugin-chat-messages" });
+
+    const composer = root.createDiv({ cls: "obplugin-chat-composer" });
+    this.contextEl = composer.createDiv({ cls: "obplugin-chat-context" });
+    this.composerEl = composer.createEl("textarea", { cls: "obplugin-chat-input" });
+    this.composerEl.placeholder = "输入问题，Enter 发送，Shift+Enter 换行；用 @[[笔记]] 引用笔记";
+    this.composerEl.rows = 3;
+    this.composerEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        void this.send();
+      }
+    });
+
+    const composerActions = composer.createDiv({ cls: "obplugin-chat-composer-actions" });
+    this.createButton(composerActions, "附加笔记", () => this.pickNote());
+    this.sendButton = composerActions.createEl("button", { cls: "obplugin-btn", text: "发送" });
+    this.sendButton.addEventListener("click", () => {
+      if (this.streaming) this.stop();
+      else void this.send();
+    });
+  }
+
+  private createButton(parent: HTMLElement, label: string, handler: () => void): HTMLButtonElement {
+    const button = parent.createEl("button", {
+      cls: "obplugin-chat-btn",
+      text: label,
+      type: "button",
+    });
+    button.addEventListener("click", handler);
+    return button;
+  }
+
+  // ---------- 渲染 ----------
+
+  private renderAll(): void {
+    this.renderSessionOptions();
+    this.renderMessages();
+    this.renderContext();
+    this.updateSendButton();
+  }
+
+  private renderSessionOptions(): void {
+    const select = this.sessionSelect;
+    if (!select) return;
+
+    select.empty();
+    const sessions = this.store.list();
+    if (sessions.length === 0) {
+      const option = select.createEl("option", { text: "（无会话）" });
+      option.value = "";
+      select.disabled = true;
+      return;
+    }
+
+    select.disabled = false;
+    for (const session of sessions) {
+      const option = select.createEl("option", { text: session.title });
+      option.value = session.id;
+    }
+    select.value = this.store.active()?.id ?? "";
+  }
+
+  private renderMessages(): void {
+    const container = this.messagesEl;
+    if (!container) return;
+
+    container.empty();
+    const session = this.store.active();
+    if (!session || session.messages.length === 0) {
+      container.createDiv({
+        cls: "obplugin-chat-empty",
+        text: "开始一段新对话。输入问题，或用 @[[笔记]] 引用笔记作为上下文。",
+      });
+      return;
+    }
+
+    for (const [index, message] of session.messages.entries()) {
+      this.renderMessage(container, message, index);
+    }
+    this.scrollToBottom();
+  }
+
+  private renderMessage(container: HTMLElement, message: ChatMessage, index: number): void {
+    const row = container.createDiv({ cls: `obplugin-chat-msg obplugin-chat-msg--${message.role}` });
+    row.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
+
+    const content = row.createDiv({ cls: "obplugin-chat-content" });
+    if (message.role === "assistant" && message.content) {
+      content.addClass("markdown-rendered");
+      void MarkdownRenderer.render(this.app, message.content, content, "", this);
+    } else {
+      // 流式输出期间用纯文本 + pre-wrap，结束后再统一走 Markdown
+      content.addClass("obplugin-chat-content--plain");
+      content.setText(message.content);
+    }
+
+    if (message.role === "assistant" && message.content && !this.streaming) {
+      const actions = row.createDiv({ cls: "obplugin-chat-msg-actions" });
+      this.createMessageButton(actions, "复制", () => void this.copy(message.content));
+      this.createMessageButton(actions, "插入", () => this.insert(message.content));
+      this.createMessageButton(actions, "重新生成", () => void this.regenerate(index));
+    }
+  }
+
+  private createMessageButton(parent: HTMLElement, label: string, handler: () => void): void {
+    const button = parent.createEl("button", {
+      cls: "obplugin-chat-msg-btn",
+      text: label,
+      type: "button",
+    });
+    button.addEventListener("click", handler);
+  }
+
+  private renderContext(): void {
+    const container = this.contextEl;
+    if (!container) return;
+
+    container.empty();
+    if (this.attached.length === 0) {
+      container.addClass("obplugin-chat-context--empty");
+      return;
+    }
+    container.removeClass("obplugin-chat-context--empty");
+
+    for (const file of this.attached) {
+      const chip = container.createDiv({ cls: "obplugin-chat-chip" });
+      chip.createSpan({ cls: "obplugin-chat-chip-label", text: file.basename });
+      const remove = chip.createEl("button", {
+        cls: "obplugin-chat-chip-remove",
+        text: "×",
+        type: "button",
+      });
+      remove.addEventListener("click", () => {
+        this.attached = this.attached.filter((item) => item.path !== file.path);
+        this.renderContext();
+      });
+    }
+  }
+
+  private updateSendButton(): void {
+    if (!this.sendButton) return;
+    this.sendButton.setText(this.streaming ? "停止" : "发送");
+    this.sendButton.toggleClass("obplugin-chat-stop", this.streaming);
+  }
+
+  private scrollToBottom(): void {
+    if (!this.messagesEl) return;
+    this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
+  }
+
+  // ---------- 发送与流式 ----------
+
+  private async send(): Promise<void> {
+    if (this.streaming || !this.composerEl) return;
+    const text = this.composerEl.value.trim();
+    if (!text) return;
+
+    let session = this.store.active();
+    if (!session) session = this.store.create();
+    this.store.append(session.id, { role: "user", content: text });
+    this.composerEl.value = "";
+    // 先渲染用户消息，即使随后因缺少配置而提前返回也能看到输入内容
+    this.renderAll();
+    await this.runCompletion(session);
+  }
+
+  private async runCompletion(session: ChatSession): Promise<void> {
+    const llm = this.plugin.settings.llm;
+    if (llm.mode !== "api") {
+      new Notice("ACP 模式尚未启用，请先在设置面板切换为 API 直连");
+      return;
+    }
+
+    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
+    if (!api.apiKey.trim()) {
+      new Notice("请先在设置面板填写 API Key");
+      return;
+    }
+    if (!api.baseUrl.trim() || !api.model.trim()) {
+      new Notice("请先在设置面板填写 Base URL 与模型");
+      return;
+    }
+
+    const last = session.messages[session.messages.length - 1];
+    if (!last || last.role !== "user") {
+      new Notice("没有可发送的问题");
+      return;
+    }
+
+    const contextText = await this.buildAttachedContext(last.content);
+    const systemParts = [llm.systemPrompt.trim()];
+    if (contextText) systemParts.push(contextText);
+    const system = systemParts.filter(Boolean).join("\n\n");
+
+    const messages: ChatMessage[] = [];
+    if (system) messages.push({ role: "system", content: system });
+    for (const message of session.messages) {
+      if (message.content.trim()) messages.push({ role: message.role, content: message.content });
+    }
+    const trimmed = buildContext(messages, llm.contextTokenBudget);
+
+    const assistant = this.store.append(session.id, { role: "assistant", content: "" });
+    if (!assistant) return;
+
+    this.streaming = true;
+    const controller = new AbortController();
+    this.abortController = controller;
+    this.updateSendButton();
+    this.renderAll();
+    this.captureStreamingEl();
+
+    try {
+      for await (const event of createProvider(llm.provider).stream({
+        messages: trimmed,
+        model: api.model.trim(),
+        apiKey: api.apiKey.trim(),
+        baseUrl: api.baseUrl.trim(),
+        temperature: llm.temperature,
+        maxTokens: llm.maxTokens,
+        signal: controller.signal,
+      })) {
+        if (event.type === "text") {
+          assistant.content += event.text;
+          this.scheduleStreamRender();
+        } else if (event.type === "error") {
+          assistant.content += `\n\n> 请求失败：${event.message}`;
+          new Notice(`LLM 请求失败：${event.message}`, 8000);
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : String(error);
+        assistant.content += `\n\n> 请求失败：${message}`;
+        new Notice(`LLM 请求失败：${message}`, 8000);
+      }
+    } finally {
+      if (!assistant.content.trim()) assistant.content = "（已停止生成）";
+      this.streaming = false;
+      this.abortController = null;
+      this.streamingEl = null;
+      if (this.streamTimer !== null) {
+        window.clearTimeout(this.streamTimer);
+        this.streamTimer = null;
+      }
+      this.updateSendButton();
+      this.renderMessages();
+      void this.saveSessions();
+    }
+  }
+
+  private captureStreamingEl(): void {
+    const nodes = this.messagesEl?.querySelectorAll<HTMLElement>(
+      ".obplugin-chat-msg--assistant .obplugin-chat-content",
+    );
+    this.streamingEl = nodes && nodes.length > 0 ? nodes[nodes.length - 1] : null;
+  }
+
+  private scheduleStreamRender(): void {
+    if (this.streamTimer !== null) return;
+    this.streamTimer = window.setTimeout(() => {
+      this.streamTimer = null;
+      const session = this.store.active();
+      const last = session?.messages[session.messages.length - 1];
+      if (this.streamingEl && last) this.streamingEl.setText(last.content);
+      this.scrollToBottom();
+    }, 50);
+  }
+
+  private stop(): void {
+    this.abortController?.abort();
+  }
+
+  /** 把附加笔记与用户文本里 @[[笔记]] 引用的内容拼成上下文字符串 */
+  private async buildAttachedContext(text: string): Promise<string> {
+    const files = new Map<string, TFile>();
+    for (const file of this.attached) files.set(file.path, file);
+
+    const sourcePath = this.app.workspace.getActiveFile()?.path ?? "";
+    const pattern = /\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g;
+    let match: RegExpExecArray | null = pattern.exec(text);
+    while (match !== null) {
+      const target = this.app.metadataCache.getFirstLinkpathDest(match[1].trim(), sourcePath);
+      if (target) files.set(target.path, target);
+      match = pattern.exec(text);
+    }
+
+    if (files.size === 0) return "";
+
+    const blocks = ["以下是用户附加的笔记内容，仅作参考："];
+    for (const file of files.values()) {
+      try {
+        const content = await this.app.vault.cachedRead(file);
+        const clipped =
+          content.length > MAX_NOTE_CHARS
+            ? `${content.slice(0, MAX_NOTE_CHARS)}\n\n…（内容已截断）`
+            : content;
+        blocks.push(`## [[${file.path}]]\n\n${clipped}`);
+      } catch (error) {
+        console.warn("[obplugin] 读取附加笔记失败", file.path, error);
+      }
+    }
+    return blocks.join("\n\n");
+  }
+
+  // ---------- 会话操作 ----------
+
+  private newSession(): void {
+    if (this.streaming) {
+      new Notice("请先停止当前回复");
+      return;
+    }
+    this.store.create();
+    this.renderAll();
+    void this.saveSessions();
+    this.composerEl?.focus();
+  }
+
+  private renameSession(): void {
+    const session = this.store.active();
+    if (!session) {
+      new Notice("当前没有会话");
+      return;
+    }
+    new TextPromptModal(this.app, "重命名会话", session.title, (value) => {
+      this.store.rename(session.id, value);
+      this.renderAll();
+      void this.saveSessions();
+    }).open();
+  }
+
+  private deleteSession(): void {
+    const session = this.store.active();
+    if (!session) {
+      new Notice("当前没有会话");
+      return;
+    }
+    new ConfirmModal(
+      this.app,
+      "删除会话",
+      `确定删除「${session.title}」？该操作不可撤销。`,
+      () => {
+        this.store.remove(session.id);
+        this.renderAll();
+        void this.saveSessions();
+      },
+    ).open();
+  }
+
+  private forkSession(): void {
+    if (this.streaming) {
+      new Notice("请先停止当前回复");
+      return;
+    }
+    const session = this.store.active();
+    if (!session || session.messages.length === 0) {
+      new Notice("当前会话没有可分支的内容");
+      return;
+    }
+    this.store.fork(session.id, session.messages.length);
+    this.renderAll();
+    void this.saveSessions();
+  }
+
+  private async regenerate(index: number): Promise<void> {
+    if (this.streaming) return;
+    const session = this.store.active();
+    if (!session) return;
+
+    // index 是助手消息位置：保留它之前的内容，重新请求
+    this.store.truncate(session.id, index);
+    const last = session.messages[session.messages.length - 1];
+    if (!last || last.role !== "user") {
+      new Notice("没有可重新生成的问题");
+      return;
+    }
+    await this.runCompletion(session);
+  }
+
+  // ---------- 消息操作 ----------
+
+  private async copy(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      new Notice("已复制");
+    } catch {
+      new Notice("复制失败，请手动选择文本");
+    }
+  }
+
+  private insert(text: string): void {
+    const editor = this.app.workspace.activeEditor?.editor;
+    if (!editor) {
+      new Notice("请先打开一篇笔记");
+      return;
+    }
+    editor.replaceSelection(text);
+    new Notice("已插入到当前笔记");
+  }
+
+  private pickNote(): void {
+    new NoteSuggestModal(this.app, (file) => {
+      if (!this.attached.some((item) => item.path === file.path)) this.attached.push(file);
+      this.renderContext();
+    }).open();
+  }
+
+  // ---------- 持久化 ----------
+
+  private sessionsPath(): string {
+    return `${this.app.vault.configDir}/plugins/${this.plugin.manifest.id}/${SESSIONS_FILE}`;
+  }
+
+  private async loadSessions(): Promise<void> {
+    try {
+      const adapter = this.app.vault.adapter;
+      const path = this.sessionsPath();
+      if (!(await adapter.exists(path))) return;
+      const raw = await adapter.read(path);
+      this.store = SessionStore.fromSnapshot(JSON.parse(raw));
+    } catch (error) {
+      console.warn("[obplugin] 读取 LLM 会话失败", error);
+    }
+  }
+
+  private async saveSessions(): Promise<void> {
+    try {
+      const adapter = this.app.vault.adapter;
+      await adapter.write(this.sessionsPath(), JSON.stringify(this.store.toSnapshot()));
+    } catch (error) {
+      console.warn("[obplugin] 保存 LLM 会话失败", error);
+    }
+  }
+}

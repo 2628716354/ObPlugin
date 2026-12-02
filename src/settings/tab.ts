@@ -6,6 +6,7 @@ import { App, Notice, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../main";
 import { installRelease, reloadPlugin } from "../updater";
+import type { ProviderId } from "../llm/types";
 import type { ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
 
@@ -24,6 +25,18 @@ interface SettingsState {
   conflictMode: ConflictMode;
   /** 自定义下拉菜单是否展开 */
   conflictOpen: boolean;
+  /** LLM：当前协议与当前协议的接入参数 */
+  llmProvider: ProviderId;
+  llmBaseUrl: string;
+  llmApiKey: string;
+  llmModel: string;
+  /** 数字输入框绑定值可能是字符串，写回时统一 Number() */
+  llmTemperature: number | string;
+  llmMaxTokens: number | string;
+  llmContextBudget: number | string;
+  llmSystemPrompt: string;
+  /** LLM 协议下拉菜单是否展开 */
+  llmProviderOpen: boolean;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
@@ -33,6 +46,10 @@ interface SettingsState {
   toggleConflictMenu(): void;
   closeConflictMenu(): void;
   chooseConflict(mode: string): Promise<void>;
+  toggleLlmProviderMenu(): void;
+  closeLlmProviderMenu(): void;
+  chooseLlmProvider(provider: string): Promise<void>;
+  persistLlm(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -62,6 +79,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
   private createState(): SettingsState {
     const plugin = this.plugin;
     const currentVersion = plugin.manifest.version;
+    const llm = plugin.settings.llm;
+    const activeApi = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
 
     return {
       badge: `v${currentVersion}`,
@@ -73,6 +92,15 @@ export class ObPluginSettingTab extends PluginSettingTab {
       exportFolder: plugin.settings.exportModule.folder,
       conflictMode: plugin.settings.exportModule.conflictMode,
       conflictOpen: false,
+      llmProvider: llm.provider,
+      llmBaseUrl: activeApi.baseUrl,
+      llmApiKey: activeApi.apiKey,
+      llmModel: activeApi.model,
+      llmTemperature: llm.temperature,
+      llmMaxTokens: llm.maxTokens,
+      llmContextBudget: llm.contextTokenBudget,
+      llmSystemPrompt: llm.systemPrompt,
+      llmProviderOpen: false,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -165,6 +193,63 @@ export class ObPluginSettingTab extends PluginSettingTab {
         plugin.settings.exportModule.conflictMode = next;
         await plugin.saveSettings();
         new Notice(next === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
+      },
+
+      toggleLlmProviderMenu(this: SettingsState): void {
+        this.llmProviderOpen = !this.llmProviderOpen;
+      },
+
+      closeLlmProviderMenu(this: SettingsState): void {
+        this.llmProviderOpen = false;
+      },
+
+      async chooseLlmProvider(this: SettingsState, provider: string): Promise<void> {
+        this.llmProviderOpen = false;
+        const next: ProviderId = provider === "anthropic" ? "anthropic" : "openai";
+        if (next === this.llmProvider) return;
+
+        // 先保存当前协议的编辑内容，再切换并加载另一套配置
+        await this.persistLlm();
+        this.llmProvider = next;
+        plugin.settings.llm.provider = next;
+
+        const api =
+          next === "anthropic" ? plugin.settings.llm.anthropic : plugin.settings.llm.openai;
+        this.llmBaseUrl = api.baseUrl;
+        this.llmApiKey = api.apiKey;
+        this.llmModel = api.model;
+
+        await plugin.saveSettings();
+        new Notice(`已切换到${next === "anthropic" ? "Anthropic" : "OpenAI 兼容"}接口`, 3000);
+      },
+
+      async persistLlm(this: SettingsState): Promise<void> {
+        const settings = plugin.settings.llm;
+        const api = this.llmProvider === "anthropic" ? settings.anthropic : settings.openai;
+        api.baseUrl = this.llmBaseUrl.trim();
+        api.apiKey = this.llmApiKey.trim();
+        api.model = this.llmModel.trim();
+
+        const temperature = Number(this.llmTemperature);
+        if (Number.isFinite(temperature)) {
+          settings.temperature = Math.min(2, Math.max(0, temperature));
+        }
+        const maxTokens = Number(this.llmMaxTokens);
+        if (Number.isFinite(maxTokens)) {
+          settings.maxTokens = Math.min(131072, Math.max(1, Math.round(maxTokens)));
+        }
+        const budget = Number(this.llmContextBudget);
+        if (Number.isFinite(budget)) {
+          settings.contextTokenBudget = Math.min(1000000, Math.max(1000, Math.round(budget)));
+        }
+        settings.systemPrompt = this.llmSystemPrompt;
+
+        // 把夹紧后的值回写输入框，避免显示与落盘不一致
+        this.llmTemperature = settings.temperature;
+        this.llmMaxTokens = settings.maxTokens;
+        this.llmContextBudget = settings.contextTokenBudget;
+
+        await plugin.saveSettings();
       },
     };
   }
