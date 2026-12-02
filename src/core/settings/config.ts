@@ -10,12 +10,18 @@
  * 写出时统一为当前结构，用户无需手动改配置。
  */
 import { PROVIDER_DEFAULTS, type LLMMode, type PolicyMode, type ProviderId } from "../../features/wiki/llm/types";
+import {
+  LLM_PRESETS,
+  inferPreset,
+  isPreset,
+  type LLMPreset,
+} from "../../features/wiki/llm/presets";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 3;
+export const SETTINGS_SCHEMA_VERSION = 4;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -45,6 +51,8 @@ export interface LLMAcpSettings {
 }
 
 export interface LLMModuleSettings {
+  /** 服务商预设：主界面据此展示密钥输入，并决定默认协议 / 地址 / 模型 */
+  preset: LLMPreset;
   /** 后端模式：api 直连 / acp 代理 */
   mode: LLMMode;
   /** API 直连时使用哪种协议 */
@@ -92,12 +100,13 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     conflictMode: "overwrite",
   },
   llm: {
+    preset: "deepseek",
     mode: "api",
     provider: "openai",
     openai: {
-      baseUrl: PROVIDER_DEFAULTS.openai.baseUrl,
+      baseUrl: LLM_PRESETS.deepseek.baseUrl,
       apiKey: "",
-      model: PROVIDER_DEFAULTS.openai.model,
+      model: LLM_PRESETS.deepseek.model,
     },
     anthropic: {
       baseUrl: PROVIDER_DEFAULTS.anthropic.baseUrl,
@@ -111,8 +120,8 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     writePolicy: "prompt",
     terminalPolicy: "prompt",
     acp: {
-      command: "",
-      args: "",
+      command: "npx",
+      args: "-y @zed-industries/claude-code-acp",
       env: "",
       timeoutMs: 120000,
     },
@@ -187,12 +196,16 @@ function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
 function acpSettings(value: unknown): LLMAcpSettings {
   const defaults = DEFAULT_SETTINGS.llm.acp;
   const data = record(value);
-  return {
+  const settings = {
     command: string(data.command, defaults.command),
     args: string(data.args, defaults.args),
     env: string(data.env, defaults.env),
     timeoutMs: clampNumber(data.timeoutMs, defaults.timeoutMs, 1000, 600000, true),
   };
+  // 旧 data.json 里常见空字符串；补上推荐预设，避免高级设置里一片空白
+  if (!settings.command.trim()) settings.command = defaults.command;
+  if (!settings.args.trim()) settings.args = defaults.args;
+  return settings;
 }
 
 /**
@@ -208,16 +221,26 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
   const folder = string(module_.folder ?? data.exportFolder, DEFAULT_SETTINGS.exportModule.folder);
   const conflict = conflictMode(module_.conflictMode ?? data.conflictMode);
 
+  // 先算出两套协议配置，再推断预设：旧配置没有 preset 时按 baseUrl 自动识别
+  const provider = providerId(llm.provider);
+  const openai = apiSettings(llm.openai, DEFAULT_SETTINGS.llm.openai);
+  const anthropic = apiSettings(llm.anthropic, DEFAULT_SETTINGS.llm.anthropic);
+  const activeBaseUrl = provider === "anthropic" ? anthropic.baseUrl : openai.baseUrl;
+  const preset: LLMPreset = isPreset(llm.preset)
+    ? llm.preset
+    : inferPreset(provider, activeBaseUrl);
+
   return {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
     exportModule: { folder, conflictMode: conflict },
     llm: {
+      preset,
       mode: llmMode(llm.mode),
-      provider: providerId(llm.provider),
-      openai: apiSettings(llm.openai, DEFAULT_SETTINGS.llm.openai),
-      anthropic: apiSettings(llm.anthropic, DEFAULT_SETTINGS.llm.anthropic),
+      provider,
+      openai,
+      anthropic,
       temperature: clampNumber(llm.temperature, DEFAULT_SETTINGS.llm.temperature, 0, 2),
       maxTokens: clampNumber(llm.maxTokens, DEFAULT_SETTINGS.llm.maxTokens, 1, 131072, true),
       contextTokenBudget: clampNumber(

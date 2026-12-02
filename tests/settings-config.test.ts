@@ -88,7 +88,8 @@ describe("normalizeSettings", () => {
     first.llm.acp.command = "被改过";
 
     expect(normalizeSettings(null).llm.openai.apiKey).toBe("");
-    expect(normalizeSettings(null).llm.acp.command).toBe("");
+    // 空 ACP 命令会被补成推荐预设，避免高级设置里一片空白
+    expect(normalizeSettings(null).llm.acp.command).toBe("npx");
   });
 
   it("llm 字段类型非法时逐项回落", () => {

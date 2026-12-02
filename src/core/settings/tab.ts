@@ -7,6 +7,13 @@ import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
 import { installRelease, reloadPlugin } from "../updater";
 import type { LLMMode, PolicyMode, ProviderId } from "../../features/wiki/llm/types";
+import {
+  isPreset,
+  resolvePreset,
+  type LLMPreset,
+} from "../../features/wiki/llm/presets";
+import { testConnection } from "../../features/wiki/llm/health";
+import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import type { ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
 
@@ -26,10 +33,13 @@ interface SettingsState {
   /** 自定义下拉菜单是否展开 */
   conflictOpen: boolean;
   /** LLM：当前协议与当前协议的接入参数 */
+  llmPreset: LLMPreset;
   llmProvider: ProviderId;
   llmBaseUrl: string;
   llmApiKey: string;
   llmModel: string;
+  /** 连接测试进行中 */
+  llmTesting: boolean;
   /** 数字输入框绑定值可能是字符串，写回时统一 Number() */
   llmTemperature: number | string;
   llmMaxTokens: number | string;
@@ -44,8 +54,6 @@ interface SettingsState {
   writePolicy: PolicyMode;
   terminalPolicy: PolicyMode;
   wikiRoot: string;
-  /** LLM 协议下拉菜单是否展开 */
-  llmProviderOpen: boolean;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
@@ -55,10 +63,10 @@ interface SettingsState {
   toggleConflictMenu(): void;
   closeConflictMenu(): void;
   chooseConflict(mode: string): Promise<void>;
-  toggleLlmProviderMenu(): void;
-  closeLlmProviderMenu(): void;
-  chooseLlmProvider(provider: string): Promise<void>;
+  choosePreset(preset?: string): Promise<void>;
   persistLlm(): Promise<void>;
+  testLlm(): Promise<void>;
+  openAdvancedSettings(): void;
   persistMode(): Promise<void>;
   persistAcp(): Promise<void>;
   persistPolicies(): Promise<void>;
@@ -104,10 +112,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
       exportFolder: plugin.settings.exportModule.folder,
       conflictMode: plugin.settings.exportModule.conflictMode,
       conflictOpen: false,
+      llmPreset: llm.preset,
       llmProvider: llm.provider,
       llmBaseUrl: activeApi.baseUrl,
       llmApiKey: activeApi.apiKey,
       llmModel: activeApi.model,
+      llmTesting: false,
       llmTemperature: llm.temperature,
       llmMaxTokens: llm.maxTokens,
       llmContextBudget: llm.contextTokenBudget,
@@ -120,7 +130,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
       writePolicy: llm.writePolicy,
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
-      llmProviderOpen: false,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -215,32 +224,32 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new Notice(next === "overwrite" ? "同名文件将直接覆盖" : "同名文件将自动加序号", 3000);
       },
 
-      toggleLlmProviderMenu(this: SettingsState): void {
-        this.llmProviderOpen = !this.llmProviderOpen;
-      },
+      /** 切换服务商预设：自动写回协议、Base URL、模型与对应密钥 */
+      async choosePreset(this: SettingsState, preset?: string): Promise<void> {
+        const candidate = isPreset(preset) ? preset : this.llmPreset;
+        const next: LLMPreset = isPreset(candidate) ? candidate : "custom";
+        this.llmPreset = next;
+        const settings = plugin.settings.llm;
+        settings.preset = next;
 
-      closeLlmProviderMenu(this: SettingsState): void {
-        this.llmProviderOpen = false;
-      },
+        const config = resolvePreset(next);
+        if (config) {
+          settings.provider = config.provider;
+          const api = config.provider === "anthropic" ? settings.anthropic : settings.openai;
+          api.baseUrl = config.baseUrl;
+          api.model = config.model;
 
-      async chooseLlmProvider(this: SettingsState, provider: string): Promise<void> {
-        this.llmProviderOpen = false;
-        const next: ProviderId = provider === "anthropic" ? "anthropic" : "openai";
-        if (next === this.llmProvider) return;
-
-        // 先保存当前协议的编辑内容，再切换并加载另一套配置
-        await this.persistLlm();
-        this.llmProvider = next;
-        plugin.settings.llm.provider = next;
-
-        const api =
-          next === "anthropic" ? plugin.settings.llm.anthropic : plugin.settings.llm.openai;
-        this.llmBaseUrl = api.baseUrl;
-        this.llmApiKey = api.apiKey;
-        this.llmModel = api.model;
+          this.llmProvider = config.provider;
+          this.llmBaseUrl = api.baseUrl;
+          this.llmModel = api.model;
+          this.llmApiKey = api.apiKey;
+        }
 
         await plugin.saveSettings();
-        new Notice(`已切换到${next === "anthropic" ? "Anthropic" : "OpenAI 兼容"}接口`, 3000);
+        new Notice(
+          config ? `已切换到 ${config.label}，模型 ${config.model}` : "已切换到自定义服务商",
+          3000,
+        );
       },
 
       async persistLlm(this: SettingsState): Promise<void> {
@@ -270,6 +279,46 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.llmContextBudget = settings.contextTokenBudget;
 
         await plugin.saveSettings();
+      },
+
+      /** 保存密钥并发一次极小请求验证配置 */
+      async testLlm(this: SettingsState): Promise<void> {
+        if (this.llmTesting) return;
+        await this.persistLlm();
+
+        this.llmTesting = true;
+        try {
+          const result = await testConnection(plugin.settings.llm);
+          new Notice(result.message, result.ok ? 5000 : 10000);
+        } finally {
+          this.llmTesting = false;
+        }
+      },
+
+      /** 打开高级设置弹窗；保存后把状态同步回当前面板 */
+      openAdvancedSettings(this: SettingsState): void {
+        new AdvancedSettingsModal(plugin.app, plugin, () => {
+          const settings = plugin.settings.llm;
+          const api = settings.provider === "anthropic" ? settings.anthropic : settings.openai;
+
+          this.llmPreset = settings.preset;
+          this.llmProvider = settings.provider;
+          this.llmBaseUrl = api.baseUrl;
+          this.llmApiKey = api.apiKey;
+          this.llmModel = api.model;
+          this.llmTemperature = settings.temperature;
+          this.llmMaxTokens = settings.maxTokens;
+          this.llmContextBudget = settings.contextTokenBudget;
+          this.llmSystemPrompt = settings.systemPrompt;
+          this.llmMode = settings.mode;
+          this.acpCommand = settings.acp.command;
+          this.acpArgs = settings.acp.args;
+          this.acpEnv = settings.acp.env;
+          this.acpTimeout = settings.acp.timeoutMs;
+          this.writePolicy = settings.writePolicy;
+          this.terminalPolicy = settings.terminalPolicy;
+          this.wikiRoot = settings.wikiRoot;
+        }).open();
       },
 
       async persistMode(this: SettingsState): Promise<void> {

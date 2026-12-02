@@ -363,6 +363,54 @@
   cursor: default;
 }
 
+/* 次要按钮：高级设置等低优先级操作 */
+.obplugin-btn--secondary {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+/* LLM 高级设置弹窗 */
+.obplugin-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.obplugin-advanced-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-advanced-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+
+.obplugin-advanced-label {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+}
+
+.obplugin-advanced-section {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-2) var(--size-4-3);
+}
+
+.obplugin-advanced-section summary {
+  cursor: pointer;
+  font-weight: var(--font-medium);
+}
+
+.obplugin-advanced-check {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin: var(--size-4-2) 0;
+}
+
 /* 状态行 */
 .obplugin-status {
   display: flex;
