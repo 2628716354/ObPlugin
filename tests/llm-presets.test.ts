@@ -69,12 +69,13 @@ describe("预设相关的设置迁移", () => {
     expect(settings.llm.preset).toBe("anthropic");
   });
 
-  it("ACP 空命令自动补推荐预设", () => {
+  it("ACP 默认 agent 为 claude-code，旧命令字段不再自动填充", () => {
     const settings = normalizeSettings({
       llm: { acp: { command: "", args: "" } },
     });
-    expect(settings.llm.acp.command).toBe("npx");
-    expect(settings.llm.acp.args).toBe("-y @zed-industries/claude-code-acp");
+    expect(settings.llm.acp.agentId).toBe("claude-code");
+    expect(settings.llm.acp.command).toBe("");
+    expect(settings.llm.acp.args).toBe("");
   });
 
   it("旧密钥迁移到当前预设，并同步给生效协议", () => {

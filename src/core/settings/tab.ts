@@ -6,13 +6,18 @@ import { App, Notice, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
 import { installRelease, reloadPlugin } from "../updater";
-import type { LLMMode, PolicyMode, ProviderId } from "../../features/wiki/llm/types";
+import type { PolicyMode, ProviderId } from "../../features/wiki/llm/types";
 import {
   isPreset,
   resolvePreset,
   type LLMPreset,
 } from "../../features/wiki/llm/presets";
 import { testConnection } from "../../features/wiki/llm/health";
+import {
+  getRuntimeStatus,
+  installRuntime,
+  testRuntime,
+} from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import type { ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
@@ -45,12 +50,14 @@ interface SettingsState {
   llmMaxTokens: number | string;
   llmContextBudget: number | string;
   llmSystemPrompt: string;
-  /** LLM：后端模式与 ACP 配置 */
-  llmMode: LLMMode;
-  acpCommand: string;
-  acpArgs: string;
-  acpEnv: string;
-  acpTimeout: number | string;
+  /** LLM：全局策略与 ACP 运行时状态 */
+  acpEnabled: boolean;
+  acpStatusText: string;
+  acpStatusState: "unsupported" | "not-installed" | "installed";
+  acpDetail: string;
+  acpBusy: boolean;
+  acpInstallDisabled: boolean;
+  acpTestDisabled: boolean;
   writePolicy: PolicyMode;
   terminalPolicy: PolicyMode;
   wikiRoot: string;
@@ -68,8 +75,10 @@ interface SettingsState {
   persistLlm(): Promise<void>;
   testLlm(): Promise<void>;
   openAdvancedSettings(): void;
-  persistMode(): Promise<void>;
-  persistAcp(): Promise<void>;
+  persistAcpMode(): Promise<void>;
+  refreshAcpStatus(): void;
+  installAcp(): Promise<void>;
+  testAcp(): Promise<void>;
   persistPolicies(): Promise<void>;
 }
 
@@ -123,11 +132,13 @@ export class ObPluginSettingTab extends PluginSettingTab {
       llmMaxTokens: llm.maxTokens,
       llmContextBudget: llm.contextTokenBudget,
       llmSystemPrompt: llm.systemPrompt,
-      llmMode: llm.mode,
-      acpCommand: llm.acp.command,
-      acpArgs: llm.acp.args,
-      acpEnv: llm.acp.env,
-      acpTimeout: llm.acp.timeoutMs,
+      acpEnabled: llm.mode === "acp",
+      acpStatusText: "尚未检测",
+      acpStatusState: "unsupported",
+      acpDetail: "",
+      acpBusy: false,
+      acpInstallDisabled: true,
+      acpTestDisabled: true,
       writePolicy: llm.writePolicy,
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
@@ -138,6 +149,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           plugin.settings.autoCheckUpdates = value;
           void plugin.saveSettings();
         });
+        this.refreshAcpStatus();
       },
 
       async check(this: SettingsState): Promise<void> {
@@ -326,42 +338,80 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.llmMaxTokens = settings.maxTokens;
           this.llmContextBudget = settings.contextTokenBudget;
           this.llmSystemPrompt = settings.systemPrompt;
-          this.llmMode = settings.mode;
-          this.acpCommand = settings.acp.command;
-          this.acpArgs = settings.acp.args;
-          this.acpEnv = settings.acp.env;
-          this.acpTimeout = settings.acp.timeoutMs;
           this.writePolicy = settings.writePolicy;
           this.terminalPolicy = settings.terminalPolicy;
           this.wikiRoot = settings.wikiRoot;
         }).open();
       },
 
-      async persistMode(this: SettingsState): Promise<void> {
-        const next: LLMMode = this.llmMode === "acp" ? "acp" : "api";
-        this.llmMode = next;
-        plugin.settings.llm.mode = next;
+      /** 启用/关闭 ACP；未安装运行时不允许开启 */
+      async persistAcpMode(this: SettingsState): Promise<void> {
+        if (this.acpEnabled && this.acpStatusState !== "installed") {
+          this.acpEnabled = false;
+          new Notice("请先安装 ACP 运行时，再启用 ACP");
+          return;
+        }
+        plugin.settings.llm.mode = this.acpEnabled ? "acp" : "api";
         await plugin.saveSettings();
-        new Notice(
-          next === "acp"
-            ? "已切换到 ACP 代理模式（仅桌面端可用）"
-            : "已切换到 API 直连模式",
-          3000,
-        );
+        new Notice(this.acpEnabled ? "已启用 ACP 代理" : "已切换为 API 直连", 3000);
       },
 
-      async persistAcp(this: SettingsState): Promise<void> {
-        const acp = plugin.settings.llm.acp;
-        acp.command = this.acpCommand.trim();
-        acp.args = this.acpArgs.trim();
-        acp.env = this.acpEnv.replace(/\r\n/g, "\n").trim();
+      /** 刷新运行时状态与按钮可用性 */
+      refreshAcpStatus(this: SettingsState): void {
+        const status = getRuntimeStatus();
+        this.acpStatusState = status.state;
+        this.acpStatusText = status.detail;
+        this.acpInstallDisabled = this.acpBusy || status.state !== "not-installed";
+        this.acpTestDisabled = this.acpBusy || status.state !== "installed";
+      },
 
-        const timeout = Number(this.acpTimeout);
-        if (Number.isFinite(timeout)) {
-          acp.timeoutMs = Math.min(600000, Math.max(1000, Math.round(timeout)));
+      /** 一键下载并安装官方独立运行时 */
+      async installAcp(this: SettingsState): Promise<void> {
+        if (this.acpBusy) return;
+        this.acpBusy = true;
+        this.acpInstallDisabled = true;
+        this.acpTestDisabled = true;
+        this.acpDetail = "正在准备下载…";
+
+        try {
+          const status = await installRuntime((text) => {
+            this.acpDetail = text;
+          });
+          this.acpStatusState = status.state;
+          this.acpStatusText = status.detail;
+          this.acpDetail = status.detail;
+          new Notice(`ACP 运行时已安装：${status.detail}`, 5000);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.acpDetail = `安装失败：${message}`;
+          this.acpStatusText = "安装失败";
+          new Notice(`ACP 运行时安装失败：${message}`, 12000);
+        } finally {
+          this.acpBusy = false;
+          this.refreshAcpStatus();
         }
-        this.acpTimeout = acp.timeoutMs;
-        await plugin.saveSettings();
+      },
+
+      /** 启动一次 ACP 握手，验证运行时与凭证 */
+      async testAcp(this: SettingsState): Promise<void> {
+        if (this.acpBusy) return;
+        this.acpBusy = true;
+        this.acpInstallDisabled = true;
+        this.acpTestDisabled = true;
+        this.acpDetail = "正在测试 ACP…";
+
+        try {
+          const message = await testRuntime(plugin.settings.llm);
+          this.acpDetail = message;
+          new Notice(message, 5000);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.acpDetail = `测试失败：${message}`;
+          new Notice(`ACP 测试失败：${message}`, 12000);
+        } finally {
+          this.acpBusy = false;
+          this.refreshAcpStatus();
+        }
       },
 
       async persistPolicies(this: SettingsState): Promise<void> {

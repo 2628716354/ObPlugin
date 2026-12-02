@@ -11,7 +11,6 @@
 import { App } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { AcpClient } from "../llm/acp/client";
-import { buildLaunchConfig } from "../llm/acp/launch";
 import type {
   AcpClientHost,
   AcpPermissionOutcome,
@@ -24,6 +23,7 @@ import { JsonRpcError, getNodeRequire } from "../llm/acp/transport";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat, formatDiff } from "../llm/diff";
 import { syncTodo } from "../logic/todo";
+import { buildAgentLaunch } from "../runtime/runtime";
 import { createTerminalHost } from "./acp-terminal";
 import { ApprovalModal, type ApprovalChoice, type ApprovalOptions } from "./modals";
 import { WikiService } from "./wiki-service";
@@ -56,9 +56,9 @@ export class AcpController {
     }
 
     const llm = this.options.plugin.settings.llm;
-    const launch = buildLaunchConfig(llm.acp);
-    if (!launch.command) {
-      throw new Error("请先在设置面板填写 ACP 启动命令");
+    const launch = buildAgentLaunch(llm);
+    if (!launch.env.ANTHROPIC_API_KEY && !launch.env.OPENAI_API_KEY) {
+      throw new Error("请先在设置面板粘贴 API Key，ACP 会自动复用它");
     }
     if (!this.basePath) {
       throw new Error("无法获取 Vault 路径，ACP 仅桌面端可用");

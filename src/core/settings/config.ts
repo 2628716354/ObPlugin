@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 5;
+export const SETTINGS_SCHEMA_VERSION = 6;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -39,12 +39,15 @@ export interface LLMApiSettings {
   model: string;
 }
 
-/** ACP 通用代理配置（后续版本使用，先落结构避免迁移） */
+/** ACP 运行时配置 */
 export interface LLMAcpSettings {
+  /** 运行时 agent 标识；目前仅 claude-code */
+  agentId: string;
+  /** 旧版手动启动命令（保留兼容，界面不再暴露） */
   command: string;
-  /** 命令行参数，按空格拆分 */
+  /** 命令行参数（保留兼容） */
   args: string;
-  /** 环境变量，KEY=VALUE 每行一条 */
+  /** 环境变量覆盖，KEY=VALUE 每行一条 */
   env: string;
   /** 单次请求超时（毫秒） */
   timeoutMs: number;
@@ -123,8 +126,9 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     writePolicy: "prompt",
     terminalPolicy: "prompt",
     acp: {
-      command: "npx",
-      args: "-y @zed-industries/claude-code-acp",
+      agentId: "claude-code",
+      command: "",
+      args: "",
       env: "",
       timeoutMs: 120000,
     },
@@ -199,16 +203,13 @@ function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
 function acpSettings(value: unknown): LLMAcpSettings {
   const defaults = DEFAULT_SETTINGS.llm.acp;
   const data = record(value);
-  const settings = {
+  return {
+    agentId: string(data.agentId, defaults.agentId),
     command: string(data.command, defaults.command),
     args: string(data.args, defaults.args),
     env: string(data.env, defaults.env),
     timeoutMs: clampNumber(data.timeoutMs, defaults.timeoutMs, 1000, 600000, true),
   };
-  // 旧 data.json 里常见空字符串；补上推荐预设，避免高级设置里一片空白
-  if (!settings.command.trim()) settings.command = defaults.command;
-  if (!settings.args.trim()) settings.args = defaults.args;
-  return settings;
 }
 
 /**

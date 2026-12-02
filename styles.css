@@ -411,6 +411,35 @@
   margin: var(--size-4-2) 0;
 }
 
+/* 设置卡片内的分组与 ACP 状态 */
+.obplugin-divider {
+  height: 1px;
+  margin: var(--size-4-3) 0 var(--size-4-2);
+  background-color: var(--background-modifier-border);
+}
+
+.obplugin-section-title {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+
+.obplugin-acp-status {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-acp-status[data-state="installed"] {
+  color: var(--text-success);
+}
+
+.obplugin-acp-status[data-state="not-installed"] {
+  color: var(--text-warning);
+}
+
 /* 状态行 */
 .obplugin-status {
   display: flex;

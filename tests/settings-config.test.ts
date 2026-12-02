@@ -88,8 +88,8 @@ describe("normalizeSettings", () => {
     first.llm.acp.command = "被改过";
 
     expect(normalizeSettings(null).llm.openai.apiKey).toBe("");
-    // 空 ACP 命令会被补成推荐预设，避免高级设置里一片空白
-    expect(normalizeSettings(null).llm.acp.command).toBe("npx");
+    // ACP 运行时由独立目录管理，旧的手动命令字段保持为空
+    expect(normalizeSettings(null).llm.acp.agentId).toBe("claude-code");
   });
 
   it("llm 字段类型非法时逐项回落", () => {

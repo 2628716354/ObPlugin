@@ -43,8 +43,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 5）
-- **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）；其余参数收进 `AdvancedSettingsModal`。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设，不要手写死预设
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 6）
+- **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。写文件策略 / 终端策略 / Wiki 根目录属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
+- **ACP 运行时走独立二进制**：一键下载官方 `claude-agent-acp` release（Windows/macOS zip、Linux tar.gz），解压到 `~/.obplugin/runtime/claude-code/<version>`，**不依赖系统 Node、不写进 Vault**。启动时自动用当前服务商密钥注入 `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY`（DeepSeek 走 `https://api.deepseek.com/anthropic`），界面不再暴露 command/args/env
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
 - 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
@@ -88,8 +89,10 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/export/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` 命令与功能区图标 |
-| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 高级设置入口） |
-| `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/策略/ACP） |
+| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置 + ACP 运行时） |
+| `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
+| `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：平台资源映射、下载地址、DeepSeek/Anthropic 环境变量构建 |
+| `src/features/wiki/runtime/runtime.ts` | 运行时安装/检测/启动：下载解压到 `~/.obplugin/runtime`、`buildAgentLaunch`、`testRuntime` |
 | `src/features/wiki/llm/presets.ts` | 服务商预设（默认 DeepSeek `deepseek-flash`）与旧配置推断 |
 | `src/features/wiki/llm/health.ts` | 设置面板「保存并测试」的最小连接测试 |
 | `src/features/wiki/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义 |
@@ -135,6 +138,6 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/HTTP 错误）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、lint、索引分组、检索预算、日志、待办、斜杠命令）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在
-- ACP 需桌面端实机验证：填写启动命令/参数/env 后能连上代理；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`
+- ACP 需桌面端实机验证：主卡片点「一键安装运行时」能下载并解压到 `~/.obplugin/runtime/claude-code/<version>`；「测试 ACP」能完成 initialize；启用后对话能流式输出；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`
 - Wiki 需实机验证：`/init` 建目录与索引、`/ingest` 写入页面并更新 index/log、`/query` 能引用 Wiki 内容、`/lint` 报告断链；`wikiRoot` 改动后路径跟着变化
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

@@ -1,8 +1,8 @@
 /**
  * LLM「高级设置」二级弹窗。
  *
- * 主设置卡片只保留服务商 + API Key；协议、地址、模型、采样参数、策略与 ACP
- * 都收在这里。使用原生 DOM，避免把 Alpine 作用域带进 Modal（CSP 构建更稳）。
+ * 只放单个模型的连接与采样参数；全局策略与 ACP 运行时已移到主设置卡片。
+ * 使用原生 DOM，避免把 Alpine 作用域带进 Modal（CSP 构建更稳）。
  */
 import { App, Modal, Notice } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
@@ -25,7 +25,7 @@ export class AdvancedSettingsModal extends Modal {
     const root = this.contentEl.createDiv({ cls: "obplugin-advanced" });
     root.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "日常使用只需在主界面上粘贴密钥；这里用于微调参数或接入自定义服务。",
+      text: "这里只调整当前模型的连接与采样参数；密钥、全局策略与 ACP 运行时在主设置卡片中。",
     });
 
     const protocol = addSelect(
@@ -39,17 +39,18 @@ export class AdvancedSettingsModal extends Modal {
     );
     const baseUrl = addInput(root, "Base URL", activeApi.baseUrl, "https://api.deepseek.com/v1");
     const model = addInput(root, "模型", activeApi.model, "deepseek-flash");
+    const modelList = root.createEl("datalist", { attr: { id: "obplugin-model-options" } });
+    for (const id of ["deepseek-flash", "deepseek-v4-pro", "gpt-4o-mini", "claude-sonnet-4-5"]) {
+      modelList.createEl("option", { value: id });
+    }
+    model.setAttribute("list", "obplugin-model-options");
+
     // 切换协议时自动带出该协议已保存的地址与模型，减少手填
     protocol.addEventListener("change", () => {
       const next = protocol.value === "anthropic" ? llm.anthropic : llm.openai;
       baseUrl.value = next.baseUrl;
       model.value = next.model;
     });
-    const modelList = root.createEl("datalist", { attr: { id: "obplugin-model-options" } });
-    for (const id of ["deepseek-flash", "deepseek-v4-pro", "gpt-4o-mini", "claude-sonnet-4-5"]) {
-      modelList.createEl("option", { value: id });
-    }
-    model.setAttribute("list", "obplugin-model-options");
 
     const temperature = addInput(root, "温度（0~2）", String(llm.temperature), "0.7", "number");
     temperature.step = "0.1";
@@ -64,52 +65,6 @@ export class AdvancedSettingsModal extends Modal {
 
     const systemPrompt = addTextarea(root, "系统提示词", llm.systemPrompt, 4);
 
-    const writePolicy = addSelect(
-      root,
-      "写文件策略",
-      [
-        ["prompt", "每次确认"],
-        ["allow", "自动允许"],
-      ],
-      llm.writePolicy,
-    );
-    const terminalPolicy = addSelect(
-      root,
-      "终端命令策略",
-      [
-        ["prompt", "每次确认"],
-        ["allow", "自动允许"],
-      ],
-      llm.terminalPolicy,
-    );
-    const wikiRoot = addInput(root, "Wiki 根目录", llm.wikiRoot, "LLM Wiki");
-
-    // ACP 默认折叠，避免干扰只想用 API 的用户
-    const details = root.createEl("details", { cls: "obplugin-advanced-section" });
-    details.createEl("summary", { text: "ACP 代理（实验功能，默认关闭）" });
-    details.createEl("p", {
-      cls: "obplugin-advanced-note",
-      text: "需要本机安装 Node/npx 与对应的 ACP agent；它与上方 API Key 不是同一套凭证，DeepSeek Key 不能直接用于 ACP。",
-    });
-
-    const enableRow = details.createEl("label", { cls: "obplugin-advanced-check" });
-    const enableAcp = enableRow.createEl("input", { type: "checkbox" });
-    enableAcp.checked = llm.mode === "acp";
-    enableRow.appendText("启用 ACP 代理（仅桌面端）");
-
-    const acpCommand = addInput(details, "启动命令", llm.acp.command, "npx");
-    const acpArgs = addInput(details, "启动参数", llm.acp.args, "-y @zed-industries/claude-code-acp");
-    const acpEnv = addTextarea(details, "环境变量（KEY=VALUE 每行一条）", llm.acp.env, 3);
-    const acpTimeout = addInput(
-      details,
-      "请求超时（毫秒）",
-      String(llm.acp.timeoutMs),
-      "120000",
-      "number",
-    );
-    acpTimeout.min = "1000";
-    acpTimeout.step = "1000";
-
     const actions = root.createDiv({ cls: "obplugin-chat-modal-actions" });
     actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
     const save = actions.createEl("button", { text: "保存", cls: "mod-cta" });
@@ -122,14 +77,6 @@ export class AdvancedSettingsModal extends Modal {
         maxTokens: maxTokens.value,
         budget: budget.value,
         systemPrompt: systemPrompt.value,
-        writePolicy: writePolicy.value,
-        terminalPolicy: terminalPolicy.value,
-        wikiRoot: wikiRoot.value,
-        enableAcp: enableAcp.checked,
-        acpCommand: acpCommand.value,
-        acpArgs: acpArgs.value,
-        acpEnv: acpEnv.value,
-        acpTimeout: acpTimeout.value,
       });
     });
   }
@@ -142,14 +89,6 @@ export class AdvancedSettingsModal extends Modal {
     maxTokens: string;
     budget: string;
     systemPrompt: string;
-    writePolicy: string;
-    terminalPolicy: string;
-    wikiRoot: string;
-    enableAcp: boolean;
-    acpCommand: string;
-    acpArgs: string;
-    acpEnv: string;
-    acpTimeout: string;
   }): Promise<void> {
     const llm = this.plugin.settings.llm;
     llm.provider = values.protocol;
@@ -163,7 +102,7 @@ export class AdvancedSettingsModal extends Modal {
     // 地址与模型变了就重新推断预设，主界面下拉会跟着更新
     const previousKey = api.apiKey;
     llm.preset = inferPreset(llm.provider, api.baseUrl);
-    // 根密钥随预设走：新预设还没有密钥时沿用当前这份，避免切个地址就丢 Key
+    // 新预设还没有密钥时沿用当前这份，避免切个地址就丢 Key
     if (!llm.keys[llm.preset]) llm.keys[llm.preset] = previousKey;
     api.apiKey = llm.keys[llm.preset];
 
@@ -180,19 +119,6 @@ export class AdvancedSettingsModal extends Modal {
       llm.contextTokenBudget = Math.min(1000000, Math.max(1000, Math.round(budget)));
     }
     llm.systemPrompt = values.systemPrompt;
-    llm.writePolicy = values.writePolicy === "allow" ? "allow" : "prompt";
-    llm.terminalPolicy = values.terminalPolicy === "allow" ? "allow" : "prompt";
-    llm.wikiRoot = values.wikiRoot.trim() || "LLM Wiki";
-
-    llm.mode = values.enableAcp ? "acp" : "api";
-    llm.acp.command = values.acpCommand.trim() || "npx";
-    llm.acp.args = values.acpArgs.trim() || "-y @zed-industries/claude-code-acp";
-    llm.acp.env = values.acpEnv.replace(/\r\n/g, "\n").trim();
-
-    const timeout = Number(values.acpTimeout);
-    if (Number.isFinite(timeout)) {
-      llm.acp.timeoutMs = Math.min(600000, Math.max(1000, Math.round(timeout)));
-    }
 
     await this.plugin.saveSettings();
     this.onSaved();
