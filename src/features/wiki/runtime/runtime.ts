@@ -416,6 +416,37 @@ export function uninstallRuntime(id: string): void {
   node.fs.rmSync(dir, { recursive: true, force: true });
 }
 
+/** 已安装运行时的目录；未安装时返回预期的安装位置 */
+export function getRuntimeDirectory(id: string): string | null {
+  const node = nodeApi();
+  if (!node) return null;
+  if (id === "deepseek-harness") return dshRoot(node);
+
+  const status = getRuntimeStatus(id);
+  if (status.executable) return node.path.dirname(status.executable);
+  return claudeDir(node);
+}
+
+/** 在系统文件管理器中打开安装目录 */
+export function openRuntimeDirectory(id: string): Promise<void> {
+  const node = nodeApi();
+  if (!node) return Promise.reject(new Error("仅桌面端支持"));
+
+  const dir = getRuntimeDirectory(id);
+  if (!dir) return Promise.reject(new Error("无法获取安装目录"));
+  if (!node.fs.existsSync(dir)) return Promise.reject(new Error("安装目录不存在"));
+
+  const platform = node.os.platform();
+  const command = platform === "win32" ? "explorer.exe" : platform === "darwin" ? "open" : "xdg-open";
+
+  return new Promise((resolve, reject) => {
+    const child = node.childProcess.spawn(command, [dir], { cwd: dir, env: node.process.env });
+    child.on("error", (...args) => reject(args[0] as Error));
+    // 文件管理器是常驻进程，spawn 成功即可认为已打开
+    setTimeout(resolve, 300);
+  });
+}
+
 /** 由运行时 + 当前模型配置生成启动参数 */
 export function buildAgentLaunch(llm: LLMModuleSettings): AcpLaunchConfig {
   const id = llm.runtimeId || "claude-code";

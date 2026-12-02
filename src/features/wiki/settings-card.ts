@@ -121,6 +121,18 @@ export function wikiSettingsCard(): string {
       ></span>
       <span class="obplugin-runtime-actions">
         <button
+          class="obplugin-icon-btn"
+          type="button"
+          title="打开安装目录"
+          aria-label="打开安装目录"
+          x-show="claudeInstalled"
+          x-on:click="openClaudeFolder"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+        </button>
+        <button
           class="obplugin-btn obplugin-btn--small"
           type="button"
           x-show="claudeInstalled === false"
@@ -164,6 +176,18 @@ export function wikiSettingsCard(): string {
         x-text="dshStatusText"
       ></span>
       <span class="obplugin-runtime-actions">
+        <button
+          class="obplugin-icon-btn"
+          type="button"
+          title="打开安装目录"
+          aria-label="打开安装目录"
+          x-show="dshInstalled"
+          x-on:click="openDshFolder"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>
+        </button>
         <button
           class="obplugin-btn obplugin-btn--small"
           type="button"

@@ -17,6 +17,7 @@ import { getRuntimeDefinition } from "../../features/wiki/runtime/agent";
 import {
   getRuntimeStatus,
   installRuntime,
+  openRuntimeDirectory,
   testRuntime,
   uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
@@ -93,6 +94,9 @@ interface SettingsState {
   testDsh(): Promise<void>;
   uninstallClaude(): void;
   uninstallDsh(): void;
+  openClaudeFolder(): void;
+  openDshFolder(): void;
+  openFolder(id: string): Promise<void>;
   cancelRuntime(): void;
   persistPolicies(): Promise<void>;
 }
@@ -525,6 +529,24 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
       uninstallDsh(this: SettingsState): void {
         this.removeRuntime("deepseek-harness");
+      },
+
+      /** 在系统文件管理器中定位安装目录 */
+      async openFolder(this: SettingsState, id: string): Promise<void> {
+        try {
+          await openRuntimeDirectory(id);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          new Notice(`无法打开安装目录：${message}`, 8000);
+        }
+      },
+
+      openClaudeFolder(this: SettingsState): void {
+        void this.openFolder("claude-code");
+      },
+
+      openDshFolder(this: SettingsState): void {
+        void this.openFolder("deepseek-harness");
       },
 
       cancelRuntime(): void {
