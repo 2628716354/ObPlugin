@@ -57,7 +57,11 @@ export class AcpController {
 
     const llm = this.options.plugin.settings.llm;
     const launch = buildAgentLaunch(llm);
-    if (!launch.env.ANTHROPIC_API_KEY && !launch.env.OPENAI_API_KEY) {
+    if (
+      !launch.env.ANTHROPIC_API_KEY &&
+      !launch.env.OPENAI_API_KEY &&
+      !launch.env.DEEPSEEK_API_KEY
+    ) {
       throw new Error("请先在设置面板粘贴 API Key，ACP 会自动复用它");
     }
     if (!this.basePath) {

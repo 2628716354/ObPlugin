@@ -1,8 +1,9 @@
 /**
- * ACP 运行时目录：纯逻辑部分（平台资源名、下载地址、环境变量构建）。
+ * ACP 运行时目录：纯逻辑部分（目录定义、平台资源、下载地址、环境变量）。
  *
- * 目前只支持 Claude Code 的官方独立二进制（无需 Node）：
- * 每个 release 同时提供 `claude-agent-acp` 与 `claude` 两个可执行文件。
+ * 安装策略：
+ * - claude-code：官方独立二进制 release（zip/tar.gz，内置 claude-agent-acp + claude）
+ * - deepseek-harness：便携 Node + npm 安装 @deepseek-ai/dsh（`--profile acp`）
  */
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import { parseEnv } from "../llm/acp/launch";
@@ -15,7 +16,76 @@ const RELEASE_BASE = `https://github.com/agentclientprotocol/claude-agent-acp/re
 /** DeepSeek 提供的 Anthropic 兼容入口 */
 export const DEEPSEEK_ANTHROPIC_BASE = "https://api.deepseek.com/anthropic";
 
+/** GitHub 资源在国内的加速镜像，按顺序尝试 */
+export const GITHUB_MIRRORS = [
+  "https://ghfast.top/",
+  "https://gh-proxy.com/",
+  "https://ghproxy.net/",
+];
+
 export type RuntimeArch = "x64" | "arm64";
+
+export interface RuntimeDefinition {
+  id: string;
+  name: string;
+  description: string;
+  transport: "acp";
+  installable: boolean;
+  approxSize: string;
+  version: string;
+}
+
+export const RUNTIMES: RuntimeDefinition[] = [
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    description: "官方 ACP 适配器，支持权限确认、diff 预览与审计日志。",
+    transport: "acp",
+    installable: true,
+    approxSize: "约 239 MB",
+    version: ACP_RUNTIME_VERSION,
+  },
+  {
+    id: "deepseek-harness",
+    name: "DeepSeek Harness",
+    description: "DeepSeek 官方 agent 运行时，直接复用当前 DeepSeek Key。",
+    transport: "acp",
+    installable: true,
+    approxSize: "约 150 MB",
+    version: "0.2.0-rc.2",
+  },
+  {
+    id: "codex-cli",
+    name: "Codex CLI",
+    description: "OpenAI Codex CLI，后续版本接入。",
+    transport: "acp",
+    installable: false,
+    approxSize: "—",
+    version: "",
+  },
+  {
+    id: "gemini-cli",
+    name: "Gemini CLI",
+    description: "Google Gemini CLI，后续版本接入。",
+    transport: "acp",
+    installable: false,
+    approxSize: "—",
+    version: "",
+  },
+  {
+    id: "qwen-code",
+    name: "Qwen Code",
+    description: "Qwen Code CLI，后续版本接入。",
+    transport: "acp",
+    installable: false,
+    approxSize: "—",
+    version: "",
+  },
+];
+
+export function getRuntimeDefinition(id: string): RuntimeDefinition | null {
+  return RUNTIMES.find((item) => item.id === id) ?? null;
+}
 
 export interface RuntimeAsset {
   os: "windows" | "darwin" | "linux";
@@ -54,25 +124,91 @@ export function runtimeDownloadUrl(asset: RuntimeAsset): string {
   return `${RELEASE_BASE}/${asset.file}`;
 }
 
+/** 带国内镜像的下载地址列表（镜像优先，官方兜底） */
+export function runtimeDownloadUrls(asset: RuntimeAsset): string[] {
+  const official = runtimeDownloadUrl(asset);
+  return [...GITHUB_MIRRORS.map((base) => `${base}${official}`), official];
+}
+
 /** 可执行文件名：Windows 带 .exe */
 export function runtimeExecutableName(platform: string): string {
   return platform === "win32" ? "claude-agent-acp.exe" : "claude-agent-acp";
 }
 
-/**
- * 构建 ACP 子进程环境变量。
- *
- * 目标：用户只需要在设置里粘贴一次密钥，ACP 自动复用。
- * - DeepSeek：走 Anthropic 兼容入口，同时设置 API Key 与 Auth Token；
- * - Anthropic：使用官方 Key；
- * - OpenAI / 自定义：同时写入 OPENAI_*，供后续 agent 使用；
- * - 最后合并 `acp.env`，保留手动覆盖能力。
- */
-export function buildAcpEnv(llm: LLMModuleSettings): Record<string, string> {
+// ---------- DeepSeek Harness（便携 Node + npm 包） ----------
+
+export const DSH_PACKAGE = "@deepseek-ai/dsh";
+export const DSH_VERSION = "0.2.0-rc.2";
+export const DSH_NODE_VERSION = "v22.20.0";
+
+export const NPM_REGISTRIES = [
+  "https://registry.npmmirror.com",
+  "https://registry.npmjs.org",
+];
+
+export const NODE_MIRRORS = [
+  "https://cdn.npmmirror.com/binaries/node",
+  "https://mirrors.cloud.tencent.com/nodejs-release",
+  "https://mirrors.huaweicloud.com/nodejs",
+  "https://nodejs.org/dist",
+];
+
+export interface NodeAsset {
+  /** 压缩包文件名 */
+  file: string;
+  /** 解压后的顶层目录名 */
+  folder: string;
+  format: "zip" | "tar.gz";
+}
+
+export function resolveNodeAsset(platform: string, arch: string): NodeAsset | null {
+  if (arch !== "x64" && arch !== "arm64") return null;
+  const v = DSH_NODE_VERSION;
+  if (platform === "win32") {
+    const folder = `node-${v}-win-${arch}`;
+    return { file: `${folder}.zip`, folder, format: "zip" };
+  }
+  if (platform === "darwin") {
+    const folder = `node-${v}-darwin-${arch}`;
+    return { file: `${folder}.tar.gz`, folder, format: "tar.gz" };
+  }
+  if (platform === "linux") {
+    const folder = `node-${v}-linux-${arch}`;
+    return { file: `${folder}.tar.gz`, folder, format: "tar.gz" };
+  }
+  return null;
+}
+
+export function nodeDownloadUrls(asset: NodeAsset): string[] {
+  return NODE_MIRRORS.map((base) => `${base}/${DSH_NODE_VERSION}/${asset.file}`);
+}
+
+export function nodeExecutableName(platform: string): string {
+  return platform === "win32" ? "node.exe" : "node";
+}
+
+/** Node 压缩包内 npm 的 CLI 入口（相对 node 目录） */
+export function npmCliPath(platform: string): string {
+  return platform === "win32"
+    ? "node_modules/npm/bin/npm-cli.js"
+    : "lib/node_modules/npm/bin/npm-cli.js";
+}
+
+/** 构建 ACP 子进程环境变量；按运行时区分凭证注入 */
+export function buildRuntimeEnv(
+  llm: LLMModuleSettings,
+  runtimeId: string,
+): Record<string, string> {
   const env: Record<string, string> = {};
   const preset = llm.preset;
   const active = preset === "anthropic" ? llm.anthropic : llm.openai;
   const key = (llm.keys[preset] || active.apiKey || "").trim();
+
+  if (runtimeId === "deepseek-harness") {
+    if (key) env.DEEPSEEK_API_KEY = key;
+    env.DSH_TELEMETRY_MODE = "DISABLED";
+    return { ...env, ...parseEnv(llm.acp.env) };
+  }
 
   if (key) {
     if (preset === "deepseek") {
@@ -106,4 +242,9 @@ export function buildAcpEnv(llm: LLMModuleSettings): Record<string, string> {
   }
 
   return { ...env, ...parseEnv(llm.acp.env) };
+}
+
+/** 兼容旧调用：Claude 运行时环境变量 */
+export function buildAcpEnv(llm: LLMModuleSettings): Record<string, string> {
+  return buildRuntimeEnv(llm, "claude-code");
 }

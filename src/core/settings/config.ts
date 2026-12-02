@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 6;
+export const SETTINGS_SCHEMA_VERSION = 7;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -60,6 +60,8 @@ export interface LLMModuleSettings {
   keys: Record<LLMPreset, string>;
   /** 后端模式：api 直连 / acp 代理 */
   mode: LLMMode;
+  /** 当前启用的 ACP 运行时 id，如 claude-code / deepseek-harness */
+  runtimeId: string;
   /** API 直连时使用哪种协议 */
   provider: ProviderId;
   openai: LLMApiSettings;
@@ -108,6 +110,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     preset: "deepseek",
     keys: { deepseek: "", openai: "", anthropic: "", custom: "" },
     mode: "api",
+    runtimeId: "claude-code",
     provider: "openai",
     openai: {
       baseUrl: LLM_PRESETS.deepseek.baseUrl,
@@ -266,6 +269,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       preset,
       keys,
       mode: llmMode(llm.mode),
+      runtimeId: string(llm.runtimeId, string(record(llm.acp).agentId, "claude-code")),
       provider,
       openai,
       anthropic,

@@ -440,6 +440,83 @@
   color: var(--text-warning);
 }
 
+/* 运行时列表与下载进度 */
+.obplugin-runtime-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+  margin-bottom: var(--size-4-1);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+
+.obplugin-runtime-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 220px;
+  cursor: pointer;
+}
+
+.obplugin-runtime-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.obplugin-runtime-desc {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.obplugin-runtime-actions {
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.obplugin-runtime-row--muted {
+  opacity: 0.65;
+}
+
+.obplugin-runtime-progress {
+  margin: var(--size-4-2) 0;
+}
+
+.obplugin-progress-track {
+  height: 6px;
+  overflow: hidden;
+  background-color: var(--background-modifier-border);
+  border-radius: 999px;
+}
+
+.obplugin-progress-fill {
+  height: 100%;
+  background-color: var(--interactive-accent);
+  transition: width 0.15s linear;
+}
+
+.obplugin-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-1);
+}
+
+.obplugin-progress-text {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+.obplugin-btn--small {
+  padding: 2px 10px;
+  font-size: var(--font-ui-smaller);
+}
+
 /* 状态行 */
 .obplugin-status {
   display: flex;

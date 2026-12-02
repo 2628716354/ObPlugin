@@ -1,10 +1,10 @@
 /**
- * ACP 运行时管理（桌面端）：下载官方独立二进制、解压、检测与启动。
+ * ACP 运行时管理（桌面端）：安装、检测、卸载、启动与测试。
  *
- * 运行时放在 `~/.obplugin/runtime/<agent>/<version>`，不写进 Vault，
- * 避免 node_modules / 二进制被同步盘同步。所有 Node 能力都经 getNodeRequire 守卫。
+ * 运行时目录：`~/.obplugin/runtime/<id>`，不写进 Vault。
+ * - claude-code：官方独立二进制（zip / tar.gz）
+ * - deepseek-harness：便携 Node + npm 安装 @deepseek-ai/dsh
  */
-import { requestUrl } from "obsidian";
 import { unzipSync } from "fflate";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import { AcpClient } from "../llm/acp/client";
@@ -12,22 +12,43 @@ import type { AcpLaunchConfig } from "../llm/acp/launch";
 import { getNodeRequire } from "../llm/acp/transport";
 import type { AcpClientHost } from "../llm/acp/types";
 import {
-  ACP_AGENT_ID,
   ACP_RUNTIME_VERSION,
-  buildAcpEnv,
+  DSH_PACKAGE,
+  DSH_VERSION,
+  NPM_REGISTRIES,
+  buildRuntimeEnv,
+  getRuntimeDefinition,
+  nodeDownloadUrls,
+  nodeExecutableName,
+  npmCliPath,
+  resolveNodeAsset,
   resolveRuntimeAsset,
-  runtimeDownloadUrl,
+  runtimeDownloadUrls,
   runtimeExecutableName,
-  type RuntimeAsset,
 } from "./agent";
+import { downloadFromMirrors, type DownloadProgress } from "./download";
 
 export type RuntimeState = "unsupported" | "not-installed" | "installed";
 
 export interface RuntimeStatus {
+  id: string;
   state: RuntimeState;
   version?: string;
   executable?: string;
   detail: string;
+}
+
+export interface InstallCallbacks {
+  /** 阶段文案或 npm 输出 */
+  onText?: (text: string) => void;
+  /** 下载进度（字节） */
+  onDownload?: (progress: DownloadProgress) => void;
+  signal?: AbortSignal;
+}
+
+interface DirentLike {
+  name: string;
+  isDirectory(): boolean;
 }
 
 interface NodeApi {
@@ -36,9 +57,11 @@ interface NodeApi {
     mkdirSync(path: string, options: { recursive: boolean }): void;
     readFileSync(path: string): Uint8Array;
     writeFileSync(path: string, data: Uint8Array): void;
-    readdirSync(path: string, options: { withFileTypes: true }): { name: string; isDirectory(): boolean }[];
+    readdirSync(path: string, options: { withFileTypes: true }): DirentLike[];
     unlinkSync(path: string): void;
     chmodSync?(path: string, mode: number): void;
+    rmSync(path: string, options: { recursive: boolean; force: boolean }): void;
+    renameSync(from: string, to: string): void;
   };
   os: {
     platform(): string;
@@ -51,6 +74,19 @@ interface NodeApi {
   };
   childProcess: {
     execFileSync(file: string, args: string[]): void;
+    spawn(
+      file: string,
+      args: string[],
+      options: { cwd: string; env: Record<string, string | undefined> },
+    ): {
+      stdout: { on(event: string, handler: (...args: unknown[]) => void): void };
+      stderr: { on(event: string, handler: (...args: unknown[]) => void): void };
+      on(event: string, handler: (...args: unknown[]) => void): void;
+      kill(): void;
+    };
+  };
+  process: {
+    env: Record<string, string | undefined>;
   };
 }
 
@@ -59,10 +95,11 @@ function nodeApi(): NodeApi | null {
   if (!require) return null;
   try {
     return {
-      fs: require("fs"),
-      os: require("os"),
-      path: require("path"),
-      childProcess: require("child_process"),
+      fs: require("fs") as NodeApi["fs"],
+      os: require("os") as NodeApi["os"],
+      path: require("path") as NodeApi["path"],
+      childProcess: require("child_process") as NodeApi["childProcess"],
+      process: require("process") as NodeApi["process"],
     };
   } catch {
     return null;
@@ -77,20 +114,38 @@ function isMusl(fs: NodeApi["fs"]): boolean {
   }
 }
 
-/** 运行时根目录：~/.obplugin/runtime/claude-code/0.114.0 */
-export function runtimeRoot(): string | null {
+/** 运行时根目录：~/.obplugin/runtime/<id> */
+export function runtimeBase(id: string): string | null {
   const node = nodeApi();
   if (!node) return null;
+  return node.path.join(node.os.homedir(), ".obplugin", "runtime", id);
+}
+
+function claudeDir(node: NodeApi): string {
+  return node.path.join(node.os.homedir(), ".obplugin", "runtime", "claude-code", ACP_RUNTIME_VERSION);
+}
+
+function dshRoot(node: NodeApi): string {
+  return node.path.join(node.os.homedir(), ".obplugin", "runtime", "deepseek-harness");
+}
+
+function dshNodeDir(node: NodeApi): string {
+  return node.path.join(dshRoot(node), "node");
+}
+
+function dshBinJs(node: NodeApi): string {
   return node.path.join(
-    node.os.homedir(),
-    ".obplugin",
-    "runtime",
-    ACP_AGENT_ID,
-    ACP_RUNTIME_VERSION,
+    dshRoot(node),
+    "dsh",
+    "node_modules",
+    "@deepseek-ai",
+    "dsh",
+    "lib",
+    "bin.js",
   );
 }
 
-/** 在根目录及一级子目录中查找可执行文件（兼容压缩包内带一层目录） */
+/** 在根目录及一级子目录中查找可执行文件 */
 function findExecutable(
   fs: NodeApi["fs"],
   path: NodeApi["path"],
@@ -111,109 +166,278 @@ function findExecutable(
   return null;
 }
 
-export function getRuntimeStatus(): RuntimeStatus {
+export function getRuntimeStatus(id = "claude-code"): RuntimeStatus {
   const node = nodeApi();
-  if (!node) return { state: "unsupported", detail: "ACP 仅桌面端支持" };
+  if (!node) return { id, state: "unsupported", detail: "仅桌面端支持" };
+
+  const definition = getRuntimeDefinition(id);
+  if (!definition) {
+    return { id, state: "unsupported", detail: `未知运行时：${id}` };
+  }
+  if (!definition.installable) {
+    return { id, state: "unsupported", detail: "即将支持" };
+  }
 
   const platform = node.os.platform();
   const arch = node.os.arch();
-  const asset = resolveRuntimeAsset(platform, arch, isMusl(node.fs));
-  if (!asset) {
-    return { state: "unsupported", detail: `暂不支持当前平台：${platform}/${arch}` };
+
+  if (id === "deepseek-harness") {
+    const executable = node.path.join(dshNodeDir(node), nodeExecutableName(platform));
+    if (node.fs.existsSync(executable) && node.fs.existsSync(dshBinJs(node))) {
+      return {
+        id,
+        state: "installed",
+        version: DSH_VERSION,
+        executable,
+        detail: `已安装 v${DSH_VERSION}`,
+      };
+    }
+    return { id, state: "not-installed", detail: `尚未安装（${definition.approxSize}）` };
   }
 
-  const root = runtimeRoot();
-  if (!root) return { state: "unsupported", detail: "无法获取用户目录" };
+  const asset = resolveRuntimeAsset(platform, arch, isMusl(node.fs));
+  if (!asset) return { id, state: "unsupported", detail: `暂不支持 ${platform}/${arch}` };
 
-  const executable = findExecutable(node.fs, node.path, root, runtimeExecutableName(platform));
+  const executable = findExecutable(
+    node.fs,
+    node.path,
+    claudeDir(node),
+    runtimeExecutableName(platform),
+  );
   if (executable) {
     return {
+      id,
       state: "installed",
       version: ACP_RUNTIME_VERSION,
       executable,
       detail: `已安装 v${ACP_RUNTIME_VERSION}`,
     };
   }
-  return { state: "not-installed", detail: "尚未安装（约 239 MB）" };
+  return { id, state: "not-installed", detail: `尚未安装（${definition.approxSize}）` };
 }
 
-/** 下载并安装运行时；progress 用于更新设置面板状态文案 */
 export async function installRuntime(
-  progress?: (text: string) => void,
+  id: string,
+  callbacks: InstallCallbacks = {},
 ): Promise<RuntimeStatus> {
   const node = nodeApi();
-  if (!node) throw new Error("ACP 仅桌面端支持：当前环境无法安装运行时");
+  if (!node) throw new Error("仅桌面端支持：当前环境无法安装运行时");
 
+  if (id === "deepseek-harness") {
+    await installDeepSeekHarness(node, callbacks);
+  } else {
+    await installClaude(node, callbacks);
+  }
+
+  const status = getRuntimeStatus(id);
+  if (status.state !== "installed") {
+    throw new Error("安装完成，但没有找到可执行文件");
+  }
+  callbacks.onText?.(status.detail);
+  return status;
+}
+
+async function installClaude(node: NodeApi, callbacks: InstallCallbacks): Promise<void> {
   const platform = node.os.platform();
   const asset = resolveRuntimeAsset(platform, node.os.arch(), isMusl(node.fs));
   if (!asset) throw new Error(`暂不支持当前平台：${platform}/${node.os.arch()}`);
 
-  const root = runtimeRoot();
-  if (!root) throw new Error("无法获取用户目录");
+  const dir = claudeDir(node);
+  node.fs.mkdirSync(dir, { recursive: true });
+  const archivePath = node.path.join(dir, asset.file);
 
+  try {
+    callbacks.onText?.("正在下载 Claude Code 运行时…");
+    await downloadFromMirrors(runtimeDownloadUrls(asset), archivePath, {
+      onProgress: callbacks.onDownload,
+      signal: callbacks.signal,
+    });
+    callbacks.onText?.("正在解压运行时…");
+    extractArchive(node, archivePath, dir, asset.format);
+  } finally {
+    removeQuietly(node, archivePath);
+  }
+}
+
+async function installDeepSeekHarness(node: NodeApi, callbacks: InstallCallbacks): Promise<void> {
+  const platform = node.os.platform();
+  const asset = resolveNodeAsset(platform, node.os.arch());
+  if (!asset) throw new Error(`暂不支持当前平台：${platform}/${node.os.arch()}`);
+
+  const root = dshRoot(node);
   node.fs.mkdirSync(root, { recursive: true });
   const archivePath = node.path.join(root, asset.file);
 
   try {
-    progress?.("正在下载运行时（约 239 MB）…");
-    const response = await requestUrl({ url: runtimeDownloadUrl(asset), throw: false });
-    if (response.status !== 200) {
-      throw new Error(`下载失败（HTTP ${response.status}）：${runtimeDownloadUrl(asset)}`);
-    }
-    node.fs.writeFileSync(archivePath, new Uint8Array(response.arrayBuffer));
+    callbacks.onText?.(`正在下载 Node ${asset.file}…`);
+    await downloadFromMirrors(nodeDownloadUrls(asset), archivePath, {
+      onProgress: callbacks.onDownload,
+      signal: callbacks.signal,
+    });
 
-    progress?.("正在解压运行时…");
-    extractArchive(node, asset, archivePath, root);
+    callbacks.onText?.("正在解压 Node 运行时…");
+    extractArchive(node, archivePath, root, asset.format);
+
+    const extracted = node.path.join(root, asset.folder);
+    if (!node.fs.existsSync(extracted)) {
+      throw new Error(`解压后未找到 Node 目录：${asset.folder}`);
+    }
+    const target = dshNodeDir(node);
+    node.fs.rmSync(target, { recursive: true, force: true });
+    node.fs.renameSync(extracted, target);
   } finally {
-    try {
-      if (node.fs.existsSync(archivePath)) node.fs.unlinkSync(archivePath);
-    } catch {
-      /* 清理失败不影响使用 */
-    }
+    removeQuietly(node, archivePath);
   }
 
-  const status = getRuntimeStatus();
-  if (status.state !== "installed") {
-    throw new Error("解压完成，但没有找到 claude-agent-acp 可执行文件");
+  callbacks.onText?.("正在安装 DeepSeek Harness（npm 依赖较多，请稍候）…");
+  await installDshPackage(node, callbacks);
+}
+
+async function installDshPackage(node: NodeApi, callbacks: InstallCallbacks): Promise<void> {
+  const platform = node.os.platform();
+  const nodeExe = node.path.join(dshNodeDir(node), nodeExecutableName(platform));
+  const npmCli = node.path.join(dshNodeDir(node), npmCliPath(platform));
+  const appDir = node.path.join(dshRoot(node), "dsh");
+
+  if (!node.fs.existsSync(nodeExe)) throw new Error("便携 Node 安装失败：缺少 node 可执行文件");
+  if (!node.fs.existsSync(npmCli)) throw new Error("便携 Node 安装失败：缺少 npm");
+
+  let lastError: Error | null = null;
+  for (const registry of NPM_REGISTRIES) {
+    try {
+      await runNpmInstall(node, nodeExe, npmCli, appDir, registry, callbacks);
+      return;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      callbacks.onText?.(`镜像 ${registry} 失败，尝试下一个源…`);
+    }
   }
-  progress?.(status.detail);
-  return status;
+  throw lastError ?? new Error("npm 安装失败");
+}
+
+function runNpmInstall(
+  node: NodeApi,
+  nodeExe: string,
+  npmCli: string,
+  appDir: string,
+  registry: string,
+  callbacks: InstallCallbacks,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (callbacks.signal?.aborted) {
+      reject(new Error("已取消安装"));
+      return;
+    }
+
+    const child = node.childProcess.spawn(
+      nodeExe,
+      [
+        npmCli,
+        "install",
+        `${DSH_PACKAGE}@${DSH_VERSION}`,
+        "--prefix",
+        appDir,
+        "--registry",
+        registry,
+        "--no-audit",
+        "--no-fund",
+        "--loglevel",
+        "error",
+      ],
+      { cwd: dshRoot(node), env: node.process.env },
+    );
+
+    const onText = (chunk: unknown): void => {
+      const text = String(chunk).trim();
+      if (text) callbacks.onText?.(text.slice(0, 300));
+    };
+    child.stdout.on("data", onText);
+    child.stderr.on("data", onText);
+
+    const onAbort = (): void => {
+      try {
+        child.kill();
+      } catch {
+        /* 进程可能已退出 */
+      }
+      reject(new Error("已取消安装"));
+    };
+    callbacks.signal?.addEventListener("abort", onAbort, { once: true });
+
+    child.on("error", (...args) => {
+      callbacks.signal?.removeEventListener("abort", onAbort);
+      reject(args[0] as Error);
+    });
+    child.on("exit", (...args) => {
+      callbacks.signal?.removeEventListener("abort", onAbort);
+      const code = Number(args[0]);
+      if (code === 0) resolve();
+      else reject(new Error(`npm 安装失败（退出码 ${code}）`));
+    });
+  });
 }
 
 function extractArchive(
   node: NodeApi,
-  asset: RuntimeAsset,
   archivePath: string,
-  root: string,
+  dest: string,
+  format: "zip" | "tar.gz",
 ): void {
-  if (asset.format === "zip") {
-    const entries = unzipSync(node.fs.readFileSync(archivePath));
-    for (const [name, data] of Object.entries(entries)) {
-      // 跳过 macOS 的元数据目录
-      if (name.startsWith("__MACOSX/")) continue;
-      const target = node.path.join(root, name);
-      node.fs.mkdirSync(node.path.dirname(target), { recursive: true });
-      node.fs.writeFileSync(target, data);
-      if (!name.endsWith(".exe")) node.fs.chmodSync?.(target, 0o755);
-    }
+  // 优先用系统 tar（Windows 10+ / macOS / Linux 自带），避免大文件解压占内存
+  try {
+    node.childProcess.execFileSync("tar", ["-xf", archivePath, "-C", dest]);
     return;
+  } catch {
+    if (format === "tar.gz") throw new Error("无法解压 tar.gz：系统缺少 tar");
   }
 
-  // Linux 的 tar.gz 交给系统 tar（macOS / Linux 均自带）
-  node.childProcess.execFileSync("tar", ["-xzf", archivePath, "-C", root]);
+  const entries = unzipSync(node.fs.readFileSync(archivePath));
+  for (const [name, data] of Object.entries(entries)) {
+    if (name.startsWith("__MACOSX/")) continue;
+    const target = node.path.join(dest, name);
+    node.fs.mkdirSync(node.path.dirname(target), { recursive: true });
+    node.fs.writeFileSync(target, data);
+    if (!name.endsWith(".exe")) node.fs.chmodSync?.(target, 0o755);
+  }
+}
+
+function removeQuietly(node: NodeApi, filePath: string): void {
+  try {
+    if (node.fs.existsSync(filePath)) node.fs.unlinkSync(filePath);
+  } catch {
+    /* 清理失败不影响使用 */
+  }
+}
+
+export function uninstallRuntime(id: string): void {
+  const node = nodeApi();
+  if (!node) throw new Error("仅桌面端支持");
+  const dir = id === "deepseek-harness" ? dshRoot(node) : claudeDir(node);
+  node.fs.rmSync(dir, { recursive: true, force: true });
 }
 
 /** 由运行时 + 当前模型配置生成启动参数 */
 export function buildAgentLaunch(llm: LLMModuleSettings): AcpLaunchConfig {
-  const status = getRuntimeStatus();
+  const id = llm.runtimeId || "claude-code";
+  const status = getRuntimeStatus(id);
   if (status.state === "unsupported") throw new Error(status.detail);
   if (status.state !== "installed" || !status.executable) {
-    throw new Error("请先在设置面板安装 ACP 运行时");
+    throw new Error("请先在设置面板安装所选 ACP 运行时");
   }
+
+  if (id === "deepseek-harness") {
+    return {
+      command: status.executable,
+      args: [dshBinJs(nodeApi()!), "--profile", "acp"],
+      env: buildRuntimeEnv(llm, id),
+      timeoutMs: llm.acp.timeoutMs,
+    };
+  }
+
   return {
     command: status.executable,
     args: [],
-    env: buildAcpEnv(llm),
+    env: buildRuntimeEnv(llm, id),
     timeoutMs: llm.acp.timeoutMs,
   };
 }
@@ -228,17 +452,34 @@ const TEST_HOST: AcpClientHost = {
   requestPermission: async () => ({ outcome: "cancelled" }),
 };
 
-/** 启动一次 ACP 握手，验证运行时与凭证是否可用 */
+/** 启动一次 ACP 握手；DeepSeek Harness 会额外发一条最小真实请求 */
 export async function testRuntime(llm: LLMModuleSettings): Promise<string> {
+  const id = llm.runtimeId || "claude-code";
   const launch = buildAgentLaunch(llm);
+  const node = nodeApi();
+  const cwd = node?.os.homedir() ?? ".";
+
   const client = await AcpClient.start({
-    launch: { ...launch, timeoutMs: 30_000 },
-    cwd: runtimeRoot() ?? ".",
+    launch: { ...launch, timeoutMs: 60_000 },
+    cwd,
     host: TEST_HOST,
     onStderr: (text) => console.warn("[obplugin] ACP 测试:", text.trim()),
   });
+
   try {
-    return `ACP 连接成功（v${ACP_RUNTIME_VERSION}）`;
+    if (id === "deepseek-harness") {
+      const sessionId = await client.newSession(cwd);
+      for await (const update of client.prompt(sessionId, "请只回复：OK")) {
+        if (
+          update.sessionUpdate === "agent_message_chunk" &&
+          (update as { content?: { text?: string } }).content?.text
+        ) {
+          break;
+        }
+      }
+    }
+    const status = getRuntimeStatus(id);
+    return `ACP 连接成功（${status.detail}）`;
   } finally {
     client.close();
   }

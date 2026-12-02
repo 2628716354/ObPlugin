@@ -97,35 +97,131 @@ export function wikiSettingsCard(): string {
     </div>
 
     <div class="obplugin-divider"></div>
-    <div class="obplugin-section-title">ACP 代理</div>
-    <div class="obplugin-card-desc">自动下载官方运行时（Claude Code），并使用当前服务商的密钥；无需手动填写命令、参数或环境变量。仅桌面端可用。</div>
+    <div class="obplugin-section-title">运行时管理</div>
+    <div class="obplugin-card-desc">安装后自动复用当前服务商密钥；同一时间只启用一个运行时。仅桌面端可用。</div>
 
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">运行时状态</span>
+    <div class="obplugin-runtime-row">
+      <label class="obplugin-runtime-main">
+        <input
+          type="radio"
+          name="obplugin-runtime"
+          value="claude-code"
+          x-model="runtimeId"
+          x-on:change="persistRuntime"
+        />
+        <span class="obplugin-runtime-text">
+          <span class="obplugin-row-title">Claude Code</span>
+          <span class="obplugin-runtime-desc">ACP 适配器 · 支持权限确认、diff 与审计</span>
+        </span>
+      </label>
+      <span
+        class="obplugin-acp-status"
+        x-bind:data-state="claudeInstalled ? 'installed' : 'not-installed'"
+        x-text="claudeStatusText"
+      ></span>
+      <span class="obplugin-runtime-actions">
+        <button
+          class="obplugin-btn obplugin-btn--small"
+          type="button"
+          x-show="claudeInstalled === false"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="installClaude"
+        >安装</button>
+        <button
+          class="obplugin-btn obplugin-btn--small"
+          type="button"
+          x-show="claudeInstalled"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="testClaude"
+        >测试</button>
+        <button
+          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          type="button"
+          x-show="claudeInstalled"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="uninstallClaude"
+        >卸载</button>
+      </span>
+    </div>
+
+    <div class="obplugin-runtime-row">
+      <label class="obplugin-runtime-main">
+        <input
+          type="radio"
+          name="obplugin-runtime"
+          value="deepseek-harness"
+          x-model="runtimeId"
+          x-on:change="persistRuntime"
+        />
+        <span class="obplugin-runtime-text">
+          <span class="obplugin-row-title">DeepSeek Harness</span>
+          <span class="obplugin-runtime-desc">DeepSeek 官方 agent · 自动下载便携 Node</span>
+        </span>
+      </label>
+      <span
+        class="obplugin-acp-status"
+        x-bind:data-state="dshInstalled ? 'installed' : 'not-installed'"
+        x-text="dshStatusText"
+      ></span>
+      <span class="obplugin-runtime-actions">
+        <button
+          class="obplugin-btn obplugin-btn--small"
+          type="button"
+          x-show="dshInstalled === false"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="installDsh"
+        >安装</button>
+        <button
+          class="obplugin-btn obplugin-btn--small"
+          type="button"
+          x-show="dshInstalled"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="testDsh"
+        >测试</button>
+        <button
+          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          type="button"
+          x-show="dshInstalled"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="uninstallDsh"
+        >卸载</button>
+      </span>
+    </div>
+
+    <div class="obplugin-runtime-row obplugin-runtime-row--muted">
+      <div class="obplugin-runtime-main">
+        <span class="obplugin-runtime-text">
+          <span class="obplugin-row-title">Codex CLI · Gemini CLI · Qwen Code</span>
+          <span class="obplugin-runtime-desc">CLI 传输层已就绪，后续版本开放安装</span>
+        </span>
       </div>
-      <span class="obplugin-acp-status" x-bind:data-state="acpStatusState" x-text="acpStatusText"></span>
+      <span class="obplugin-acp-status" data-state="not-installed">即将支持</span>
+    </div>
+
+    <div class="obplugin-runtime-progress" x-show="runtimeProgressVisible">
+      <div class="obplugin-progress-track">
+        <div class="obplugin-progress-fill" x-bind:style="runtimeProgressStyle"></div>
+      </div>
+      <div class="obplugin-progress-row">
+        <span class="obplugin-progress-text" x-text="runtimeProgressText"></span>
+        <button
+          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          type="button"
+          x-show="runtimeCanCancel"
+          x-on:click="cancelRuntime"
+        >取消</button>
+      </div>
     </div>
 
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">启用 ACP</span>
+        <span class="obplugin-help" data-tip="启用后对话改由所选运行时处理；未安装时无法启用">?</span>
       </div>
       <label class="obplugin-switch">
         <input type="checkbox" x-model="acpEnabled" x-on:change="persistAcpMode" />
         <span class="obplugin-slider"></span>
       </label>
     </div>
-
-    <div class="obplugin-actions">
-      <button class="obplugin-btn" type="button" x-bind:disabled="acpInstallDisabled" x-on:click="installAcp">
-        <span x-text="acpBusy ? '处理中…' : '一键安装运行时'"></span>
-      </button>
-      <button class="obplugin-btn obplugin-btn--secondary" type="button" x-bind:disabled="acpTestDisabled" x-on:click="testAcp">
-        <span>测试 ACP</span>
-      </button>
-    </div>
-
-    <div class="obplugin-card-desc" x-show="acpDetail" x-text="acpDetail"></div>
   </div>`;
 }

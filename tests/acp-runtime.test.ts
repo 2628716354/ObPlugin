@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   ACP_RUNTIME_TAG,
   buildAcpEnv,
+  buildRuntimeEnv,
+  nodeDownloadUrls,
+  resolveNodeAsset,
   resolveRuntimeAsset,
   runtimeDownloadUrl,
   runtimeExecutableName,
@@ -77,5 +80,33 @@ describe("ACP 环境变量自动注入", () => {
       llmWith("deepseek", { deepseek: "sk-ds" }, { acp: { env: "ANTHROPIC_MODEL=custom-model" } }),
     );
     expect(env.ANTHROPIC_MODEL).toBe("custom-model");
+  });
+
+  it("DeepSeek Harness 注入 DEEPSEEK_API_KEY 并关闭遥测", () => {
+    const env = buildRuntimeEnv(llmWith("deepseek", { deepseek: "sk-ds" }), "deepseek-harness");
+    expect(env.DEEPSEEK_API_KEY).toBe("sk-ds");
+    expect(env.DSH_TELEMETRY_MODE).toBe("DISABLED");
+  });
+});
+
+describe("DeepSeek Harness 便携 Node 资源", () => {
+  it("按平台映射 Node 压缩包", () => {
+    expect(resolveNodeAsset("win32", "x64")).toMatchObject({
+      file: "node-v22.20.0-win-x64.zip",
+      folder: "node-v22.20.0-win-x64",
+      format: "zip",
+    });
+    expect(resolveNodeAsset("darwin", "arm64")?.file).toBe(
+      "node-v22.20.0-darwin-arm64.tar.gz",
+    );
+    expect(resolveNodeAsset("linux", "x64")?.format).toBe("tar.gz");
+    expect(resolveNodeAsset("freebsd", "x64")).toBeNull();
+  });
+
+  it("镜像列表包含国内源并指向固定版本", () => {
+    const asset = resolveNodeAsset("win32", "x64")!;
+    const urls = nodeDownloadUrls(asset);
+    expect(urls[0]).toContain("cdn.npmmirror.com");
+    expect(urls.every((url) => url.includes("/v22.20.0/"))).toBe(true);
   });
 });

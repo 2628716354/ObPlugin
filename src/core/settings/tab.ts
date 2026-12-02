@@ -13,10 +13,12 @@ import {
   type LLMPreset,
 } from "../../features/wiki/llm/presets";
 import { testConnection } from "../../features/wiki/llm/health";
+import { getRuntimeDefinition } from "../../features/wiki/runtime/agent";
 import {
   getRuntimeStatus,
   installRuntime,
   testRuntime,
+  uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import type { ConflictMode } from "./config";
@@ -52,12 +54,16 @@ interface SettingsState {
   llmSystemPrompt: string;
   /** LLM：全局策略与 ACP 运行时状态 */
   acpEnabled: boolean;
-  acpStatusText: string;
-  acpStatusState: "unsupported" | "not-installed" | "installed";
-  acpDetail: string;
-  acpBusy: boolean;
-  acpInstallDisabled: boolean;
-  acpTestDisabled: boolean;
+  runtimeId: string;
+  runtimeBusy: boolean;
+  claudeInstalled: boolean;
+  claudeStatusText: string;
+  dshInstalled: boolean;
+  dshStatusText: string;
+  runtimeProgressVisible: boolean;
+  runtimeProgressStyle: string;
+  runtimeProgressText: string;
+  runtimeCanCancel: boolean;
   writePolicy: PolicyMode;
   terminalPolicy: PolicyMode;
   wikiRoot: string;
@@ -76,9 +82,18 @@ interface SettingsState {
   testLlm(): Promise<void>;
   openAdvancedSettings(): void;
   persistAcpMode(): Promise<void>;
-  refreshAcpStatus(): void;
-  installAcp(): Promise<void>;
-  testAcp(): Promise<void>;
+  persistRuntime(): Promise<void>;
+  refreshRuntimes(): void;
+  startInstall(id: string): Promise<void>;
+  runTest(id: string): Promise<void>;
+  removeRuntime(id: string): void;
+  installClaude(): Promise<void>;
+  installDsh(): Promise<void>;
+  testClaude(): Promise<void>;
+  testDsh(): Promise<void>;
+  uninstallClaude(): void;
+  uninstallDsh(): void;
+  cancelRuntime(): void;
   persistPolicies(): Promise<void>;
 }
 
@@ -111,6 +126,9 @@ export class ObPluginSettingTab extends PluginSettingTab {
     const currentVersion = plugin.manifest.version;
     const llm = plugin.settings.llm;
     const activeApi = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
+    // 运行时安装/取消在闭包里共享，避免把 AbortController 放进 Alpine 响应式状态
+    let activeAbort: AbortController | null = null;
+    let lastProgressAt = 0;
 
     return {
       badge: `v${currentVersion}`,
@@ -133,12 +151,16 @@ export class ObPluginSettingTab extends PluginSettingTab {
       llmContextBudget: llm.contextTokenBudget,
       llmSystemPrompt: llm.systemPrompt,
       acpEnabled: llm.mode === "acp",
-      acpStatusText: "尚未检测",
-      acpStatusState: "unsupported",
-      acpDetail: "",
-      acpBusy: false,
-      acpInstallDisabled: true,
-      acpTestDisabled: true,
+      runtimeId: llm.runtimeId,
+      runtimeBusy: false,
+      claudeInstalled: false,
+      claudeStatusText: "尚未检测",
+      dshInstalled: false,
+      dshStatusText: "尚未检测",
+      runtimeProgressVisible: false,
+      runtimeProgressStyle: "width: 0%",
+      runtimeProgressText: "",
+      runtimeCanCancel: false,
       writePolicy: llm.writePolicy,
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
@@ -149,7 +171,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           plugin.settings.autoCheckUpdates = value;
           void plugin.saveSettings();
         });
-        this.refreshAcpStatus();
+        this.refreshRuntimes();
       },
 
       async check(this: SettingsState): Promise<void> {
@@ -344,74 +366,169 @@ export class ObPluginSettingTab extends PluginSettingTab {
         }).open();
       },
 
-      /** 启用/关闭 ACP；未安装运行时不允许开启 */
+      /** 启用/关闭 ACP；当前运行时未安装时不允许开启 */
       async persistAcpMode(this: SettingsState): Promise<void> {
-        if (this.acpEnabled && this.acpStatusState !== "installed") {
-          this.acpEnabled = false;
-          new Notice("请先安装 ACP 运行时，再启用 ACP");
-          return;
+        if (this.acpEnabled) {
+          const status = getRuntimeStatus(this.runtimeId);
+          if (status.state !== "installed") {
+            this.acpEnabled = false;
+            new Notice("请先安装所选 ACP 运行时，再启用 ACP");
+            return;
+          }
         }
         plugin.settings.llm.mode = this.acpEnabled ? "acp" : "api";
         await plugin.saveSettings();
         new Notice(this.acpEnabled ? "已启用 ACP 代理" : "已切换为 API 直连", 3000);
       },
 
-      /** 刷新运行时状态与按钮可用性 */
-      refreshAcpStatus(this: SettingsState): void {
-        const status = getRuntimeStatus();
-        this.acpStatusState = status.state;
-        this.acpStatusText = status.detail;
-        this.acpInstallDisabled = this.acpBusy || status.state !== "not-installed";
-        this.acpTestDisabled = this.acpBusy || status.state !== "installed";
+      /** 切换当前运行时 */
+      async persistRuntime(this: SettingsState): Promise<void> {
+        plugin.settings.llm.runtimeId = this.runtimeId;
+        await plugin.saveSettings();
       },
 
-      /** 一键下载并安装官方独立运行时 */
-      async installAcp(this: SettingsState): Promise<void> {
-        if (this.acpBusy) return;
-        this.acpBusy = true;
-        this.acpInstallDisabled = true;
-        this.acpTestDisabled = true;
-        this.acpDetail = "正在准备下载…";
+      /** 刷新两个可安装运行时的状态 */
+      refreshRuntimes(this: SettingsState): void {
+        const claude = getRuntimeStatus("claude-code");
+        this.claudeInstalled = claude.state === "installed";
+        this.claudeStatusText = claude.detail;
+
+        const dsh = getRuntimeStatus("deepseek-harness");
+        this.dshInstalled = dsh.state === "installed";
+        this.dshStatusText = dsh.detail;
+      },
+
+      /** 安装指定运行时，带下载进度 */
+      async startInstall(this: SettingsState, id: string): Promise<void> {
+        if (this.runtimeBusy) return;
+
+        const status = getRuntimeStatus(id);
+        const label = getRuntimeDefinition(id)?.name ?? id;
+        if (status.state === "installed") {
+          new Notice(`${label} 已安装`);
+          return;
+        }
+        if (status.state === "unsupported") {
+          new Notice(status.detail);
+          return;
+        }
+
+        this.runtimeBusy = true;
+        this.runtimeProgressVisible = true;
+        this.runtimeCanCancel = true;
+        this.runtimeProgressText = "准备下载…";
+        this.runtimeProgressStyle = "width: 0%";
+
+        const controller = new AbortController();
+        activeAbort = controller;
 
         try {
-          const status = await installRuntime((text) => {
-            this.acpDetail = text;
+          const result = await installRuntime(id, {
+            signal: controller.signal,
+            onText: (text) => {
+              this.runtimeProgressText = text;
+            },
+            onDownload: (progress) => {
+              const now = Date.now();
+              if (now - lastProgressAt < 120) return;
+              lastProgressAt = now;
+              const loadedMb = (progress.loaded / 1048576).toFixed(1);
+              if (progress.total > 0) {
+                const percent = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+                this.runtimeProgressStyle = `width: ${percent}%`;
+                this.runtimeProgressText = `已下载 ${loadedMb} / ${(
+                  progress.total / 1048576
+                ).toFixed(1)} MB（${percent}%）`;
+              } else {
+                this.runtimeProgressText = `已下载 ${loadedMb} MB`;
+              }
+            },
           });
-          this.acpStatusState = status.state;
-          this.acpStatusText = status.detail;
-          this.acpDetail = status.detail;
-          new Notice(`ACP 运行时已安装：${status.detail}`, 5000);
+          this.runtimeProgressStyle = "width: 100%";
+          this.runtimeProgressText = result.detail;
+          new Notice(`${label} 安装完成：${result.detail}`, 5000);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          this.acpDetail = `安装失败：${message}`;
-          this.acpStatusText = "安装失败";
-          new Notice(`ACP 运行时安装失败：${message}`, 12000);
+          this.runtimeProgressText = controller.signal.aborted
+            ? "已取消安装"
+            : `安装失败：${message}`;
+          new Notice(`${label} 安装失败：${message}`, 12000);
         } finally {
-          this.acpBusy = false;
-          this.refreshAcpStatus();
+          activeAbort = null;
+          this.runtimeBusy = false;
+          this.runtimeCanCancel = false;
+          this.refreshRuntimes();
         }
       },
 
       /** 启动一次 ACP 握手，验证运行时与凭证 */
-      async testAcp(this: SettingsState): Promise<void> {
-        if (this.acpBusy) return;
-        this.acpBusy = true;
-        this.acpInstallDisabled = true;
-        this.acpTestDisabled = true;
-        this.acpDetail = "正在测试 ACP…";
+      async runTest(this: SettingsState, id: string): Promise<void> {
+        if (this.runtimeBusy) return;
+
+        const status = getRuntimeStatus(id);
+        if (status.state !== "installed") {
+          new Notice("请先安装该运行时");
+          return;
+        }
+
+        this.runtimeBusy = true;
+        this.runtimeProgressVisible = true;
+        this.runtimeCanCancel = false;
+        this.runtimeProgressText = "正在测试 ACP…";
+        this.runtimeProgressStyle = "width: 30%";
 
         try {
-          const message = await testRuntime(plugin.settings.llm);
-          this.acpDetail = message;
+          const message = await testRuntime({ ...plugin.settings.llm, runtimeId: id });
+          this.runtimeProgressStyle = "width: 100%";
+          this.runtimeProgressText = message;
           new Notice(message, 5000);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          this.acpDetail = `测试失败：${message}`;
+          this.runtimeProgressText = `测试失败：${message}`;
           new Notice(`ACP 测试失败：${message}`, 12000);
         } finally {
-          this.acpBusy = false;
-          this.refreshAcpStatus();
+          this.runtimeBusy = false;
+          this.refreshRuntimes();
         }
+      },
+
+      /** 卸载指定运行时 */
+      removeRuntime(this: SettingsState, id: string): void {
+        if (this.runtimeBusy) return;
+        if (getRuntimeStatus(id).state !== "installed") return;
+        uninstallRuntime(id);
+        this.runtimeProgressVisible = false;
+        this.runtimeProgressText = "";
+        this.refreshRuntimes();
+        new Notice("已卸载运行时", 3000);
+      },
+
+      async installClaude(this: SettingsState): Promise<void> {
+        await this.startInstall("claude-code");
+      },
+
+      async installDsh(this: SettingsState): Promise<void> {
+        await this.startInstall("deepseek-harness");
+      },
+
+      async testClaude(this: SettingsState): Promise<void> {
+        await this.runTest("claude-code");
+      },
+
+      async testDsh(this: SettingsState): Promise<void> {
+        await this.runTest("deepseek-harness");
+      },
+
+      uninstallClaude(this: SettingsState): void {
+        this.removeRuntime("claude-code");
+      },
+
+      uninstallDsh(this: SettingsState): void {
+        this.removeRuntime("deepseek-harness");
+      },
+
+      cancelRuntime(): void {
+        activeAbort?.abort();
       },
 
       async persistPolicies(this: SettingsState): Promise<void> {
