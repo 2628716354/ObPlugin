@@ -34,6 +34,8 @@ const DIFF_PREVIEW_LIMIT = 8000;
 export interface AcpControllerOptions {
   app: App;
   plugin: FeatureHost;
+  /** 指定运行时；为空时使用全局设置 */
+  runtimeId?: string;
 }
 
 export class AcpController {
@@ -56,8 +58,11 @@ export class AcpController {
     }
 
     const llm = this.options.plugin.settings.llm;
-    const launch = buildAgentLaunch(llm);
+    const runtimeId = this.options.runtimeId || llm.runtimeId;
+    const launch = buildAgentLaunch(llm, runtimeId);
+    // DeepSeek Harness 允许直接复用官方客户端的凭证；其它运行时必须显式配置密钥
     if (
+      runtimeId !== "deepseek-harness" &&
       !launch.env.ANTHROPIC_API_KEY &&
       !launch.env.OPENAI_API_KEY &&
       !launch.env.DEEPSEEK_API_KEY

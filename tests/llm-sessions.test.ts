@@ -103,4 +103,34 @@ describe("SessionStore", () => {
     expect(SessionStore.fromSnapshot(null).list()).toEqual([]);
     expect(SessionStore.fromSnapshot("broken").active()).toBeNull();
   });
+
+  it("会话各自记住后端并在快照中恢复", () => {
+    const store = createStore();
+    const first = store.create(undefined, "api:deepseek");
+    const second = store.create(undefined, "acp:deepseek-harness");
+
+    store.setBackend(first.id, "acp:claude-code");
+    expect(store.get(first.id)?.backend).toBe("acp:claude-code");
+    expect(store.get(second.id)?.backend).toBe("acp:deepseek-harness");
+
+    const fork = store.fork(first.id, 0);
+    expect(fork?.backend).toBe("acp:claude-code");
+
+    const restored = SessionStore.fromSnapshot(JSON.parse(JSON.stringify(store.toSnapshot())));
+    expect(restored.get(first.id)?.backend).toBe("acp:claude-code");
+    expect(restored.get(second.id)?.backend).toBe("acp:deepseek-harness");
+  });
+
+  it("非法后端 id 在恢复时被忽略", () => {
+    const restored = SessionStore.fromSnapshot({
+      sessions: [
+        { id: "a", backend: "invalid" },
+        { id: "b", backend: "api:" },
+        { id: "c", backend: "acp:claude-code" },
+      ],
+    });
+    expect(restored.get("a")?.backend).toBeUndefined();
+    expect(restored.get("b")?.backend).toBeUndefined();
+    expect(restored.get("c")?.backend).toBe("acp:claude-code");
+  });
 });

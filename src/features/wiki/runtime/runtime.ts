@@ -615,9 +615,9 @@ export function openRuntimeDirectory(id: string): Promise<void> {
   });
 }
 
-/** 由运行时 + 当前模型配置生成启动参数 */
-export function buildAgentLaunch(llm: LLMModuleSettings): AcpLaunchConfig {
-  const id = llm.runtimeId || "claude-code";
+/** 由运行时 + 当前模型配置生成启动参数；runtimeId 可覆盖全局选择 */
+export function buildAgentLaunch(llm: LLMModuleSettings, runtimeId?: string): AcpLaunchConfig {
+  const id = runtimeId || llm.runtimeId || "claude-code";
   const status = getRuntimeStatus(id);
   if (status.state === "unsupported") throw new Error(status.detail);
   if (status.state !== "installed" || !status.executable) {

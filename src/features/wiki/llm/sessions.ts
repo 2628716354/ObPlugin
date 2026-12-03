@@ -12,6 +12,8 @@ export interface ChatSession {
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
+  /** 本会话使用的后端，如 `api:deepseek` / `acp:deepseek-harness`；为空时跟随全局设置 */
+  backend?: string;
   /** 由哪个会话分支而来（可选） */
   forkFrom?: { sessionId: string; messageIndex: number };
 }
@@ -87,6 +89,10 @@ function normalizeSession(value: unknown): ChatSession | null {
     messages,
   };
 
+  if (typeof data.backend === "string" && /^(api|acp):[A-Za-z0-9._-]+$/.test(data.backend)) {
+    session.backend = data.backend;
+  }
+
   const fork = data.forkFrom;
   if (fork !== null && typeof fork === "object" && !Array.isArray(fork)) {
     const record = fork as Record<string, unknown>;
@@ -156,7 +162,7 @@ export class SessionStore {
     return true;
   }
 
-  create(title = DEFAULT_SESSION_TITLE): ChatSession {
+  create(title = DEFAULT_SESSION_TITLE, backend?: string): ChatSession {
     const timestamp = this.now();
     const session: ChatSession = {
       id: this.makeId(),
@@ -165,9 +171,18 @@ export class SessionStore {
       updatedAt: timestamp,
       messages: [],
     };
+    if (backend) session.backend = backend;
     this.sessions.unshift(session);
     this.activeId = session.id;
     return session;
+  }
+
+  /** 记录本会话选择的后端；下一条消息生效 */
+  setBackend(id: string, backend: string): void {
+    const session = this.get(id);
+    if (!session) return;
+    session.backend = backend;
+    session.updatedAt = this.now();
   }
 
   rename(id: string, title: string): void {

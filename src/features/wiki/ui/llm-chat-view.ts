@@ -11,15 +11,28 @@
  */
 import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
+import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
+import {
+  backendLabel,
+  defaultBackendId,
+  hasApiKey,
+  makeBackendId,
+  parseBackendId,
+  resolveApiBackend,
+  sessionBackendId,
+  type ApiBackendConfig,
+} from "../llm/backend";
 import { buildContext } from "../llm/context";
+import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import type { ChatMessage, ChatRole } from "../llm/types";
-import type { LLMModuleSettings } from "../../../core/settings/config";
 import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
 import { selectQueryContext } from "../logic/query";
 import { parseSlashCommand, SLASH_HELP, type ParsedSlashCommand } from "../logic/slash";
+import { RUNTIMES } from "../runtime/agent";
+import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
 import { ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
 import { WikiService } from "./wiki-service";
@@ -45,6 +58,7 @@ export class LlmChatView extends ItemView {
   private streamTimer: number | null = null;
   private streamingEl: HTMLElement | null = null;
   private acp: AcpController | null = null;
+  private acpControllers = new Map<string, AcpController>();
   private stopped = false;
   private readonly wiki: WikiService;
 
@@ -53,6 +67,9 @@ export class LlmChatView extends ItemView {
   private composerEl: HTMLTextAreaElement | null = null;
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
+  private backendSelect: HTMLSelectElement | null = null;
+  /** 还没有会话时先记住下拉选择，创建会话后写入 */
+  private draftBackend: string | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: FeatureHost) {
     super(leaf);
@@ -80,7 +97,8 @@ export class LlmChatView extends ItemView {
 
   async onClose(): Promise<void> {
     this.abortController?.abort();
-    this.acp?.close();
+    for (const controller of this.acpControllers.values()) controller.close();
+    this.acpControllers.clear();
     this.acp = null;
     await this.saveSessions();
     await super.onClose();
@@ -95,7 +113,7 @@ export class LlmChatView extends ItemView {
     this.sessionSelect = toolbar.createEl("select", { cls: "dropdown obplugin-chat-sessions" });
     this.sessionSelect.addEventListener("change", () => {
       this.store.setActive(this.sessionSelect?.value ?? "");
-      this.renderMessages();
+      this.renderAll();
       void this.saveSessions();
     });
 
@@ -121,8 +139,16 @@ export class LlmChatView extends ItemView {
     });
 
     const composerActions = composer.createDiv({ cls: "obplugin-chat-composer-actions" });
-    this.createButton(composerActions, "附加笔记", () => this.pickNote());
-    this.sendButton = composerActions.createEl("button", { cls: "obplugin-btn", text: "发送" });
+
+    this.backendSelect = composerActions.createEl("select", {
+      cls: "dropdown obplugin-chat-backend",
+      attr: { "aria-label": "选择对话后端" },
+    });
+    this.backendSelect.addEventListener("change", () => this.onBackendChange());
+
+    const buttons = composerActions.createDiv({ cls: "obplugin-chat-composer-buttons" });
+    this.createButton(buttons, "附加笔记", () => this.pickNote());
+    this.sendButton = buttons.createEl("button", { cls: "obplugin-btn", text: "发送" });
     this.sendButton.addEventListener("click", () => {
       if (this.streaming) this.stop();
       else void this.send();
@@ -143,9 +169,93 @@ export class LlmChatView extends ItemView {
 
   private renderAll(): void {
     this.renderSessionOptions();
+    this.renderBackendOptions();
     this.renderMessages();
     this.renderContext();
     this.updateSendButton();
+  }
+
+  /** 当前会话（或草稿）选择的后端 id */
+  private currentBackendId(): string {
+    const llm = this.plugin.settings.llm;
+    return sessionBackendId(
+      this.store.active()?.backend ?? this.draftBackend ?? undefined,
+      llm,
+    );
+  }
+
+  /**
+   * 重建后端下拉：
+   * - 直连只列出已配置密钥的服务商；
+   * - ACP 运行时全部列出，未安装/仅桌面端会标注。
+   */
+  private renderBackendOptions(): void {
+    const select = this.backendSelect;
+    if (!select) return;
+
+    const llm = this.plugin.settings.llm;
+    const current = this.currentBackendId();
+    select.empty();
+    const added = new Set<string>();
+
+    const apiIds = (["deepseek", "openai", "anthropic", "custom"] as LLMPreset[]).filter(
+      (preset) => hasApiKey(llm, preset),
+    );
+    if (apiIds.length > 0 || parseBackendId(current)?.kind === "api") {
+      const group = select.createEl("optgroup", { attr: { label: "直连" } });
+      for (const preset of apiIds) {
+        const id = makeBackendId("api", preset);
+        const option = group.createEl("option", { text: backendLabel(id) });
+        option.value = id;
+        added.add(id);
+      }
+    }
+
+    if (RUNTIMES.length > 0 || parseBackendId(current)?.kind === "acp") {
+      const group = select.createEl("optgroup", { attr: { label: "ACP 代理" } });
+      for (const runtime of RUNTIMES) {
+        const id = makeBackendId("acp", runtime.id);
+        const status = getRuntimeStatus(runtime.id);
+        const suffix = !runtime.installable
+          ? "（即将支持）"
+          : status.state === "installed"
+            ? ""
+            : status.state === "unsupported"
+              ? "（仅桌面端）"
+              : "（未安装）";
+        const option = group.createEl("option", { text: `${backendLabel(id)}${suffix}` });
+        option.value = id;
+        option.disabled = !runtime.installable || status.state === "unsupported";
+        added.add(id);
+      }
+    }
+
+    // 历史选择可能已不可用（例如密钥被删除），保留展示但不允许选中
+    if (!added.has(current)) {
+      const ref = parseBackendId(current);
+      const group =
+        ref?.kind === "acp"
+          ? select.querySelector<HTMLOptGroupElement>('optgroup[label="ACP 代理"]')
+          : select.querySelector<HTMLOptGroupElement>('optgroup[label="直连"]');
+      const target = group ?? select;
+      const option = target.createEl("option", { text: `${backendLabel(current)}（不可用）` });
+      option.value = current;
+      option.disabled = true;
+    }
+
+    select.value = current;
+  }
+
+  private onBackendChange(): void {
+    const value = this.backendSelect?.value;
+    if (!value) return;
+
+    const session = this.store.active();
+    if (session) this.store.setBackend(session.id, value);
+    else this.draftBackend = value;
+    void this.saveSessions();
+    this.renderBackendOptions();
+    new Notice(`已切换为 ${backendLabel(value)}，下一条消息生效`, 2500);
   }
 
   private renderSessionOptions(): void {
@@ -272,7 +382,12 @@ export class LlmChatView extends ItemView {
     }
 
     let session = this.store.active();
-    if (!session) session = this.store.create();
+    if (!session) {
+      session = this.store.create(undefined, this.currentBackendId());
+      this.draftBackend = null;
+    } else {
+      this.store.setBackend(session.id, this.currentBackendId());
+    }
     this.store.append(session.id, { role: "user", content: text });
     // 先渲染用户消息，即使随后因缺少配置而提前返回也能看到输入内容
     this.renderAll();
@@ -287,23 +402,31 @@ export class LlmChatView extends ItemView {
       return;
     }
 
-    if (llm.mode === "acp") {
+    const backendId = sessionBackendId(session.backend, llm);
+    const backend = parseBackendId(backendId);
+    if (!backend) {
+      new Notice("当前会话的后端无效，请重新选择");
+      return;
+    }
+
+    if (backend.kind === "acp") {
       const contextText = await this.buildAttachedContext(last.content);
       const prompt = [llm.systemPrompt.trim(), contextText, last.content]
         .filter(Boolean)
         .join("\n\n");
       const assistant = this.store.append(session.id, { role: "assistant", content: "" });
       if (!assistant) return;
-      await this.streamAcp(assistant, prompt);
+      await this.streamAcp(assistant, prompt, backend.id);
       return;
     }
 
-    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
-    if (!api.apiKey.trim()) {
-      new Notice("请先在设置面板填写 API Key");
+    const preset = isPreset(backend.id) ? backend.id : llm.preset;
+    const api = resolveApiBackend(llm, preset);
+    if (!api.key) {
+      new Notice(`请先在设置面板为「${backendLabel(backendId)}」配置 API Key`);
       return;
     }
-    if (!api.baseUrl.trim() || !api.model.trim()) {
+    if (!api.api.baseUrl.trim() || !api.api.model.trim()) {
       new Notice("请先在设置面板填写 Base URL 与模型");
       return;
     }
@@ -322,14 +445,19 @@ export class LlmChatView extends ItemView {
 
     const assistant = this.store.append(session.id, { role: "assistant", content: "" });
     if (!assistant) return;
-    await this.streamApi(assistant, trimmed, llm);
+    await this.streamApi(assistant, trimmed, llm, api);
   }
 
   // ---------- Wiki 斜杠命令 ----------
 
   private async handleSlash(command: ParsedSlashCommand, raw: string): Promise<void> {
     let session = this.store.active();
-    if (!session) session = this.store.create();
+    if (!session) {
+      session = this.store.create(undefined, this.currentBackendId());
+      this.draftBackend = null;
+    } else {
+      this.store.setBackend(session.id, this.currentBackendId());
+    }
     this.store.append(session.id, { role: "user", content: raw });
     this.renderAll();
 
@@ -469,15 +597,18 @@ export class LlmChatView extends ItemView {
     const assistant = this.store.append(session.id, { role: "assistant", content: "" });
     if (!assistant) return "";
     const llm = this.plugin.settings.llm;
+    const backendId = sessionBackendId(session.backend, llm);
+    const backend = parseBackendId(backendId);
 
-    if (llm.mode === "acp") {
-      await this.streamAcp(assistant, prompt);
+    if (backend?.kind === "acp") {
+      await this.streamAcp(assistant, prompt, backend.id);
       return assistant.content;
     }
 
-    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
-    if (!api.apiKey.trim() || !api.baseUrl.trim() || !api.model.trim()) {
-      assistant.content = "请先在设置面板填写 API Key、Base URL 与模型。";
+    const preset = backend && isPreset(backend.id) ? backend.id : llm.preset;
+    const api = resolveApiBackend(llm, preset);
+    if (!api.key || !api.api.baseUrl.trim() || !api.api.model.trim()) {
+      assistant.content = `请先在设置面板为「${backendLabel(backendId)}」配置 API Key、Base URL 与模型。`;
       this.renderMessages();
       return assistant.content;
     }
@@ -487,7 +618,7 @@ export class LlmChatView extends ItemView {
       messages.push({ role: "system", content: llm.systemPrompt.trim() });
     }
     messages.push({ role: "user", content: prompt });
-    await this.streamApi(assistant, buildContext(messages, llm.contextTokenBudget), llm);
+    await this.streamApi(assistant, buildContext(messages, llm.contextTokenBudget), llm, api);
     return assistant.content;
   }
 
@@ -525,16 +656,16 @@ export class LlmChatView extends ItemView {
     assistant: ChatMessage,
     messages: ChatMessage[],
     llm: LLMModuleSettings,
+    backend: ApiBackendConfig,
   ): Promise<void> {
     const controller = this.beginStreaming();
-    const api = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
 
     try {
-      for await (const event of createProvider(llm.provider).stream({
+      for await (const event of createProvider(backend.provider).stream({
         messages,
-        model: api.model.trim(),
-        apiKey: api.apiKey.trim(),
-        baseUrl: api.baseUrl.trim(),
+        model: backend.api.model.trim(),
+        apiKey: backend.key,
+        baseUrl: backend.api.baseUrl.trim(),
         temperature: llm.temperature,
         maxTokens: llm.maxTokens,
         signal: controller.signal,
@@ -558,23 +689,39 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  private async streamAcp(assistant: ChatMessage, prompt: string): Promise<void> {
+  private async streamAcp(
+    assistant: ChatMessage,
+    prompt: string,
+    runtimeId: string,
+  ): Promise<void> {
     this.beginStreaming();
     try {
-      if (!this.acp) {
-        this.acp = new AcpController({ app: this.app, plugin: this.plugin });
+      let controller = this.acpControllers.get(runtimeId);
+      if (!controller) {
+        controller = new AcpController({
+          app: this.app,
+          plugin: this.plugin,
+          runtimeId,
+        });
+        this.acpControllers.set(runtimeId, controller);
       }
-      for await (const update of this.acp.prompt(prompt)) {
+      this.acp = controller;
+      for await (const update of controller.prompt(prompt)) {
         this.applyAcpUpdate(assistant, update);
       }
     } catch (error) {
+      this.acpControllers.delete(runtimeId);
+      this.acp = null;
       if (!this.stopped) {
         const message = errorMessage(error);
         assistant.content += `\n\n> ACP 请求失败：${message}`;
         new Notice(`ACP 请求失败：${message}`, 10000);
       }
     } finally {
-      if (this.stopped) this.acp = null;
+      if (this.stopped) {
+        this.acpControllers.delete(runtimeId);
+        this.acp = null;
+      }
       this.finishStream(assistant, "（ACP 未返回内容）");
     }
   }
@@ -639,6 +786,8 @@ export class LlmChatView extends ItemView {
     this.stopped = true;
     this.abortController?.abort();
     this.acp?.stop();
+    for (const controller of this.acpControllers.values()) controller.close();
+    this.acpControllers.clear();
     this.acp = null;
   }
 
@@ -681,7 +830,10 @@ export class LlmChatView extends ItemView {
       new Notice("请先停止当前回复");
       return;
     }
-    this.store.create();
+    const backend =
+      this.backendSelect?.value || this.draftBackend || defaultBackendId(this.plugin.settings.llm);
+    this.store.create(undefined, backend);
+    this.draftBackend = null;
     this.renderAll();
     void this.saveSessions();
     this.composerEl?.focus();

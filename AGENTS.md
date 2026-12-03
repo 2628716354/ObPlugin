@@ -60,6 +60,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
 - **LLM 协议层不依赖 obsidian / DOM**：`src/features/wiki/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/features/wiki/ui/` 出现
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
+- **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
@@ -105,7 +106,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
 | `src/features/wiki/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
 | `src/features/wiki/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
-| `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、快照序列化（纯内存，持久化由视图负责） |
+| `src/features/wiki/llm/backend.ts` | 会话级后端 id（`api:<preset>` / `acp:<runtimeId>`）解析、标签、直连可用性与请求参数解析（纯逻辑） |
+| `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、后端记忆、快照序列化（纯内存，持久化由视图负责） |
 | `src/features/wiki/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
 | `src/features/wiki/llm/audit.ts` | 审计事件 JSONL 序列化（writer 注入） |
 | `src/features/wiki/llm/acp/types.ts` | ACP 协议类型、JSON-RPC 错误码、终端/权限/宿主接口 |
@@ -124,7 +126,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助 |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效） |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |

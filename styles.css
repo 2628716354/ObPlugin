@@ -812,6 +812,18 @@
   gap: var(--size-4-2);
 }
 
+.obplugin-chat-composer-buttons {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-left: auto;
+}
+
+.obplugin-chat-backend {
+  max-width: 220px;
+  font-size: var(--font-ui-smaller);
+}
+
 .obplugin-chat-modal-actions {
   display: flex;
   justify-content: flex-end;
