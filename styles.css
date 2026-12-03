@@ -687,7 +687,7 @@
 .obplugin-chat {
   height: 100%;
   gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-2) var(--size-4-3);
+  padding: var(--size-2-2) var(--size-2-2) var(--size-4-3);
   overflow: hidden;
 }
 
@@ -819,7 +819,7 @@
 }
 
 .obplugin-chat-composer {
-  padding: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-2-2);
   background-color: transparent;
 }
 
