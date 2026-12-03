@@ -734,23 +734,55 @@
 }
 
 .obplugin-chat-composer {
+  padding: var(--size-4-2);
+  background-color: transparent;
+}
+
+.obplugin-chat-composer-card {
   display: flex;
   flex-direction: column;
   gap: var(--size-2-2);
-  padding: var(--size-4-2);
+  padding: 10px 10px 8px;
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background-color: var(--background-secondary);
+  border-radius: 12px;
+  background-color: var(--background-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.obplugin-chat-composer-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--size-2-2);
 }
 
 .obplugin-chat-context {
   display: flex;
   gap: var(--size-2-2);
   flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
 }
 
 .obplugin-chat-context--empty {
   display: none;
+}
+
+.obplugin-chat-addfile {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-addfile:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 
 .obplugin-chat-chip {
@@ -761,7 +793,7 @@
   padding: 2px 6px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
-  background-color: var(--background-primary);
+  background-color: var(--background-secondary);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
@@ -788,40 +820,108 @@
 
 .obplugin-chat-input {
   width: 100%;
-  min-height: 64px;
-  max-height: 200px;
-  padding: 6px 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background-color: var(--background-primary);
+  min-height: 72px;
+  max-height: 220px;
+  padding: 4px 2px;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
   color: var(--text-normal);
   font-family: inherit;
-  font-size: var(--font-ui-small);
-  resize: vertical;
+  font-size: var(--font-ui-medium);
+  line-height: 1.55;
+  resize: none;
+  box-shadow: none;
 }
 
 .obplugin-chat-input:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+.obplugin-chat-composer-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-chat-model {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.obplugin-chat-backend {
+  appearance: none;
+  -webkit-appearance: none;
+  max-width: 220px;
+  height: 32px;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-backend:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-chat-backend:focus {
   border-color: var(--interactive-accent);
   outline: none;
 }
 
-.obplugin-chat-composer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--size-4-2);
+.obplugin-chat-model-caret {
+  position: absolute;
+  right: 10px;
+  pointer-events: none;
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
-.obplugin-chat-composer-buttons {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
+.obplugin-chat-tokens {
   margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background-color: var(--background-secondary);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
 }
 
-.obplugin-chat-backend {
-  max-width: 220px;
-  font-size: var(--font-ui-smaller);
+.obplugin-chat-send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: 18px;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-send:hover {
+  background-color: var(--interactive-accent-hover);
+}
+
+.obplugin-chat-send.obplugin-chat-stop {
+  background-color: var(--background-modifier-error);
+  color: var(--text-error);
 }
 
 .obplugin-chat-modal-actions {

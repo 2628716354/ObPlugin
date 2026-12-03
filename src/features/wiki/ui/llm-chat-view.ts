@@ -23,7 +23,7 @@ import {
   sessionBackendId,
   type ApiBackendConfig,
 } from "../llm/backend";
-import { buildContext } from "../llm/context";
+import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
@@ -49,6 +49,10 @@ const ROLE_LABELS: Record<ChatRole, string> = {
   assistant: "助手",
 };
 
+function formatTokenCount(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+}
+
 export class LlmChatView extends ItemView {
   private readonly plugin: FeatureHost;
   private store = new SessionStore();
@@ -68,6 +72,7 @@ export class LlmChatView extends ItemView {
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
   private backendSelect: HTMLSelectElement | null = null;
+  private tokensEl: HTMLElement | null = null;
   /** 还没有会话时先记住下拉选择，创建会话后写入 */
   private draftBackend: string | null = null;
 
@@ -126,8 +131,18 @@ export class LlmChatView extends ItemView {
     this.messagesEl = root.createDiv({ cls: "obplugin-chat-messages" });
 
     const composer = root.createDiv({ cls: "obplugin-chat-composer" });
-    this.contextEl = composer.createDiv({ cls: "obplugin-chat-context" });
-    this.composerEl = composer.createEl("textarea", { cls: "obplugin-chat-input" });
+    const card = composer.createDiv({ cls: "obplugin-chat-composer-card" });
+
+    const top = card.createDiv({ cls: "obplugin-chat-composer-top" });
+    this.contextEl = top.createDiv({ cls: "obplugin-chat-context" });
+    const addFile = top.createEl("button", {
+      cls: "obplugin-chat-addfile",
+      text: "＋ 附加笔记",
+      type: "button",
+    });
+    addFile.addEventListener("click", () => this.pickNote());
+
+    this.composerEl = card.createEl("textarea", { cls: "obplugin-chat-input" });
     this.composerEl.placeholder =
       "输入问题，Enter 发送，Shift+Enter 换行；@[[笔记]] 引用笔记，/help 查看 Wiki 命令";
     this.composerEl.rows = 3;
@@ -138,17 +153,21 @@ export class LlmChatView extends ItemView {
       }
     });
 
-    const composerActions = composer.createDiv({ cls: "obplugin-chat-composer-actions" });
-
-    this.backendSelect = composerActions.createEl("select", {
+    const footer = card.createDiv({ cls: "obplugin-chat-composer-footer" });
+    const model = footer.createDiv({ cls: "obplugin-chat-model" });
+    this.backendSelect = model.createEl("select", {
       cls: "dropdown obplugin-chat-backend",
-      attr: { "aria-label": "选择对话后端" },
     });
+    this.backendSelect.setAttribute("aria-label", "选择对话后端");
     this.backendSelect.addEventListener("change", () => this.onBackendChange());
+    model.createSpan({ cls: "obplugin-chat-model-caret", text: "▾" });
 
-    const buttons = composerActions.createDiv({ cls: "obplugin-chat-composer-buttons" });
-    this.createButton(buttons, "附加笔记", () => this.pickNote());
-    this.sendButton = buttons.createEl("button", { cls: "obplugin-btn", text: "发送" });
+    this.tokensEl = footer.createDiv({ cls: "obplugin-chat-tokens" });
+    this.sendButton = footer.createEl("button", {
+      cls: "obplugin-chat-send",
+      type: "button",
+    });
+    this.sendButton.setAttribute("aria-label", "发送");
     this.sendButton.addEventListener("click", () => {
       if (this.streaming) this.stop();
       else void this.send();
@@ -172,7 +191,18 @@ export class LlmChatView extends ItemView {
     this.renderBackendOptions();
     this.renderMessages();
     this.renderContext();
+    this.renderTokenUsage();
     this.updateSendButton();
+  }
+
+  private renderTokenUsage(): void {
+    if (!this.tokensEl) return;
+    const llm = this.plugin.settings.llm;
+    let used = estimateTokens(llm.systemPrompt ?? "");
+    for (const message of this.store.active()?.messages ?? []) {
+      used += estimateTokens(message.content);
+    }
+    this.tokensEl.setText(`${formatTokenCount(used)} / ${formatTokenCount(llm.contextTokenBudget)}`);
   }
 
   /** 当前会话（或草稿）选择的后端 id */
@@ -211,21 +241,15 @@ export class LlmChatView extends ItemView {
       }
     }
 
-    if (RUNTIMES.length > 0 || parseBackendId(current)?.kind === "acp") {
+    const installed = RUNTIMES.filter(
+      (runtime) => runtime.installable && getRuntimeStatus(runtime.id).state === "installed",
+    );
+    if (installed.length > 0 || parseBackendId(current)?.kind === "acp") {
       const group = select.createEl("optgroup", { attr: { label: "ACP 代理" } });
-      for (const runtime of RUNTIMES) {
+      for (const runtime of installed) {
         const id = makeBackendId("acp", runtime.id);
-        const status = getRuntimeStatus(runtime.id);
-        const suffix = !runtime.installable
-          ? "（即将支持）"
-          : status.state === "installed"
-            ? ""
-            : status.state === "unsupported"
-              ? "（仅桌面端）"
-              : "（未安装）";
-        const option = group.createEl("option", { text: `${backendLabel(id)}${suffix}` });
+        const option = group.createEl("option", { text: backendLabel(id) });
         option.value = id;
-        option.disabled = !runtime.installable || status.state === "unsupported";
         added.add(id);
       }
     }
@@ -358,7 +382,8 @@ export class LlmChatView extends ItemView {
 
   private updateSendButton(): void {
     if (!this.sendButton) return;
-    this.sendButton.setText(this.streaming ? "停止" : "发送");
+    this.sendButton.setText(this.streaming ? "■" : "↑");
+    this.sendButton.setAttribute("aria-label", this.streaming ? "停止" : "发送");
     this.sendButton.toggleClass("obplugin-chat-stop", this.streaming);
   }
 
@@ -649,6 +674,7 @@ export class LlmChatView extends ItemView {
     }
     this.updateSendButton();
     this.renderMessages();
+    this.renderTokenUsage();
     void this.saveSessions();
   }
 
