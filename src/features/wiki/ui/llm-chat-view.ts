@@ -821,7 +821,7 @@ export class LlmChatView extends ItemView {
       button.type = "button";
       button.className = "obplugin-chat-diff-btn";
       setTooltip(button, "查看本次改动");
-      setIcon(button, "git-compare");
+      setIcon(button, "eye");
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -833,11 +833,25 @@ export class LlmChatView extends ItemView {
         new DiffModal(this.app, memoryChange.path, memoryChange.before, memoryChange.after).open();
       });
 
-      // 图标放到列表项最前面，再用 CSS 定位到圆点左侧
       if (item) {
         item.classList.add("obplugin-chat-diff-item");
         item.parentElement?.classList.add("obplugin-chat-diff-list");
+        item.parentElement?.closest("li")?.classList.add("obplugin-chat-diff-group");
         item.insertBefore(button, item.firstChild);
+
+        // 把链接后的「（新建） +N / -M」收进右侧标记，避免标题换行时标记单独成行
+        const meta = document.createElement("span");
+        meta.className = "obplugin-chat-diff-meta";
+        let cursor = anchor.nextSibling;
+        while (cursor) {
+          const next = cursor.nextSibling;
+          if (cursor.nodeType === Node.ELEMENT_NODE && (cursor as Element).tagName !== "CODE") {
+            break;
+          }
+          meta.appendChild(cursor);
+          cursor = next;
+        }
+        if (meta.childNodes.length > 0) item.appendChild(meta);
       } else {
         anchor.insertAdjacentElement("afterend", button);
       }
