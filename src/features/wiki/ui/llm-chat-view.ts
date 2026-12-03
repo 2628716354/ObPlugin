@@ -28,7 +28,14 @@ import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
+import {
+  ARCHIVE_PROMPT,
+  archiveFileName,
+  buildArchiveTranscript,
+  renderArchiveNote,
+} from "../logic/archive";
 import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
+import { joinVaultPath, wikiDir } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
 import {
   parseSlashCommand,
@@ -109,6 +116,8 @@ export class LlmChatView extends ItemView {
   private statSpeedEl: HTMLElement | null = null;
   private statCacheEl: HTMLElement | null = null;
   private statContextEl: HTMLElement | null = null;
+  private archiveButton: HTMLButtonElement | null = null;
+  private archiving = false;
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
@@ -276,6 +285,13 @@ export class LlmChatView extends ItemView {
     this.statSpeedEl = this.createStat(row, "gauge");
     this.statCacheEl = this.createStat(row, "database");
     this.statContextEl = this.createStat(row, "pie-chart");
+
+    const archive = row.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
+    archive.setAttribute("aria-label", "归档并新开");
+    archive.setAttribute("title", "总结当前会话，归档到 Wiki 原始素材，并新建会话");
+    setIcon(archive, "archive");
+    archive.addEventListener("click", () => void this.archiveSession());
+    this.archiveButton = archive;
   }
 
   private createStat(parent: HTMLElement, icon: string): HTMLSpanElement {
@@ -721,6 +737,134 @@ export class LlmChatView extends ItemView {
     const assistant = this.store.append(session.id, { role: "assistant", content: "" });
     if (!assistant) return;
     await this.streamApi(assistant, trimmed, llm, api);
+  }
+
+  // ---------- 归档对话 ----------
+
+  /**
+   * 把当前会话总结成精华，写入 `<wikiRoot>/raw/`，删除旧会话并新建一个
+   * 自带归档笔记上下文的会话。
+   */
+  private async archiveSession(): Promise<void> {
+    if (this.archiving) return;
+    if (this.streaming) {
+      new Notice("请先停止当前生成，再归档对话");
+      return;
+    }
+    const session = this.store.active();
+    if (!session || session.messages.length === 0) {
+      new Notice("当前会话还没有可归档的内容");
+      return;
+    }
+
+    this.archiving = true;
+    if (this.archiveButton) this.archiveButton.disabled = true;
+    const notice = new Notice("正在总结对话…", 0);
+    try {
+      const backendId = this.currentBackendId();
+      const summary = await this.summarizeSession(session);
+      if (!summary) throw new Error("模型没有返回总结内容");
+
+      const at = Date.now();
+      const messageCount = session.messages.length;
+      await this.wiki.ensure();
+      const path = joinVaultPath(
+        wikiDir(this.wiki.root(), "raw"),
+        archiveFileName(session.title, at),
+      );
+      const content = renderArchiveNote({ title: session.title, summary, at, messageCount });
+      const file = await this.app.vault.create(path, content);
+      await this.wiki.appendLog("archive", `${session.title} → ${path}`);
+
+      this.statsBySession.delete(session.id);
+      this.store.remove(session.id);
+      this.store.create(undefined, backendId);
+      this.draftBackend = null;
+      this.attached = [file];
+
+      // 归档意味着开启全新上下文：关掉 ACP 代理会话，避免新会话仍记着旧对话
+      for (const controller of this.acpControllers.values()) controller.close();
+      this.acpControllers.clear();
+      this.acp = null;
+
+      this.renderAll();
+      void this.saveSessions();
+      new Notice(`已归档到 ${path}，并新建会话`, 8000);
+    } catch (error) {
+      new Notice(`归档失败：${errorMessage(error)}`, 10000);
+    } finally {
+      notice.hide();
+      this.archiving = false;
+      if (this.archiveButton) this.archiveButton.disabled = false;
+    }
+  }
+
+  /** 用当前会话的后端生成精华总结；不写入会话消息 */
+  private async summarizeSession(session: ChatSession): Promise<string> {
+    const llm = this.plugin.settings.llm;
+    const backendId = sessionBackendId(session.backend, llm);
+    const backend = parseBackendId(backendId);
+    if (!backend) throw new Error("当前会话的后端无效，请重新选择");
+
+    // 预算内保留最近的消息，避免把整段历史原样灌给模型
+    const kept = buildContext(
+      session.messages.filter((message) => message.content.trim()),
+      llm.contextTokenBudget,
+    );
+    const transcript = buildArchiveTranscript(kept);
+    if (!transcript) throw new Error("没有可总结的对话内容");
+    const prompt = `${ARCHIVE_PROMPT}\n\n${transcript}`;
+    let text = "";
+
+    if (backend.kind === "acp") {
+      text = await this.collectAcpSummary(backend.id, prompt);
+    } else {
+      const preset = isPreset(backend.id) ? backend.id : llm.preset;
+      const api = resolveApiBackend(llm, preset);
+      if (!api.key) {
+        throw new Error(`请先在设置面板为「${backendLabel(backendId)}」配置 API Key`);
+      }
+      for await (const event of createProvider(api.provider).stream({
+        messages: [
+          { role: "system", content: llm.systemPrompt },
+          { role: "user", content: prompt },
+        ],
+        model: api.api.model.trim(),
+        apiKey: api.key,
+        baseUrl: api.api.baseUrl.trim(),
+        temperature: 0.3,
+        maxTokens: Math.min(llm.maxTokens, 4096),
+      })) {
+        if (event.type === "text") text += event.text;
+        else if (event.type === "error") throw new Error(event.message);
+      }
+    }
+
+    return stripAgentNoise(text).trim();
+  }
+
+  private async collectAcpSummary(runtimeId: string, prompt: string): Promise<string> {
+    let controller = this.acpControllers.get(runtimeId);
+    if (!controller) {
+      controller = new AcpController({ app: this.app, plugin: this.plugin, runtimeId });
+      this.acpControllers.set(runtimeId, controller);
+    }
+
+    let text = "";
+    try {
+      for await (const update of controller.prompt(prompt)) {
+        if (update.sessionUpdate !== "agent_message_chunk") continue;
+        const content = update.content as { type?: unknown; text?: unknown } | undefined;
+        if (content && content.type === "text" && typeof content.text === "string") {
+          text += content.text;
+        }
+      }
+    } catch (error) {
+      this.acpControllers.delete(runtimeId);
+      this.acp = null;
+      throw error;
+    }
+    return text;
   }
 
   // ---------- Wiki 斜杠命令 ----------

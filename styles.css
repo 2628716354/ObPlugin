@@ -888,6 +888,37 @@
   color: var(--text-faint);
 }
 
+.obplugin-chat-archive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background-color: transparent;
+  color: var(--text-faint);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-archive svg {
+  width: 14px;
+  height: 14px;
+}
+
+.obplugin-chat-archive:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-chat-archive:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .obplugin-chat-composer-footer {
   display: flex;
   align-items: center;
