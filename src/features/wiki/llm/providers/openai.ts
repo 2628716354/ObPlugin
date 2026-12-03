@@ -65,7 +65,11 @@ export class OpenAIProvider implements LLMProvider {
         },
         body: JSON.stringify({
           model: request.model,
-          messages: request.messages,
+          // 只发送协议字段，避免把本地消息元数据（如 kind）带给接口
+          messages: request.messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          })),
           temperature: request.temperature,
           max_tokens: request.maxTokens,
           stream: true,

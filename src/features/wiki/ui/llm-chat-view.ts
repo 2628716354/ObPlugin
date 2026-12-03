@@ -735,7 +735,12 @@ export class LlmChatView extends ItemView {
       content.setText(message.content);
     }
 
-    if (message.role === "assistant" && message.content && !this.streaming) {
+    if (
+      message.role === "assistant" &&
+      message.content &&
+      !this.streaming &&
+      message.kind !== "ingest"
+    ) {
       const actions = row.createDiv({ cls: "obplugin-chat-msg-actions" });
       this.createMessageButton(actions, "复制", () => void this.copy(message.content));
       this.createMessageButton(actions, "插入", () => this.insert(message.content));
@@ -1211,8 +1216,12 @@ export class LlmChatView extends ItemView {
     await this.runQuery(session, command.arg);
   }
 
-  private finishLocal(session: ChatSession, content: string): void {
-    this.store.append(session.id, { role: "assistant", content });
+  private finishLocal(session: ChatSession, content: string, kind?: "ingest"): void {
+    this.store.append(session.id, {
+      role: "assistant",
+      content,
+      ...(kind ? { kind } : {}),
+    });
     this.renderMessages();
     this.scrollToBottom();
     void this.saveSessions();
@@ -1314,6 +1323,7 @@ export class LlmChatView extends ItemView {
       this.finishLocal(
         session,
         "找不到要整理的笔记。用法：`/ingest` 批量处理 raw，或 `/ingest [[笔记]]` 指定 raw 下的单篇。",
+        "ingest",
       );
       return null;
     }
@@ -1321,6 +1331,7 @@ export class LlmChatView extends ItemView {
       this.finishLocal(
         session,
         `只能整理 \`${rawBase}/\` 下的素材。请先把「${note.basename}」放进该目录，或直接运行 \`/ingest\` 批量处理。`,
+        "ingest",
       );
       return null;
     }
@@ -1328,6 +1339,7 @@ export class LlmChatView extends ItemView {
     const progress = this.store.append(session.id, {
       role: "assistant",
       content: `正在整理：${note.path}`,
+      kind: "ingest",
     });
     if (!progress) return null;
     this.renderMessages();
@@ -1565,11 +1577,16 @@ export class LlmChatView extends ItemView {
       this.finishLocal(
         session,
         `\`${wikiDir(this.wiki.root(), "raw")}\` 里没有待整理的 .md 素材。`,
+        "ingest",
       );
       return null;
     }
 
-    const progress = this.store.append(session.id, { role: "assistant", content: "" });
+    const progress = this.store.append(session.id, {
+      role: "assistant",
+      content: "",
+      kind: "ingest",
+    });
     if (!progress) return null;
     this.renderMessages();
 

@@ -31,6 +31,8 @@ export type ChatRole = "system" | "user" | "assistant";
 export interface ChatMessage {
   role: ChatRole;
   content: string;
+  /** ingest 结果等本地工具消息：不展示复制 / 插入 / 重新生成 */
+  kind?: "ingest";
 }
 
 /** 一次请求的 token 用量；具体字段由各协议尽量填充 */

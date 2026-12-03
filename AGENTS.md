@@ -65,6 +65,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面链接旁追加「查看改动」：优先用落盘的 Git 记录（`ingest-history.json` 里的 pre/post hash + `git diff`，重启后仍可用），非 Git 仓库退回内存快照（`ingestChanges`，最多 20 条，重开面板后失效）
+- **ingest 结果不提供复制 / 插入 / 重新生成**：素材已被消化并移到 legacy，重新生成没有意义。`ChatMessage.kind = "ingest"` 会随会话持久化（`sessions.ts`），渲染时隐藏这三个动作；OpenAI 兼容请求只发送 `role` / `content`，不要把 `kind` 带给接口
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。

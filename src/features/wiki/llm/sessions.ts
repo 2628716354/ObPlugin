@@ -68,7 +68,11 @@ function normalizeSession(value: unknown): ChatSession | null {
             isRole((item as Record<string, unknown>).role) &&
             typeof (item as Record<string, unknown>).content === "string",
         )
-        .map((item) => ({ role: item.role, content: item.content }))
+        .map((item) => {
+          const message: ChatMessage = { role: item.role, content: item.content };
+          if ((item as Record<string, unknown>).kind === "ingest") message.kind = "ingest";
+          return message;
+        })
     : [];
 
   const createdAt = typeof data.createdAt === "number" && Number.isFinite(data.createdAt)
@@ -230,7 +234,11 @@ export class SessionStore {
     if (!session) return null;
 
     const firstUser = message.role === "user" && !session.messages.some((item) => item.role === "user");
-    const stored: ChatMessage = { role: message.role, content: message.content };
+    const stored: ChatMessage = {
+      role: message.role,
+      content: message.content,
+      ...(message.kind ? { kind: message.kind } : {}),
+    };
     session.messages.push(stored);
     session.updatedAt = this.now();
     if (firstUser && session.title === DEFAULT_SESSION_TITLE) {
