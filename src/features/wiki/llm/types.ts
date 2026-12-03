@@ -33,9 +33,22 @@ export interface ChatMessage {
   content: string;
 }
 
-/** 流式输出的最小事件集：增量文本、结束、错误 */
+/** 一次请求的 token 用量；具体字段由各协议尽量填充 */
+export interface StreamUsage {
+  /** prompt（输入）总 token 数 */
+  promptTokens?: number;
+  /** 本次生成的 token 数 */
+  completionTokens?: number;
+  /** 命中缓存的 prompt token 数（DeepSeek prompt_cache_hit_tokens / Anthropic cache_read_input_tokens） */
+  cacheHitTokens?: number;
+  /** 未命中缓存的 prompt token 数（DeepSeek prompt_cache_miss_tokens） */
+  cacheMissTokens?: number;
+}
+
+/** 流式输出的最小事件集：增量文本、用量、结束、错误 */
 export type StreamEvent =
   | { type: "text"; text: string }
+  | { type: "usage"; usage: StreamUsage }
   | { type: "done" }
   | { type: "error"; message: string };
 

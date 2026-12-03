@@ -26,7 +26,8 @@ import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
 import { SessionStore, type ChatSession } from "../llm/sessions";
-import type { ChatMessage, ChatRole } from "../llm/types";
+import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
+import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
 import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
 import { selectQueryContext } from "../logic/query";
 import {
@@ -76,6 +77,14 @@ function stripAgentNoise(text: string): string {
   return kept.join("\n\n").trim();
 }
 
+/** 最近一次回复的统计数据，按会话各存一份 */
+interface SessionStats {
+  speed: number | null;
+  usage: StreamUsage;
+  /** 后端是否可能提供 usage；ACP 运行时不提供缓存统计 */
+  cacheSupported: boolean;
+}
+
 export class LlmChatView extends ItemView {
   private readonly plugin: FeatureHost;
   private store = new SessionStore();
@@ -97,9 +106,18 @@ export class LlmChatView extends ItemView {
   private backendButton: HTMLButtonElement | null = null;
   private backendMenu: HTMLElement | null = null;
   private tokensEl: HTMLElement | null = null;
+  private statSpeedEl: HTMLElement | null = null;
+  private statCacheEl: HTMLElement | null = null;
+  private statContextEl: HTMLElement | null = null;
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
+  /** 正在流式生成时的实时统计；结束后存入 statsBySession */
+  private liveStats: SessionStats | null = null;
+  private statsSessionId: string | null = null;
+  private statsBySession = new Map<string, SessionStats>();
+  private streamStartedAt = 0;
+  private firstTokenAt = 0;
   /** 还没有会话时先记住下拉选择，创建会话后写入 */
   private draftBackend: string | null = null;
 
@@ -214,6 +232,8 @@ export class LlmChatView extends ItemView {
     });
     this.composerEl.addEventListener("input", () => this.updateSlashSuggestions());
 
+    this.buildStatsRow(card);
+
     const footer = card.createDiv({ cls: "obplugin-chat-composer-footer" });
     this.contextEl = footer.createDiv({ cls: "obplugin-chat-context" });
     this.tokensEl = footer.createDiv({ cls: "obplugin-chat-tokens" });
@@ -246,17 +266,76 @@ export class LlmChatView extends ItemView {
     this.renderMessages();
     this.renderContext();
     this.renderTokenUsage();
+    this.renderStats();
     this.updateSendButton();
+  }
+
+  /** 输入框与底部按钮之间的状态条：吞吐 / 缓存命中 / 上下文占比 */
+  private buildStatsRow(card: HTMLElement): void {
+    const row = card.createDiv({ cls: "obplugin-chat-stats" });
+    this.statSpeedEl = this.createStat(row, "gauge");
+    this.statCacheEl = this.createStat(row, "database");
+    this.statContextEl = this.createStat(row, "pie-chart");
+  }
+
+  private createStat(parent: HTMLElement, icon: string): HTMLSpanElement {
+    const item = parent.createDiv({ cls: "obplugin-chat-stat" });
+    const iconEl = item.createSpan({ cls: "obplugin-chat-stat-icon" });
+    setIcon(iconEl, icon);
+    return item.createSpan({ cls: "obplugin-chat-stat-value" });
   }
 
   private renderTokenUsage(): void {
     if (!this.tokensEl) return;
+    const { used, budget } = this.contextUsage();
+    this.tokensEl.setText(`${formatTokenCount(used)} / ${formatTokenCount(budget)}`);
+  }
+
+  /** 当前会话的上下文估算：系统提示词 + 全部消息 */
+  private contextUsage(): { used: number; budget: number; ratio: number } {
     const llm = this.plugin.settings.llm;
     let used = estimateTokens(llm.systemPrompt ?? "");
     for (const message of this.store.active()?.messages ?? []) {
       used += estimateTokens(message.content);
     }
-    this.tokensEl.setText(`${formatTokenCount(used)} / ${formatTokenCount(llm.contextTokenBudget)}`);
+    return {
+      used,
+      budget: llm.contextTokenBudget,
+      ratio: contextRatio(used, llm.contextTokenBudget),
+    };
+  }
+
+  private renderStats(): void {
+    if (!this.statSpeedEl || !this.statCacheEl || !this.statContextEl) return;
+    const sessionId = this.store.active()?.id ?? "";
+    const stats = this.liveStats ?? this.statsBySession.get(sessionId);
+
+    this.statSpeedEl.setText(stats?.speed ? `${Math.round(stats.speed)} tok/s` : "— tok/s");
+    this.statSpeedEl.setAttribute("title", "最近一次回复的生成速度（估算）");
+
+    if (!stats) {
+      this.statCacheEl.setText("缓存 —");
+      this.statCacheEl.setAttribute("title", "发送一次请求后显示缓存命中率");
+    } else if (!stats.cacheSupported) {
+      this.statCacheEl.setText("缓存 —");
+      this.statCacheEl.setAttribute("title", "ACP 运行时不回传 usage，无法统计缓存命中率");
+    } else {
+      const rate = cacheHitRate(stats.usage);
+      this.statCacheEl.setText(rate === null ? "缓存 —" : `缓存 ${Math.round(rate * 100)}%`);
+      this.statCacheEl.setAttribute(
+        "title",
+        rate === null
+          ? "本次响应没有返回 usage"
+          : `命中 ${formatTokenCount(stats.usage.cacheHitTokens ?? 0)} / ${formatTokenCount(stats.usage.promptTokens ?? 0)} tokens`,
+      );
+    }
+
+    const { used, budget, ratio } = this.contextUsage();
+    this.statContextEl.setText(`${Math.round(ratio * 100)}%`);
+    this.statContextEl.setAttribute(
+      "title",
+      `上下文约 ${formatTokenCount(used)} / ${formatTokenCount(budget)} tokens`,
+    );
   }
 
   /** 当前会话（或草稿）选择的后端 id */
@@ -820,11 +899,15 @@ export class LlmChatView extends ItemView {
 
   // ---------- 流式实现 ----------
 
-  private beginStreaming(): AbortController {
+  private beginStreaming(cacheSupported: boolean): AbortController {
     const controller = new AbortController();
     this.abortController = controller;
     this.stopped = false;
     this.streaming = true;
+    this.liveStats = { speed: null, usage: {}, cacheSupported };
+    this.statsSessionId = this.store.active()?.id ?? null;
+    this.streamStartedAt = Date.now();
+    this.firstTokenAt = 0;
     this.updateSendButton();
     this.renderAll();
     this.captureStreamingEl();
@@ -836,6 +919,7 @@ export class LlmChatView extends ItemView {
     if (!assistant.content.trim()) {
       assistant.content = this.stopped ? "（已停止生成）" : emptyText;
     }
+    this.finalizeStats(assistant.content);
     this.streaming = false;
     this.stopped = false;
     this.abortController = null;
@@ -847,7 +931,22 @@ export class LlmChatView extends ItemView {
     this.updateSendButton();
     this.renderMessages();
     this.renderTokenUsage();
+    this.renderStats();
     void this.saveSessions();
+  }
+
+  /** 按实际 output token 或文本估算结算吞吐，并把本次统计记到会话上 */
+  private finalizeStats(content: string): void {
+    const stats = this.liveStats;
+    if (!stats) return;
+
+    const tokens = stats.usage.completionTokens ?? estimateTokens(content);
+    const speed = tokensPerSecond(tokens, Date.now() - (this.firstTokenAt || this.streamStartedAt));
+    if (speed !== null) stats.speed = speed;
+
+    if (this.statsSessionId) this.statsBySession.set(this.statsSessionId, stats);
+    this.liveStats = null;
+    this.statsSessionId = null;
   }
 
   private async streamApi(
@@ -856,7 +955,7 @@ export class LlmChatView extends ItemView {
     llm: LLMModuleSettings,
     backend: ApiBackendConfig,
   ): Promise<void> {
-    const controller = this.beginStreaming();
+    const controller = this.beginStreaming(true);
 
     try {
       for await (const event of createProvider(backend.provider).stream({
@@ -869,8 +968,13 @@ export class LlmChatView extends ItemView {
         signal: controller.signal,
       })) {
         if (event.type === "text") {
+          if (!this.firstTokenAt) this.firstTokenAt = Date.now();
           assistant.content += event.text;
           this.scheduleStreamRender();
+        } else if (event.type === "usage") {
+          if (this.liveStats) {
+            this.liveStats.usage = { ...this.liveStats.usage, ...event.usage };
+          }
         } else if (event.type === "error") {
           assistant.content += `\n\n> 请求失败：${event.message}`;
           new Notice(`LLM 请求失败：${event.message}`, 8000);
@@ -892,7 +996,7 @@ export class LlmChatView extends ItemView {
     prompt: string,
     runtimeId: string,
   ): Promise<void> {
-    this.beginStreaming();
+    this.beginStreaming(false);
     try {
       let controller = this.acpControllers.get(runtimeId);
       if (!controller) {
@@ -929,6 +1033,7 @@ export class LlmChatView extends ItemView {
       case "agent_message_chunk": {
         const content = update.content as { type?: unknown; text?: unknown } | undefined;
         if (content && content.type === "text" && typeof content.text === "string") {
+          if (!this.firstTokenAt) this.firstTokenAt = Date.now();
           assistant.content += content.text;
           this.scheduleStreamRender();
         }
@@ -975,9 +1080,21 @@ export class LlmChatView extends ItemView {
       this.streamTimer = null;
       const session = this.store.active();
       const last = session?.messages[session.messages.length - 1];
-      if (this.streamingEl && last) this.streamingEl.setText(last.content);
+      if (this.streamingEl && last) {
+        this.streamingEl.setText(last.content);
+        this.updateLiveSpeed(last.content);
+      }
       this.scrollToBottom();
     }, 50);
+  }
+
+  /** 流式过程中持续刷新吞吐；样本不足时保留上一次值 */
+  private updateLiveSpeed(content: string): void {
+    if (!this.liveStats || !this.firstTokenAt) return;
+    const speed = tokensPerSecond(estimateTokens(content), Date.now() - this.firstTokenAt);
+    if (speed === null) return;
+    this.liveStats.speed = speed;
+    this.renderStats();
   }
 
   private stop(): void {

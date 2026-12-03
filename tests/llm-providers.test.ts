@@ -79,6 +79,39 @@ describe("OpenAIProvider", () => {
     expect(body.messages).toHaveLength(2);
   });
 
+  it("解析末尾 usage 与缓存命中 token", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+      streamResponse([
+        'data: {"choices":[{"delta":{"content":"好"}}]}\n\n',
+        'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_cache_hit_tokens":60,"prompt_cache_miss_tokens":40}}\n\n',
+        "data: [DONE]\n\n",
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events = await collect(new OpenAIProvider().stream(baseRequest));
+
+    expect(events).toEqual([
+      { type: "text", text: "好" },
+      {
+        type: "usage",
+        usage: {
+          promptTokens: 100,
+          completionTokens: 20,
+          cacheHitTokens: 60,
+          cacheMissTokens: 40,
+        },
+      },
+      { type: "done" },
+    ]);
+
+    const [, init] = fetchMock.mock.calls[0];
+    const body = JSON.parse(init.body as string) as {
+      stream_options?: { include_usage?: boolean };
+    };
+    expect(body.stream_options).toEqual({ include_usage: true });
+  });
+
   it("非 2xx 响应转成 error 事件", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => errorResponse(401, "bad key")));
 
@@ -110,5 +143,31 @@ describe("AnthropicProvider", () => {
     };
     expect(body.system).toBe("你是助手");
     expect(body.messages).toEqual([{ role: "user", content: "你好" }]);
+  });
+
+  it("从 message_start / message_delta 解析用量与缓存", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, _init: RequestInit) =>
+        streamResponse([
+          'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":85}}}\n\n',
+          'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}\n\n',
+          'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":30}}\n\n',
+          'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+        ]),
+      ),
+    );
+
+    const events = await collect(new AnthropicProvider().stream(baseRequest));
+    expect(events.filter((event) => event.type === "usage")).toEqual([
+      {
+        type: "usage",
+        usage: { promptTokens: 100, completionTokens: undefined, cacheHitTokens: 85 },
+      },
+      {
+        type: "usage",
+        usage: { promptTokens: undefined, completionTokens: 30, cacheHitTokens: undefined },
+      },
+    ]);
   });
 });

@@ -6,10 +6,19 @@ import { describeError, joinUrl, readErrorMessage } from "../http";
 import { iterateSSE, type SSEMessage } from "../sse";
 import type { LLMProvider, StreamEvent, StreamRequest } from "../types";
 
+interface AnthropicUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+}
+
 interface AnthropicStreamPayload {
   type?: string;
   delta?: { type?: string; text?: string };
   error?: { message?: string };
+  message?: { usage?: AnthropicUsage };
+  usage?: AnthropicUsage;
 }
 
 function toEvent(message: SSEMessage): StreamEvent | "done" | null {
@@ -28,6 +37,27 @@ function toEvent(message: SSEMessage): StreamEvent | "done" | null {
   if (type === "content_block_delta") {
     const text = payload.delta?.text;
     if (typeof text === "string" && text) return { type: "text", text };
+  }
+
+  // message_start 带输入与缓存用量，message_delta 带累计输出 token
+  const usage = payload.usage ?? payload.message?.usage;
+  if (usage) {
+    const hasPrompt =
+      usage.input_tokens !== undefined ||
+      usage.cache_creation_input_tokens !== undefined ||
+      usage.cache_read_input_tokens !== undefined;
+    return {
+      type: "usage",
+      usage: {
+        promptTokens: hasPrompt
+          ? (usage.input_tokens ?? 0) +
+            (usage.cache_creation_input_tokens ?? 0) +
+            (usage.cache_read_input_tokens ?? 0)
+          : undefined,
+        completionTokens: usage.output_tokens,
+        cacheHitTokens: usage.cache_read_input_tokens,
+      },
+    };
   }
   return null;
 }
