@@ -47,7 +47,7 @@ import {
 import { RUNTIMES } from "../runtime/agent";
 import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
-import { ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
+import { BranchModal, ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
 import { WikiService } from "./wiki-service";
 
 export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
@@ -191,15 +191,15 @@ export class LlmChatView extends ItemView {
     });
 
     const toolbarActions = toolbar.createDiv({ cls: "obplugin-chat-toolbar-actions" });
-    this.createButton(toolbarActions, "新建", () => this.newSession(), "新建一个空白会话");
-    this.createButton(toolbarActions, "重命名", () => this.renameSession(), "重命名当前会话");
-    this.createButton(
+    this.createIconButton(toolbarActions, "plus", "新建会话", () => this.newSession());
+    this.createIconButton(toolbarActions, "pencil", "重命名会话", () => this.renameSession());
+    this.createIconButton(
       toolbarActions,
-      "分支",
+      "git-branch",
+      "从选中的消息开始分支",
       () => this.forkSession(),
-      "复制当前会话（含全部消息）为一个独立分支，之后互不影响",
     );
-    this.createButton(toolbarActions, "删除", () => this.deleteSession(), "删除当前会话");
+    this.createIconButton(toolbarActions, "trash-2", "删除会话", () => this.deleteSession(), true);
 
     this.messagesEl = root.createDiv({ cls: "obplugin-chat-messages" });
 
@@ -268,18 +268,17 @@ export class LlmChatView extends ItemView {
     });
   }
 
-  private createButton(
+  private createIconButton(
     parent: HTMLElement,
-    label: string,
+    icon: string,
+    tooltip: string,
     handler: () => void,
-    tooltip?: string,
+    danger = false,
   ): HTMLButtonElement {
-    const button = parent.createEl("button", {
-      cls: "obplugin-chat-btn",
-      text: label,
-      type: "button",
-    });
-    if (tooltip) setTooltip(button, tooltip);
+    const button = parent.createEl("button", { cls: "obplugin-chat-icon-btn", type: "button" });
+    if (danger) button.addClass("is-danger");
+    setTooltip(button, tooltip);
+    setIcon(button, icon);
     button.addEventListener("click", handler);
     return button;
   }
@@ -1348,9 +1347,25 @@ export class LlmChatView extends ItemView {
       new Notice("当前会话没有可分支的内容");
       return;
     }
-    this.store.fork(session.id, session.messages.length);
-    this.renderAll();
-    void this.saveSessions();
+
+    const points = session.messages
+      .map((message, index) => ({ message, index }))
+      .filter(({ message }) => message.role !== "system" && message.content.trim())
+      .map(({ message, index }) => ({
+        index,
+        role: message.role as "user" | "assistant",
+        preview: message.content.replace(/\s+/g, " ").trim().slice(0, 80),
+      }));
+    if (points.length === 0) {
+      new Notice("当前会话没有可分支的内容");
+      return;
+    }
+
+    new BranchModal(this.app, points, (cut) => {
+      this.store.fork(session.id, cut);
+      this.renderAll();
+      void this.saveSessions();
+    }).open();
   }
 
   private async regenerate(index: number): Promise<void> {

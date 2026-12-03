@@ -144,6 +144,51 @@ export class ApprovalModal extends Modal {
   }
 }
 
+/** 会话分支的可选切点 */
+export interface BranchPoint {
+  /** 该消息在会话中的下标（0 起） */
+  index: number;
+  role: "user" | "assistant";
+  preview: string;
+}
+
+/** 选择从哪条消息开始分支：新会话复制到该消息为止 */
+export class BranchModal extends Modal {
+  constructor(
+    app: App,
+    private readonly points: BranchPoint[],
+    private readonly onPick: (cut: number) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText("从哪条消息开始分支？");
+    this.contentEl.createEl("p", {
+      cls: "obplugin-chat-branch-hint",
+      text: "新会话会复制到选中的这条消息为止，之后可以继续新的问法；原会话不受影响。",
+    });
+
+    const list = this.contentEl.createDiv({ cls: "obplugin-chat-branch-list" });
+    for (const point of [...this.points].reverse()) {
+      const item = list.createEl("button", { cls: "obplugin-chat-branch-item", type: "button" });
+      item.createSpan({
+        cls: "obplugin-chat-branch-role",
+        text: point.role === "user" ? "你" : "助手",
+      });
+      item.createSpan({ cls: "obplugin-chat-branch-preview", text: point.preview });
+      item.addEventListener("click", () => {
+        this.onPick(point.index + 1);
+        this.close();
+      });
+    }
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
 /** 笔记选择器：按路径模糊过滤 Markdown 文件 */
 export class NoteSuggestModal extends SuggestModal<TFile> {
   constructor(

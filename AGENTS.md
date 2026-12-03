@@ -65,6 +65,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
+- **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。
 - **对话状态条**：输入框下方展示「吞吐 / 缓存命中 / 上下文占比」，只反映当前会话最近一次回复（存内存 `statsBySession`，不写会话文件）。吞吐优先用接口返回的 `completion_tokens`，否则按 `estimateTokens` 与首 token 到结束的耗时估算；缓存命中率来自 `usage`：OpenAI 兼容请求必须带 `stream_options.include_usage`，DeepSeek 读 `prompt_cache_hit_tokens`，Anthropic 读 `cache_read_input_tokens`。ACP 运行时不回传 usage，缓存项固定显示 `—` 并注明原因，不要伪造数据；纯计算在 `llm/stats.ts`
 - **会话归档**：输入区后端下拉框右侧的归档图标 = 总结当前会话 → 写入 `<wikiRoot>/raw/会话总结-<slug>-<时间戳>.md` → 删除旧会话 → 新建会话并把归档笔记作为上下文附件。归档必须用当前会话后端生成总结（ACP 用代理、直连用 API），总结正文只留精华（主题/结论/决策/待办）；写入或总结失败时不要删除旧会话；归档完成后关闭 ACP 控制器，保证新会话是全新代理上下文。纯逻辑在 `logic/archive.ts`
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误

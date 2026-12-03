@@ -639,21 +639,34 @@
   flex-wrap: wrap;
 }
 
-.obplugin-chat-btn {
-  height: auto;
-  padding: 4px 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background-color: var(--background-primary);
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-normal);
+.obplugin-chat-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-muted);
   box-shadow: none;
   cursor: pointer;
 }
 
-.obplugin-chat-btn:hover {
+.obplugin-chat-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.obplugin-chat-icon-btn:hover {
   background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-chat-icon-btn.is-danger:hover {
+  color: var(--text-error);
 }
 
 .obplugin-chat-messages {
@@ -1156,6 +1169,53 @@
   justify-content: flex-end;
   gap: var(--size-4-2);
   margin-top: var(--size-4-3);
+}
+
+.obplugin-chat-branch-hint {
+  margin: 0 0 var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-chat-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.obplugin-chat-branch-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-normal);
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-branch-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-chat-branch-role {
+  flex: 0 0 32px;
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+}
+
+.obplugin-chat-branch-preview {
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .obplugin-chat-diff {
