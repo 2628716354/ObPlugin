@@ -78,7 +78,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **Wiki 目录固定**：`raw` / `wiki` / `drafts` / `legacy` 四个核心目录写死在 `logic/paths.ts` 的 `WIKI_DIRS`，不再提供设置项；`/init` 只创建这四个目录
 - **Wiki 目录硬约束**：素材只从 `<wikiRoot>/raw` 读；`/ingest` 不带参数批量处理 raw 内所有 `.md`（含子目录），AI 页面只写 `<wikiRoot>/wiki`，系统不写 `drafts/`（留给人），归档只写 `raw/`。处理成功的源文件移到 `legacy/YYYY-MM/`（保留原文件名，重名加 `-1`），失败保留在 raw；单篇 `/ingest [[笔记]]` 也必须位于 raw 内
 - **Wiki 标签体系**（schema 10）：标签写在页面 YAML frontmatter 的 `tags` 字段，不放正文；`llm.tags = { enabled, max }` 控制 ingest 是否自动生成与每页上限（1~20，默认 5）。统一规则由 `logic/tags.ts` 负责：小写、去 `#`、空白转 `-`、只保留 Unicode 字母/数字/`_`/`-`/`/`、允许 `主题/子主题`、拒绝 `.`/`..` 段，最长 64。ingest 提示词要求模型每页 2~N 个并优先复用已有标签；写入时保留 frontmatter 其他键。`refreshIndex` 同时重建 `<wikiRoot>/tags.md`，`/tag list|rename 旧 新|remove 标签` 由 `wiki-service.rewriteTags` 批量改写并记录 `tag` 日志；检索按标签命中加权
-- **Wiki 根目录默认 `AWiki`**：只改默认值，不迁移已有 `data.json` 里的旧值（例如 `LLM Wiki`）；占位符、空值兜底同步为 `AWiki`
+- **Wiki 根目录默认 `AWiki`**：只改默认值，不迁移已有 `data.json` 里的旧值（例如 `LLM Wiki`）；**留空表示 Vault 根目录**（`raw/wiki/drafts/legacy` 与索引文件直接建在库根，设置卡片会提示同名冲突）
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图

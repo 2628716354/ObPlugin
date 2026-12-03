@@ -47,7 +47,7 @@ export class WikiService {
   ) {}
 
   root(): string {
-    return normalizeVaultPath(this.getRoot()) || "AWiki";
+    return normalizeVaultPath(this.getRoot());
   }
 
   private io(): WikiIO {

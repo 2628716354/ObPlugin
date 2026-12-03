@@ -39,6 +39,8 @@ describe("Wiki 路径", () => {
     );
     expect(normalizeWikiPagePath("LLM Wiki", "../越界.md")).toBeNull();
     expect(normalizeWikiPagePath("LLM Wiki", "  ")).toBeNull();
+    // 根目录为空表示 Vault 根目录，页面落在 wiki/ 下
+    expect(normalizeWikiPagePath("", "主题/页")).toBe("wiki/主题/页.md");
   });
 
   it("页面归属校验", () => {
@@ -49,6 +51,7 @@ describe("Wiki 路径", () => {
 
   it("目录与标题", () => {
     expect(wikiDir("LLM Wiki", "wiki")).toBe("LLM Wiki/wiki");
+    expect(wikiDir("", "wiki")).toBe("wiki");
     expect(titleFromPath("LLM Wiki/wiki/主题/页.md")).toBe("页");
     expect(slugifyTitle("Hello World: 你好/世界")).toBe("Hello-World-你好-世界");
     expect(slugifyTitle("   ")).toBe("untitled");

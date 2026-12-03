@@ -659,7 +659,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
         const settings = plugin.settings.llm;
         settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
         settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
-        settings.wikiRoot = this.wikiRoot.trim() || "AWiki";
+        settings.wikiRoot = this.wikiRoot.trim();
 
         this.writePolicy = settings.writePolicy;
         this.terminalPolicy = settings.terminalPolicy;

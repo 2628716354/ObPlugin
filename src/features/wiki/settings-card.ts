@@ -85,7 +85,7 @@ export function wikiSettingsCard(): string {
     <div class="obplugin-field">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">Wiki 根目录</span>
-        <span class="obplugin-help" data-tip="Wiki 页面、索引、日志、标签索引与待办都放在该目录下；默认 AWiki">?</span>
+        <span class="obplugin-help" data-tip="Wiki 页面、索引、日志、标签索引与待办都放在该目录下；默认 AWiki&#10;留空表示直接使用 Vault 根目录（raw / wiki / drafts / legacy 会建在库根）">?</span>
       </div>
       <input
         class="obplugin-input"
@@ -94,6 +94,7 @@ export function wikiSettingsCard(): string {
         x-model="wikiRoot"
         x-on:change="persistPolicies"
       />
+      <div class="obplugin-card-desc">留空 = Vault 根目录；注意与库里已有的同名文件夹或笔记冲突。</div>
     </div>
 
     <div class="obplugin-field obplugin-field--row">

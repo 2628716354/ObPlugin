@@ -926,7 +926,7 @@ export class LlmChatView extends ItemView {
           [
             "Wiki 已初始化。",
             "",
-            `- 根目录：\`${this.wiki.root()}\``,
+            `- 根目录：\`${this.wiki.root() || "Vault 根目录"}\``,
             `- 子目录：${Object.values(WIKI_DIRS).join(" / ")}`,
             `- 新建：${result.created.length} 项`,
             `- 已存在跳过：${result.skipped.length} 项`,

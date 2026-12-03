@@ -133,9 +133,11 @@ describe("normalizeSettings", () => {
     expect(settings.llm.acp).toEqual(DEFAULT_SETTINGS.llm.acp);
   });
 
-  it("Wiki 根目录默认 AWiki，已有配置保持原值", () => {
+  it("Wiki 根目录默认 AWiki，已有配置与空值保持原值", () => {
     expect(normalizeSettings(null).llm.wikiRoot).toBe("AWiki");
     expect(normalizeSettings({ llm: { wikiRoot: "LLM Wiki" } }).llm.wikiRoot).toBe("LLM Wiki");
+    // 空字符串表示 Vault 根目录，不能被默认值覆盖
+    expect(normalizeSettings({ llm: { wikiRoot: "" } }).llm.wikiRoot).toBe("");
   });
 
   it("标签默认开启且最多 5 个，非法值回落并夹紧", () => {
