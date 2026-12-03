@@ -57,7 +57,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **设置面板不迁移 `getSettingDefinitions()`**（`@since 1.13.0`）：用它要把 `minAppVersion` 提到 1.13、直接拒绝 1.7~1.12 用户，且原生控件不支持现有卡片布局。除非用户明确要求，不要重做设置 UI
 - **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/core/save.ts`、`src/features/export/pdf/export.ts`）
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
-- **测试链固定为 `vitest@^3.2.7` + `vite@^6`**：当前机器 Node 18.19，vite 7 / vitest 4+ 都要求 Node ≥20（vitest 5 还要 ≥22.12，并拉 vite 8 + esbuild 0.28）。`vite` 必须显式写进 devDependencies 钉 `^6`，否则 npm 会把 vitest 的 vite 依赖解析到 7，`npm test` 直接 `ERR_REQUIRE_ESM` 启动失败。想升级 vitest 必须先升 Node 并同步 CI 的 `node-version`，同时重新验证构建（`esbuild ^0.24`）与全部测试
+- **测试链固定为 `vitest@^3.2.7` + `vite@^6`**：本机默认 Node 22.20（nvm 管理，可切回 18/20），CI 用 Node 20。`vite` 必须显式写进 devDependencies 钉 `^6`，否则 npm 会把 vitest 的 vite 依赖解析到 7，在 Node 18 下 `npm test` 直接 `ERR_REQUIRE_ESM` 启动失败；钉 vite 6 可让测试在 Node 18/20/22 都能跑。vitest 4 要求 Node ≥20，vitest 5 要求 ≥22.12 且拉 vite 8 + esbuild 0.28（与构建链 `esbuild ^0.24` 冲突）。升级 vitest 前先确认所有环境 Node ≥20，并同步 CI `node-version`，再重跑构建与全部测试
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
 - **LLM 协议层不依赖 obsidian / DOM**：`src/features/wiki/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/features/wiki/ui/` 出现
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
