@@ -13,7 +13,7 @@ export function wikiSettingsCard(): string {
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">LLM 对话</span>
       </div>
-      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。Wiki 斜杠命令：/init、/ingest、/query、/lint。</div>
+      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。Wiki 斜杠命令：/init、/ingest、/query、/lint、/tag。</div>
     </div>
 
     <div class="obplugin-field obplugin-field--row">
@@ -85,12 +85,12 @@ export function wikiSettingsCard(): string {
     <div class="obplugin-field">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">Wiki 根目录</span>
-        <span class="obplugin-help" data-tip="Wiki 页面、索引、日志与待办都放在该目录下；默认 LLM Wiki">?</span>
+        <span class="obplugin-help" data-tip="Wiki 页面、索引、日志、标签索引与待办都放在该目录下；默认 AWiki">?</span>
       </div>
       <input
         class="obplugin-input"
         type="text"
-        placeholder="LLM Wiki"
+        placeholder="AWiki"
         x-model="wikiRoot"
         x-on:change="persistPolicies"
       />
@@ -109,6 +109,33 @@ export function wikiSettingsCard(): string {
         x-on:change="persistPolicies"
       ></textarea>
       <div class="obplugin-card-desc">只需要调整目录时改这里；四个核心目录的用途固定，不会被移除。</div>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">自动打标签</span>
+        <span class="obplugin-help" data-tip="开启后 /ingest 会让模型为每个页面生成 2~N 个标签&#10;标签写入页面 frontmatter 的 tags 字段，小写、不带 #、支持 主题/子主题&#10;关闭后只维护 Wiki 链接，不生成标签">?</span>
+      </div>
+      <label class="obplugin-switch" title="自动打标签">
+        <input type="checkbox" x-model="tagsEnabled" x-on:change="persistTags" />
+        <span class="obplugin-slider"></span>
+      </label>
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">每页最多标签</span>
+        <span class="obplugin-help" data-tip="范围 1~20，默认 5&#10;标签索引会写入 Wiki 根目录的 tags.md">?</span>
+      </div>
+      <input
+        class="obplugin-input"
+        style="width: 96px"
+        type="number"
+        min="1"
+        max="20"
+        x-model="tagsMax"
+        x-on:change="persistTags"
+      />
     </div>
 
     <div class="obplugin-divider"></div>

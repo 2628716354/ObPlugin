@@ -156,4 +156,20 @@ describe("normalizeSettings", () => {
       "legacy",
     ]);
   });
+
+  it("Wiki 根目录默认 AWiki，已有配置保持原值", () => {
+    expect(normalizeSettings(null).llm.wikiRoot).toBe("AWiki");
+    expect(normalizeSettings({ llm: { wikiRoot: "LLM Wiki" } }).llm.wikiRoot).toBe("LLM Wiki");
+  });
+
+  it("标签默认开启且最多 5 个，非法值回落并夹紧", () => {
+    expect(normalizeSettings(null).llm.tags).toEqual({ enabled: true, max: 5 });
+
+    const clamped = normalizeSettings({ llm: { tags: { enabled: "yes", max: 99 } } });
+    expect(clamped.llm.tags).toEqual({ enabled: true, max: 20 });
+    expect(normalizeSettings({ llm: { tags: { max: 0 } } }).llm.tags.max).toBe(1);
+
+    const disabled = normalizeSettings({ llm: { tags: { enabled: false, max: 3 } } });
+    expect(disabled.llm.tags).toEqual({ enabled: false, max: 3 });
+  });
 });

@@ -112,7 +112,7 @@ describe("Wiki ingest", () => {
     const raw = '```json\n{"summary":"总结","pages":[{"path":"主题/A.md","title":"A","content":"# A"}]}\n```';
     expect(parseIngestResponse(raw)).toEqual({
       summary: "总结",
-      pages: [{ path: "主题/A.md", title: "A", content: "# A" }],
+      pages: [{ path: "主题/A.md", title: "A", content: "# A", tags: [] }],
     });
   });
 

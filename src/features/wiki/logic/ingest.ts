@@ -12,11 +12,14 @@ import {
   slugifyTitle,
   titleFromPath,
 } from "./paths";
+import { normalizeTags } from "./tags";
 
 export interface IngestPage {
   path: string;
   title: string;
   content: string;
+  /** 模型生成的标签，已按规则规范化 */
+  tags?: string[];
 }
 
 export interface IngestResult {
@@ -61,7 +64,12 @@ export function parseIngestResponse(raw: string): IngestResult {
     const rawPath = typeof page.path === "string" && page.path.trim()
       ? page.path.trim()
       : `${slugifyTitle(title)}.md`;
-    pages.push({ path: rawPath, title: title || titleFromPath(rawPath), content });
+    pages.push({
+      path: rawPath,
+      title: title || titleFromPath(rawPath),
+      content,
+      tags: normalizeTags(page.tags, 20),
+    });
   }
   if (pages.length === 0) throw new Error("AI 返回的页面缺少有效字段");
 
@@ -72,7 +80,11 @@ export function parseIngestResponse(raw: string): IngestResult {
 }
 
 /** 把页面路径规整到 `<root>/wiki` 下；任一非法即抛错 */
-export function validateIngestPages(root: string, pages: IngestPage[]): IngestPage[] {
+export function validateIngestPages(
+  root: string,
+  pages: IngestPage[],
+  maxTags = 5,
+): IngestPage[] {
   const result: IngestPage[] = [];
   const seen = new Set<string>();
 
@@ -85,6 +97,7 @@ export function validateIngestPages(root: string, pages: IngestPage[]): IngestPa
       path,
       title: page.title.trim() || titleFromPath(path),
       content: page.content,
+      tags: normalizeTags(page.tags, maxTags),
     });
   }
   return result;

@@ -14,6 +14,7 @@ export const WIKI_DIRS = {
 export type WikiDirKey = keyof typeof WIKI_DIRS;
 
 export const WIKI_INDEX_FILE = "index.md";
+export const WIKI_TAGS_FILE = "tags.md";
 export const WIKI_LOG_FILE = "log.md";
 export const WIKI_TODO_FILE = "todo.md";
 

@@ -1,11 +1,11 @@
 /**
  * 对话面板的 Wiki 斜杠命令解析。
  *
- * `/init`、`/ingest [笔记]`、`/query 问题`、`/lint`、`/help`；
+ * `/init`、`/ingest [笔记]`、`/query 问题`、`/lint`、`/tag ...`、`/help`；
  * 不认识或没有 `/` 开头时返回 null，按普通对话处理。
  */
 
-export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "help";
+export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "tag" | "help";
 
 export interface ParsedSlashCommand {
   name: WikiCommandName;
@@ -18,7 +18,7 @@ export interface SlashCommandInfo {
   description: string;
 }
 
-const COMMANDS: WikiCommandName[] = ["init", "ingest", "query", "lint", "help"];
+const COMMANDS: WikiCommandName[] = ["init", "ingest", "query", "lint", "tag", "help"];
 
 export function parseSlashCommand(input: string): ParsedSlashCommand | null {
   const text = input.trim();
@@ -52,7 +52,12 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   {
     name: "lint",
     usage: "/lint",
-    description: "检查断链、缺标题、重复标题与空页面",
+    description: "检查断链、缺标题、重复标题、空页面与标签问题",
+  },
+  {
+    name: "tag",
+    usage: "/tag [list|rename 旧 新|remove 标签]",
+    description: "查看标签统计；重命名或删除已有标签（不带参数等同 list）",
   },
   {
     name: "help",

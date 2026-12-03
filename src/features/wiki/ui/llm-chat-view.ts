@@ -37,6 +37,7 @@ import {
 import { parseIngestResponse, validateIngestPages, type IngestPage } from "../logic/ingest";
 import { isUnder, joinVaultPath, wikiDir } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
+import { normalizeTag, renderTagReport } from "../logic/tags";
 import {
   parseSlashCommand,
   SLASH_COMMANDS,
@@ -85,11 +86,18 @@ function stripAgentNoise(text: string): string {
 }
 
 /** 最近一次回复的统计数据，按会话各存一份 */
-interface SessionStats {
-  speed: number | null;
+interface SessionStats {  speed: number | null;
   usage: StreamUsage;
   /** 后端是否可能提供 usage；ACP 运行时不提供缓存统计 */
   cacheSupported: boolean;
+}
+
+/** ingest 时的打标签配置 */
+interface IngestTagOptions {
+  enabled: boolean;
+  max: number;
+  /** 已有标签，提示模型优先复用 */
+  existingTags: string[];
 }
 
 export class LlmChatView extends ItemView {
@@ -952,6 +960,11 @@ export class LlmChatView extends ItemView {
       return;
     }
 
+    if (command.name === "tag") {
+      await this.runTag(session, command.arg);
+      return;
+    }
+
     await this.runQuery(session, command.arg);
   }
 
@@ -1007,7 +1020,7 @@ export class LlmChatView extends ItemView {
 
     try {
       await this.wiki.ensure();
-      const { pages, summary } = await this.ingestNote(note);
+      const { pages, summary } = await this.ingestNote(note, this.tagOptions());
       const target = await this.wiki.moveToLegacy(note);
       await this.wiki.refreshIndex();
       await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面，归档 ${target}`);
@@ -1025,14 +1038,23 @@ export class LlmChatView extends ItemView {
   }
 
   /** 解析一篇素材并写入 wiki（不重建索引、不移动文件） */
-  private async ingestNote(note: TFile): Promise<{ pages: IngestPage[]; summary: string }> {
+  private async ingestNote(
+    note: TFile,
+    options: IngestTagOptions,
+  ): Promise<{ pages: IngestPage[]; summary: string }> {
     const content = await this.app.vault.cachedRead(note);
-    const answer = await this.requestText(buildIngestPrompt(note.path, content));
+    const answer = await this.requestText(buildIngestPrompt(note.path, content, options));
     if (!answer.trim()) throw new Error("模型没有返回内容");
     const parsed = parseIngestResponse(answer);
-    const pages = validateIngestPages(this.wiki.root(), parsed.pages);
+    const pages = validateIngestPages(this.wiki.root(), parsed.pages, options.max);
     await this.wiki.writePages(pages, false);
     return { pages, summary: parsed.summary };
+  }
+
+  /** 读取设置里的标签配置 */
+  private tagOptions(existingTags: string[] = []): IngestTagOptions {
+    const tags = this.plugin.settings.llm.tags;
+    return { enabled: tags.enabled, max: tags.max, existingTags };
   }
 
   /** 批量整理 raw：成功写入 wiki 并移到 legacy，失败保留在 raw */
@@ -1054,12 +1076,21 @@ export class LlmChatView extends ItemView {
     let ok = 0;
     const failures: { path: string; message: string }[] = [];
     const archived: string[] = [];
+    // 批量时把前面页面生成的标签带给后续页面，鼓励复用而不是造新词
+    const options = this.tagOptions();
+    const knownTags = new Set(await this.wiki.listTags());
 
     for (const [index, note] of notes.entries()) {
       progress.content = `正在整理 ${index + 1}/${notes.length}：${note.path}`;
       this.renderMessages();
       try {
-        const { pages } = await this.ingestNote(note);
+        const { pages } = await this.ingestNote(note, {
+          ...options,
+          existingTags: [...knownTags],
+        });
+        for (const page of pages) {
+          for (const tag of page.tags ?? []) knownTags.add(tag);
+        }
         const target = await this.wiki.moveToLegacy(note);
         archived.push(target);
         await this.wiki.appendLog(
@@ -1107,7 +1138,16 @@ export class LlmChatView extends ItemView {
 
       // 粗略按 1 token ≈ 2 字符换算，给回答留出余量
       const budget = Math.max(4000, this.plugin.settings.llm.contextTokenBudget * 2);
-      const selection = selectQueryContext(pages, question, budget);
+      const selection = selectQueryContext(
+        pages.map((page) => ({
+          path: page.path,
+          title: page.title,
+          content: page.body,
+          tags: page.tags,
+        })),
+        question,
+        budget,
+      );
       const prompt = [
         "请只依据下面提供的 Wiki 内容回答问题；资料不足时明确说明缺少哪些信息。",
         "",
@@ -1119,6 +1159,64 @@ export class LlmChatView extends ItemView {
       await this.wiki.appendLog("query", question);
     } catch (error) {
       this.finishLocal(session, `检索失败：${errorMessage(error)}`);
+    }
+  }
+
+  /** /tag：查看统计、重命名或删除标签 */
+  private async runTag(session: ChatSession, arg: string): Promise<void> {
+    const text = arg.trim();
+    const [action = "list", ...rest] = text.split(/\s+/);
+    const usage = "用法：`/tag list`、`/tag rename 旧标签 新标签`、`/tag remove 标签`";
+
+    try {
+      if (!text || action === "list") {
+        const pages = await this.wiki.listPages();
+        this.finishLocal(session, renderTagReport(pages));
+        return;
+      }
+
+      if (action === "rename") {
+        const from = normalizeTag(rest[0] ?? "");
+        const to = normalizeTag(rest[1] ?? "");
+        if (!from || !to) {
+          this.finishLocal(session, usage);
+          return;
+        }
+        const changed = await this.wiki.rewriteTags((tags) =>
+          tags.map((tag) => (tag === from ? to : tag)),
+        );
+        await this.wiki.appendLog("tag", `重命名 ${from} → ${to}，修改 ${changed} 页`);
+        this.finishLocal(
+          session,
+          changed > 0
+            ? `已将标签 \`${from}\` 重命名为 \`${to}\`，修改 ${changed} 个页面。`
+            : `没有页面使用标签 \`${from}\`。`,
+        );
+        return;
+      }
+
+      if (action === "remove") {
+        const tag = normalizeTag(rest[0] ?? "");
+        if (!tag) {
+          this.finishLocal(session, usage);
+          return;
+        }
+        const changed = await this.wiki.rewriteTags((tags) =>
+          tags.filter((item) => item !== tag),
+        );
+        await this.wiki.appendLog("tag", `删除 ${tag}，修改 ${changed} 页`);
+        this.finishLocal(
+          session,
+          changed > 0
+            ? `已删除标签 \`${tag}\`，修改 ${changed} 个页面。`
+            : `没有页面使用标签 \`${tag}\`。`,
+        );
+        return;
+      }
+
+      this.finishLocal(session, usage);
+    } catch (error) {
+      this.finishLocal(session, `标签操作失败：${errorMessage(error)}`);
     }
   }
 
@@ -1558,16 +1656,30 @@ function errorMessage(error: unknown): string {
 }
 
 /** /ingest 的任务提示：要求模型只输出约定结构的 JSON */
-function buildIngestPrompt(notePath: string, content: string): string {
+function buildIngestPrompt(
+  notePath: string,
+  content: string,
+  options: IngestTagOptions,
+): string {
+  const structure = options.enabled
+    ? '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","tags":["标签1","标签2"],"content":"Markdown 正文"}]}'
+    : '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","tags":[],"content":"Markdown 正文"}]}';
+  const tagRule = options.enabled
+    ? `6. tags 每页 2~${options.max} 个，简短、小写、不带 #，可用 主题/子主题；优先复用已有标签：${
+        options.existingTags.length > 0 ? options.existingTags.slice(0, 40).join("、") : "（暂无）"
+      }。`
+    : "6. 不要生成标签，tags 固定为空数组。";
+
   return [
     "你正在整理一个 Obsidian 知识库的 LLM Wiki。请把下面的笔记拆解成结构化的 Wiki 页面。",
     "",
     "输出要求（必须严格遵守）：",
     "1. 只输出一个 JSON 对象，不要输出解释文字或 Markdown 代码块以外的内容；",
-    '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","content":"Markdown 正文"}]}',
+    structure,
     "3. 每个页面都必须有以 \"# \" 开头的一级标题，正文使用 Markdown；",
     "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
     "5. 页面之间用 [[主题/页面|页面标题]] 互相链接，便于建立知识网络。",
+    tagRule,
     "",
     `笔记路径：${notePath}`,
     "",

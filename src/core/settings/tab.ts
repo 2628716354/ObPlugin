@@ -72,6 +72,10 @@ interface SettingsState {
   wikiRoot: string;
   /** Wiki 子目录，每行一个（输入框绑定） */
   wikiDirsText: string;
+  /** ingest 时自动打标签 */
+  tagsEnabled: boolean;
+  /** 每页最多标签数（数字输入框绑定值可能是字符串） */
+  tagsMax: number | string;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
@@ -103,6 +107,7 @@ interface SettingsState {
   openFolder(id: string): Promise<void>;
   cancelRuntime(): void;
   persistPolicies(): Promise<void>;
+  persistTags(): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -175,6 +180,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
       wikiDirsText: llm.wikiDirs.join("\n"),
+      tagsEnabled: llm.tags.enabled,
+      tagsMax: llm.tags.max,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -374,6 +381,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.writePolicy = settings.writePolicy;
           this.terminalPolicy = settings.terminalPolicy;
           this.wikiRoot = settings.wikiRoot;
+          this.tagsEnabled = settings.tags.enabled;
+          this.tagsMax = settings.tags.max;
         }).open();
       },
 
@@ -565,7 +574,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
         const settings = plugin.settings.llm;
         settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
         settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
-        settings.wikiRoot = this.wikiRoot.trim() || "LLM Wiki";
+        settings.wikiRoot = this.wikiRoot.trim() || "AWiki";
         settings.wikiDirs = normalizeWikiDirs(this.wikiDirsText.split(/\r?\n/));
 
         this.writePolicy = settings.writePolicy;
@@ -574,6 +583,25 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.wikiDirsText = settings.wikiDirs.join("\n");
         await plugin.saveSettings();
         new Notice("LLM 策略已保存", 3000);
+      },
+
+      async persistTags(this: SettingsState): Promise<void> {
+        const settings = plugin.settings.llm;
+        settings.tags.enabled = Boolean(this.tagsEnabled);
+        const max = Number(this.tagsMax);
+        settings.tags.max = Number.isFinite(max)
+          ? Math.min(20, Math.max(1, Math.round(max)))
+          : settings.tags.max;
+
+        this.tagsEnabled = settings.tags.enabled;
+        this.tagsMax = settings.tags.max;
+        await plugin.saveSettings();
+        new Notice(
+          settings.tags.enabled
+            ? `已开启自动打标签，每页最多 ${settings.tags.max} 个`
+            : "已关闭自动打标签",
+          3000,
+        );
       },
     };
   }

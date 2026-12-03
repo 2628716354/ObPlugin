@@ -1,8 +1,9 @@
 /**
- * Wiki 体检：检测断链、缺标题、重复标题、空页面。
+ * Wiki 体检：检测断链、缺标题、重复标题、空页面与标签问题。
  * 纯函数，输入是页面路径与内容，不读文件系统。
  */
 import { normalizeVaultPath } from "./paths";
+import { parseFrontmatterTags } from "./tags";
 
 export interface LintPage {
   path: string;
@@ -13,7 +14,9 @@ export type LintIssueKind =
   | "broken-link"
   | "missing-title"
   | "duplicate-title"
-  | "empty-page";
+  | "empty-page"
+  | "invalid-tag"
+  | "duplicate-tag";
 
 export interface LintIssue {
   kind: LintIssueKind;
@@ -61,11 +64,14 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
 
   for (const page of pages) {
     const path = normalizeVaultPath(page.path);
-    if (!page.content.trim()) {
+    // frontmatter 不是正文：标题、链接与空页检查只看 body
+    const parsed = parseFrontmatterTags(page.content);
+    const body = parsed.body;
+    if (!body.trim()) {
       issues.push({ kind: "empty-page", path, detail: "页面内容为空" });
     }
 
-    const heading = firstHeading(page.content);
+    const heading = firstHeading(body);
     if (!heading) {
       issues.push({ kind: "missing-title", path, detail: "缺少一级标题（# 标题）" });
     } else {
@@ -75,7 +81,18 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
       titles.set(key, list);
     }
 
-    for (const target of linkTargets(page.content)) {
+    for (const item of parsed.invalid) {
+      issues.push({
+        kind: "invalid-tag",
+        path,
+        detail: `标签写法不规范「${item.raw}」：${item.reason}`,
+      });
+    }
+    for (const tag of parsed.duplicates) {
+      issues.push({ kind: "duplicate-tag", path, detail: `标签重复：${tag}` });
+    }
+
+    for (const target of linkTargets(body)) {
       // 附件/图片链接不参与页面断链检查
       if (FILE_EXTENSION.test(target) && !target.toLowerCase().endsWith(".md")) continue;
       const key = normalizeVaultPath(target).toLowerCase().replace(/\.md$/, "");
@@ -101,7 +118,9 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
 }
 
 export function formatLintReport(issues: LintIssue[]): string {
-  if (issues.length === 0) return "Wiki 体检通过：未发现断链、缺标题、重复标题或空页面。";
+  if (issues.length === 0) {
+    return "Wiki 体检通过：未发现断链、缺标题、重复标题、空页面或标签问题。";
+  }
   const lines = [`Wiki 体检：共 ${issues.length} 个问题`, ""];
   for (const issue of issues) {
     lines.push(`- [${issue.kind}] ${issue.path}：${issue.detail}`);

@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 9;
+export const SETTINGS_SCHEMA_VERSION = 10;
 
 /** Wiki 的四个核心子目录，语义固定，不能被改名或移除 */
 export const CORE_WIKI_DIRS = ["raw", "wiki", "drafts", "legacy"] as const;
@@ -77,6 +77,14 @@ export interface LLMAcpSettings {
   timeoutMs: number;
 }
 
+/** Wiki 自动打标签配置 */
+export interface LLMTagSettings {
+  /** ingest 时让模型自动生成标签并写入页面 frontmatter */
+  enabled: boolean;
+  /** 每页最多标签数 */
+  max: number;
+}
+
 export interface LLMModuleSettings {
   /** 服务商预设：主界面据此展示密钥输入，并决定默认协议 / 地址 / 模型 */
   preset: LLMPreset;
@@ -103,7 +111,9 @@ export interface LLMModuleSettings {
   /** 终端命令策略（后续版本使用） */
   terminalPolicy: PolicyMode;
   acp: LLMAcpSettings;
-  /** LLM Wiki 根目录 */
+  /** Wiki 自动打标签 */
+  tags: LLMTagSettings;
+  /** Wiki 根目录 */
   wikiRoot: string;
   /** Wiki 子目录结构；四个核心目录 raw/wiki/drafts/legacy 始终保留 */
   wikiDirs: string[];
@@ -161,7 +171,11 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
       env: "",
       timeoutMs: 120000,
     },
-    wikiRoot: "LLM Wiki",
+    tags: {
+      enabled: true,
+      max: 5,
+    },
+    wikiRoot: "AWiki",
     wikiDirs: [...CORE_WIKI_DIRS],
   },
 };
@@ -239,6 +253,15 @@ function acpSettings(value: unknown): LLMAcpSettings {
     args: string(data.args, defaults.args),
     env: string(data.env, defaults.env),
     timeoutMs: clampNumber(data.timeoutMs, defaults.timeoutMs, 1000, 600000, true),
+  };
+}
+
+function tagSettings(value: unknown): LLMTagSettings {
+  const defaults = DEFAULT_SETTINGS.llm.tags;
+  const data = record(value);
+  return {
+    enabled: bool(data.enabled, defaults.enabled),
+    max: clampNumber(data.max, defaults.max, 1, 20, true),
   };
 }
 
@@ -321,6 +344,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       writePolicy: policyMode(llm.writePolicy),
       terminalPolicy: policyMode(llm.terminalPolicy),
       acp: acpSettings(llm.acp),
+      tags: tagSettings(llm.tags),
       wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),
       wikiDirs: normalizeWikiDirs(llm.wikiDirs),
     },

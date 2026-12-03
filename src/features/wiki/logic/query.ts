@@ -3,11 +3,14 @@
  * 纯函数；预算单位是字符（与 contextTokenBudget 的估算保持简单一致）。
  */
 import { normalizeVaultPath, titleFromPath } from "./paths";
+import { normalizeTags } from "./tags";
 
 export interface QueryDoc {
   path: string;
   title?: string;
   content: string;
+  /** 页面标签，命中时加权 */
+  tags?: string[];
 }
 
 export interface QuerySelection {
@@ -39,12 +42,19 @@ export function queryTerms(query: string): string[] {
 
 function scoreDoc(doc: QueryDoc, terms: string[]): number {
   const haystack = `${doc.title ?? ""}\n${doc.content}`.toLowerCase();
+  const tagHaystack = normalizeTags(doc.tags ?? [], Number.MAX_SAFE_INTEGER).join(" ");
   let score = 0;
   for (const term of terms) {
     let index = haystack.indexOf(term);
     while (index !== -1) {
       score += term.length;
       index = haystack.indexOf(term, index + term.length);
+    }
+    // 标签是人工/AI 归纳的高密度关键词，命中权重更高
+    index = tagHaystack.indexOf(term);
+    while (index !== -1) {
+      score += term.length * 3;
+      index = tagHaystack.indexOf(term, index + term.length);
     }
   }
   return score;
@@ -82,12 +92,14 @@ export function selectQueryContext(
     const remaining = budgetChars - used;
     const title = doc.title?.trim() || titleFromPath(doc.path);
     const header = `## [[${normalizeVaultPath(doc.path).replace(/\.md$/i, "")}|${title}]]`;
-    const allowance = Math.max(MIN_DOC_CHARS, remaining - header.length - 8);
+    const tags = normalizeTags(doc.tags ?? [], Number.MAX_SAFE_INTEGER);
+    const tagLine = tags.length > 0 ? `\n标签：${tags.map((tag) => `#${tag}`).join(" ")}` : "";
+    const allowance = Math.max(MIN_DOC_CHARS, remaining - header.length - tagLine.length - 8);
     const clipped = doc.content.length > allowance;
     const body = clipped
       ? `${doc.content.slice(0, allowance)}\n\n…（内容已截断）`
       : doc.content;
-    const block = `${header}\n\n${body}`;
+    const block = `${header}${tagLine}\n\n${body}`;
     blocks.push(block);
     selected.push(doc);
     used += block.length;
