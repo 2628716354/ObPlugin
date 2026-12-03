@@ -12,6 +12,12 @@ export interface ParsedSlashCommand {
   arg: string;
 }
 
+export interface SlashCommandInfo {
+  name: WikiCommandName;
+  usage: string;
+  description: string;
+}
+
 const COMMANDS: WikiCommandName[] = ["init", "ingest", "query", "lint", "help"];
 
 export function parseSlashCommand(input: string): ParsedSlashCommand | null {
@@ -27,12 +33,36 @@ export function parseSlashCommand(input: string): ParsedSlashCommand | null {
   return { name, arg: (match[2] ?? "").trim() };
 }
 
+export const SLASH_COMMANDS: SlashCommandInfo[] = [
+  {
+    name: "init",
+    usage: "/init",
+    description: "初始化 Wiki 目录（raw / wiki / drafts / legacy + index.md + log.md）",
+  },
+  {
+    name: "ingest",
+    usage: "/ingest [[笔记]]",
+    description: "让 AI 把指定笔记整理成 Wiki 页面（可省略笔记名，用当前笔记）",
+  },
+  {
+    name: "query",
+    usage: "/query 问题",
+    description: "基于 Wiki 页面回答问题",
+  },
+  {
+    name: "lint",
+    usage: "/lint",
+    description: "检查断链、缺标题、重复标题与空页面",
+  },
+  {
+    name: "help",
+    usage: "/help",
+    description: "显示本帮助",
+  },
+];
+
 export const SLASH_HELP = [
   "可用命令：",
   "",
-  "- `/init` 初始化 Wiki 目录（raw / wiki / drafts / legacy + index.md + log.md）",
-  "- `/ingest [[笔记]]` 让 AI 把指定笔记整理成 Wiki 页面（可省略笔记名，用当前笔记）",
-  "- `/query 问题` 基于 Wiki 页面回答问题",
-  "- `/lint` 检查断链、缺标题、重复标题与空页面",
-  "- `/help` 显示本帮助",
+  ...SLASH_COMMANDS.map((command) => `- \`${command.usage}\` ${command.description}`),
 ].join("\n");

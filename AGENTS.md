@@ -63,6 +63,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
+- **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
+- **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
 - **DeepSeek Harness 运行时优先复用官方桌面客户端**：检测顺序为官方客户端（注册表 InstallLocation，缺失时用 DisplayIcon / UninstallString 反推）→ 系统 PATH 的 `dsh` → 插件自装。官方客户端用 `resources/runtime/cli/bin/dsh.cmd`，Windows 下必须 `cmd /d /s /c` + `windowsVerbatimArguments`（否则引号被转义成文件名）；只有自装才走便携 Node + `bin.js`。插件密钥为空时不要注入 `DEEPSEEK_API_KEY`，让 dsh 复用 `~/.dsh` 的桌面端凭证
 - **ACP 危险操作默认拦截**：写文件 / 终端默认 `prompt`（弹 `ApprovalModal` 确认），写文件前必须展示 diff；自动允许只能由用户显式切换；关闭弹窗视为拒绝。所有提示、权限决定、写入、终端命令都写 `<configDir>/plugins/obplugin/llm-audit.jsonl`（JSONL）
@@ -123,7 +125,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝） |
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面检查与报告 |
 | `src/features/wiki/logic/query.ts` | 按查询词打分、字符预算内拼上下文 |
-| `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助 |
+| `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助；`SLASH_COMMANDS` 同时驱动输入框的斜杠命令补全 |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
 | `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效） |

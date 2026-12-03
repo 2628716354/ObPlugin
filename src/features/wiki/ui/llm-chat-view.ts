@@ -29,7 +29,13 @@ import { SessionStore, type ChatSession } from "../llm/sessions";
 import type { ChatMessage, ChatRole } from "../llm/types";
 import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
 import { selectQueryContext } from "../logic/query";
-import { parseSlashCommand, SLASH_HELP, type ParsedSlashCommand } from "../logic/slash";
+import {
+  parseSlashCommand,
+  SLASH_COMMANDS,
+  SLASH_HELP,
+  type ParsedSlashCommand,
+  type SlashCommandInfo,
+} from "../logic/slash";
 import { RUNTIMES } from "../runtime/agent";
 import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
@@ -53,6 +59,23 @@ function formatTokenCount(value: number): string {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
+/**
+ * 过滤 agent 附带的上游计费/兼容性提示（例如 Claude Code 经 DeepSeek 网关时的
+ * auto mode classifier 告警）。这些提示不影响功能，但会混在回复里。
+ */
+function stripAgentNoise(text: string): string {
+  if (!text.includes("Warning") && !text.includes("classifier")) return text;
+  const paragraphs = text.split(/\n{2,}/);
+  const kept = paragraphs.filter((paragraph) => {
+    if (/Warning:/.test(paragraph) && /Claude Code/i.test(paragraph)) return false;
+    if (/classifier requests/i.test(paragraph)) return false;
+    if (/ask your gateway to implement/i.test(paragraph)) return false;
+    if (/auto-mode-classifier-billing/i.test(paragraph)) return false;
+    return true;
+  });
+  return kept.join("\n\n").trim();
+}
+
 export class LlmChatView extends ItemView {
   private readonly plugin: FeatureHost;
   private store = new SessionStore();
@@ -74,6 +97,9 @@ export class LlmChatView extends ItemView {
   private backendButton: HTMLButtonElement | null = null;
   private backendMenu: HTMLElement | null = null;
   private tokensEl: HTMLElement | null = null;
+  private slashMenu: HTMLElement | null = null;
+  private slashItems: SlashCommandInfo[] = [];
+  private slashIndex = 0;
   /** 还没有会话时先记住下拉选择，创建会话后写入 */
   private draftBackend: string | null = null;
 
@@ -147,6 +173,7 @@ export class LlmChatView extends ItemView {
 
     const composer = root.createDiv({ cls: "obplugin-chat-composer" });
     const card = composer.createDiv({ cls: "obplugin-chat-composer-card" });
+    this.slashMenu = card.createDiv({ cls: "obplugin-chat-slash-menu" });
 
     const top = card.createDiv({ cls: "obplugin-chat-composer-top" });
     const model = top.createDiv({ cls: "obplugin-chat-model" });
@@ -178,11 +205,13 @@ export class LlmChatView extends ItemView {
       "输入问题，Enter 发送，Shift+Enter 换行；@[[笔记]] 引用笔记，/help 查看 Wiki 命令";
     this.composerEl.rows = 3;
     this.composerEl.addEventListener("keydown", (event) => {
+      if (this.handleSlashNavigation(event)) return;
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         void this.send();
       }
     });
+    this.composerEl.addEventListener("input", () => this.updateSlashSuggestions());
 
     const footer = card.createDiv({ cls: "obplugin-chat-composer-footer" });
     this.contextEl = footer.createDiv({ cls: "obplugin-chat-context" });
@@ -322,6 +351,105 @@ export class LlmChatView extends ItemView {
     new Notice(`已切换为 ${backendLabel(value)}，下一条消息生效`, 2500);
   }
 
+  // ---------- 斜杠命令提示 ----------
+
+  private updateSlashSuggestions(): void {
+    const input = this.composerEl;
+    const menu = this.slashMenu;
+    if (!input || !menu) return;
+
+    // 只在输入 `/` 或命令名时提示；已经带参数就不再弹出
+    const match = input.value.match(/^\/([a-z]*)$/i);
+    if (!match) {
+      this.hideSlashSuggestions();
+      return;
+    }
+
+    const prefix = match[1].toLowerCase();
+    const items = SLASH_COMMANDS.filter((command) => command.name.startsWith(prefix));
+    if (items.length === 0) {
+      this.hideSlashSuggestions();
+      return;
+    }
+
+    this.slashItems = items;
+    this.slashIndex = 0;
+    this.renderSlashMenu();
+  }
+
+  private renderSlashMenu(): void {
+    const menu = this.slashMenu;
+    if (!menu) return;
+
+    menu.empty();
+    for (const [index, command] of this.slashItems.entries()) {
+      const item = menu.createEl("button", {
+        cls: "obplugin-chat-slash-item",
+        type: "button",
+      });
+      item.toggleClass("is-active", index === this.slashIndex);
+      item.createSpan({ cls: "obplugin-chat-slash-name", text: command.usage });
+      item.createSpan({ cls: "obplugin-chat-slash-desc", text: command.description });
+      item.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        this.slashIndex = index;
+        this.applySlashSuggestion();
+      });
+    }
+    menu.addClass("is-open");
+  }
+
+  private handleSlashNavigation(event: KeyboardEvent): boolean {
+    if (!this.slashMenu?.hasClass("is-open") || this.slashItems.length === 0) {
+      return false;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      this.slashIndex = (this.slashIndex + 1) % this.slashItems.length;
+      this.renderSlashMenu();
+      return true;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      this.slashIndex =
+        (this.slashIndex - 1 + this.slashItems.length) % this.slashItems.length;
+      this.renderSlashMenu();
+      return true;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      this.hideSlashSuggestions();
+      return true;
+    }
+    if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+      event.preventDefault();
+      this.applySlashSuggestion();
+      return true;
+    }
+    return false;
+  }
+
+  private applySlashSuggestion(): void {
+    const composer = this.composerEl;
+    const command = this.slashItems[this.slashIndex];
+    if (!composer || !command) return;
+
+    const needsArg = command.name === "ingest" || command.name === "query";
+    composer.value = `/${command.name}${needsArg ? " " : ""}`;
+    this.hideSlashSuggestions();
+    composer.focus();
+    const end = composer.value.length;
+    composer.setSelectionRange(end, end);
+  }
+
+  private hideSlashSuggestions(): void {
+    this.slashItems = [];
+    this.slashIndex = 0;
+    this.slashMenu?.removeClass("is-open");
+    this.slashMenu?.empty();
+  }
+
   private renderSessionOptions(): void {
     const select = this.sessionSelect;
     if (!select) return;
@@ -440,6 +568,7 @@ export class LlmChatView extends ItemView {
     if (!text) return;
 
     this.composerEl.value = "";
+    this.hideSlashSuggestions();
     const slash = parseSlashCommand(text);
     if (slash) {
       await this.handleSlash(slash, text);
@@ -701,6 +830,7 @@ export class LlmChatView extends ItemView {
   }
 
   private finishStream(assistant: ChatMessage, emptyText = "（无输出）"): void {
+    assistant.content = stripAgentNoise(assistant.content);
     if (!assistant.content.trim()) {
       assistant.content = this.stopped ? "（已停止生成）" : emptyText;
     }
