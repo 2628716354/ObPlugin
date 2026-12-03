@@ -25,6 +25,7 @@ import {
 import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
+import { diffLines, diffStat, formatDiff } from "../llm/diff";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
@@ -63,7 +64,7 @@ import {
 import { RUNTIMES } from "../runtime/agent";
 import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
-import { BranchModal, ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
+import { BranchModal, ConfirmModal, DiffModal, NoteSuggestModal, TextPromptModal } from "./modals";
 import {
   VaultGit,
   resolveBasePath,
@@ -134,6 +135,13 @@ interface PendingIngestSnapshot {
   before: Record<string, string>;
 }
 
+/** 单个页面在 ingest 前后的内容，用于「查看改动」 */
+interface IngestChange {
+  path: string;
+  before: string;
+  after: string;
+}
+
 export class LlmChatView extends ItemView {
   private readonly plugin: FeatureHost;
   private store = new SessionStore();
@@ -169,6 +177,8 @@ export class LlmChatView extends ItemView {
   private ingesting = false;
   /** Vault 不是 Git 仓库的提示只在首次 ingest 时弹一次，避免每次打扰 */
   private gitHintShown = false;
+  /** 消息内容 → 本次 ingest 各页面改动（仅内存，重开面板后不再提供） */
+  private ingestChanges = new Map<string, IngestChange[]>();
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
@@ -711,6 +721,7 @@ export class LlmChatView extends ItemView {
       content.addClass("markdown-rendered");
       void MarkdownRenderer.render(this.app, message.content, content, "", this).then(() => {
         this.bindInternalLinks(content);
+        this.bindIngestChanges(content, message.content);
       });
     } else {
       // 流式输出期间用纯文本 + pre-wrap，结束后再统一走 Markdown
@@ -735,6 +746,51 @@ export class LlmChatView extends ItemView {
         const href = anchor.getAttribute("data-href") ?? anchor.getAttribute("href");
         if (href) void this.openWikiLink(href);
       });
+    });
+  }
+
+  /** 记住某条消息的 ingest 改动；最多保留 20 条，避免长会话占满内存 */
+  private rememberChanges(content: string, changes: IngestChange[]): void {
+    this.ingestChanges.set(content, changes);
+    while (this.ingestChanges.size > 20) {
+      const oldest = this.ingestChanges.keys().next().value;
+      if (typeof oldest !== "string") break;
+      this.ingestChanges.delete(oldest);
+    }
+  }
+
+  /** 给 ingest 结果里的页面链接追加「查看改动」按钮（仅本次会话内存中有快照时可用） */
+  private bindIngestChanges(contentEl: HTMLElement, messageContent: string): void {
+    const changes = this.ingestChanges.get(messageContent);
+    if (!changes || changes.length === 0) return;
+    const byPath = new Map(changes.map((change) => [change.path, change]));
+
+    contentEl.querySelectorAll<HTMLAnchorElement>("a.internal-link").forEach((anchor) => {
+      if (anchor.nextElementSibling?.classList.contains("obplugin-chat-diff-btn")) return;
+      const href = (anchor.getAttribute("data-href") ?? anchor.getAttribute("href") ?? "").split(
+        "#",
+      )[0];
+      if (!href) return;
+      const change =
+        byPath.get(href) ?? byPath.get(href.endsWith(".md") ? href : `${href}.md`);
+      if (!change) return;
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "obplugin-chat-msg-btn obplugin-chat-diff-btn";
+      button.textContent = "查看改动";
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const hunks = diffLines(change.before, change.after);
+        const stat = diffStat(hunks);
+        new DiffModal(
+          this.app,
+          `${change.path}（+${stat.added} / -${stat.removed}）`,
+          formatDiff(hunks),
+        ).open();
+      });
+      anchor.insertAdjacentElement("afterend", button);
     });
   }
 
@@ -1230,8 +1286,10 @@ export class LlmChatView extends ItemView {
 
     try {
       await this.wiki.ensure();
-      const { pages, summary } = await this.ingestNote(note, this.tagOptions(), (status) =>
-        this.setPending(status),
+      const { pages, summary, changes } = await this.ingestNote(
+        note,
+        this.tagOptions(),
+        (status) => this.setPending(status),
       );
       const target = await this.wiki.moveToLegacy(note);
       await this.wiki.refreshIndex();
@@ -1244,6 +1302,7 @@ export class LlmChatView extends ItemView {
             `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）`,
         )
         .join("\n")}`;
+      this.rememberChanges(progress.content, changes);
     } catch (error) {
       progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
     } finally {
@@ -1259,7 +1318,7 @@ export class LlmChatView extends ItemView {
     note: TFile,
     options: IngestTagOptions,
     onProgress?: (status: string) => void,
-  ): Promise<{ pages: IngestPage[]; summary: string }> {
+  ): Promise<{ pages: IngestPage[]; summary: string; changes: IngestChange[] }> {
     // ACP 后端走代理直写：由代理自己读素材、读已有页面并写入文件，不再传正文要 JSON
     const backend = parseBackendId(this.currentBackendId());
     if (backend?.kind === "acp") {
@@ -1295,7 +1354,16 @@ export class LlmChatView extends ItemView {
     const pages = mergeIngestPages(collected);
     if (pages.length === 0) throw new Error("AI 未返回任何页面");
     onProgress?.("正在写入 Wiki 页面");
-    await this.wiki.writePages(this.applyPageActions(pages, existingPages), false);
+    const finalPages = this.applyPageActions(pages, existingPages);
+    await this.wiki.writePages(finalPages, false);
+
+    // 记录每个页面的改前 / 改后内容，供「查看改动」使用
+    const beforeByPath = new Map(existingPages.map((page) => [page.path, page.content]));
+    const changes: IngestChange[] = finalPages.map((page) => ({
+      path: page.path,
+      before: beforeByPath.get(page.path) ?? "",
+      after: page.content,
+    }));
 
     // 标记实际是新建还是更新，供界面列出本次改动
     const existingPaths = new Set(existingPages.map((page) => page.path));
@@ -1303,7 +1371,7 @@ export class LlmChatView extends ItemView {
       if (!existingPaths.has(page.path)) return { ...page, action: "create" };
       return { ...page, action: page.action === "update" ? "update" : "append" };
     });
-    return { pages: reported, summary };
+    return { pages: reported, summary, changes };
   }
 
   /**
@@ -1315,7 +1383,7 @@ export class LlmChatView extends ItemView {
     note: TFile,
     options: IngestTagOptions,
     onProgress?: (status: string) => void,
-  ): Promise<{ pages: IngestPage[]; summary: string }> {
+  ): Promise<{ pages: IngestPage[]; summary: string; changes: IngestChange[] }> {
     const existingPages = await this.wiki.listPages();
     const before = snapshotOf(existingPages);
     const wikiBase = wikiDir(this.wiki.root(), "wiki");
@@ -1382,13 +1450,22 @@ export class LlmChatView extends ItemView {
       ...diff.updated.map((path) => build(path, "update")),
     ];
 
+    const changes: IngestChange[] = [
+      ...diff.created.map((path) => ({ path, before: "", after: after[path] ?? "" })),
+      ...diff.updated.map((path) => ({
+        path,
+        before: before[path] ?? "",
+        after: after[path] ?? "",
+      })),
+    ];
+
     let summary = stripAgentNoise(answer).trim();
     if (summary.length > 2000) summary = `${summary.slice(0, 2000)}\n…（已截断）`;
     if (!summary) summary = `已写入 ${pages.length} 个 Wiki 页面。`;
     if (diff.deleted.length > 0) {
       summary += `\n\n注意：代理删除了 ${diff.deleted.length} 个页面：${diff.deleted.join("、")}`;
     }
-    return { pages, summary };
+    return { pages, summary, changes };
   }
 
   /** 把已有页面压成提示词清单（路径 | 标题 | 标签），最多 200 条 */
@@ -1451,6 +1528,7 @@ export class LlmChatView extends ItemView {
     const failures: { path: string; message: string }[] = [];
     const archived: string[] = [];
     const changed: { note: string; pages: IngestPage[] }[] = [];
+    const allChanges: IngestChange[] = [];
     // 批量时把前面页面生成的标签带给后续页面，鼓励复用而不是造新词
     const options = this.tagOptions();
     const knownTags = new Set(await this.wiki.listTags());
@@ -1459,7 +1537,7 @@ export class LlmChatView extends ItemView {
       progress.content = `正在整理 ${index + 1}/${notes.length}：${note.path}`;
       this.renderMessages();
       try {
-        const { pages } = await this.ingestNote(
+        const { pages, changes } = await this.ingestNote(
           note,
           {
             ...options,
@@ -1467,6 +1545,7 @@ export class LlmChatView extends ItemView {
           },
           (status) => this.setPending(`${index + 1}/${notes.length} ${status}`),
         );
+        allChanges.push(...changes);
         for (const page of pages) {
           for (const tag of page.tags ?? []) knownTags.add(tag);
         }
@@ -1512,6 +1591,7 @@ export class LlmChatView extends ItemView {
       );
     }
     progress.content = lines.join("\n");
+    this.rememberChanges(progress.content, allChanges);
     this.renderMessages();
     this.scrollToBottom();
     void this.saveSessions();

@@ -840,6 +840,24 @@
   color: var(--text-normal);
 }
 
+/* ingest 结果里每个页面后的「查看改动」按钮与 diff 弹窗 */
+.obplugin-chat-diff-btn {
+  margin-left: 6px;
+}
+
+.obplugin-chat-diff {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: var(--size-4-2);
+  background-color: var(--background-primary-alt, var(--background-secondary));
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .obplugin-chat-composer {
   padding: var(--size-4-2) var(--size-2-2);
   background-color: transparent;

@@ -80,8 +80,30 @@ export class ConfirmModal extends Modal {
   }
 }
 
-export type ApprovalChoice = "once" | "always" | "reject";
+/** 只读差异弹窗：展示 ingest 前后某个页面的行级 diff */
+export class DiffModal extends Modal {
+  constructor(
+    app: App,
+    private readonly heading: string,
+    private readonly diff: string,
+  ) {
+    super(app);
+  }
 
+  onOpen(): void {
+    this.titleEl.setText(this.heading);
+    this.contentEl.createEl("pre", {
+      cls: "obplugin-chat-diff",
+      text: this.diff || "（内容无变化）",
+    });
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
+export type ApprovalChoice = "once" | "always" | "reject";
 export interface ApprovalOptions {
   heading: string;
   message: string;
