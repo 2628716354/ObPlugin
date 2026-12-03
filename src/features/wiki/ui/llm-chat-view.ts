@@ -167,6 +167,8 @@ export class LlmChatView extends ItemView {
   private archiving = false;
   /** 批量/单篇 ingest 进行中，避免并发请求或重复触发 */
   private ingesting = false;
+  /** Vault 不是 Git 仓库的提示只在首次 ingest 时弹一次，避免每次打扰 */
+  private gitHintShown = false;
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
@@ -1095,6 +1097,16 @@ export class LlmChatView extends ItemView {
     try {
       await this.wiki.ensure();
       snapshot = await this.beginIngestSnapshot(arg.trim() || "批量素材");
+      if (!snapshot && !this.gitHintShown) {
+        const base = resolveBasePath(this.app);
+        if (base && !VaultGit.detect(base)) {
+          this.gitHintShown = true;
+          new Notice(
+            "Vault 不是 Git 仓库，本次 ingest 不会记录回滚快照。在库根执行 git init 后即可启用。",
+            8000,
+          );
+        }
+      }
       await this.ingestCore(session, arg);
     } finally {
       await this.finishIngestSnapshot(snapshot);
@@ -1189,7 +1201,10 @@ export class LlmChatView extends ItemView {
 
       const heading = summary ? `${summary}\n\n` : "";
       progress.content = `${heading}已写入 ${pages.length} 个 Wiki 页面，源笔记已移到 \`${target}\`：\n\n${pages
-        .map((page) => `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]`)
+        .map(
+          (page) =>
+            `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）`,
+        )
         .join("\n")}`;
     } catch (error) {
       progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
@@ -1243,7 +1258,14 @@ export class LlmChatView extends ItemView {
     if (pages.length === 0) throw new Error("AI 未返回任何页面");
     onProgress?.("正在写入 Wiki 页面");
     await this.wiki.writePages(this.applyPageActions(pages, existingPages), false);
-    return { pages, summary };
+
+    // 标记实际是新建还是更新，供界面列出本次改动
+    const existingPaths = new Set(existingPages.map((page) => page.path));
+    const reported: IngestPage[] = pages.map((page) => {
+      if (!existingPaths.has(page.path)) return { ...page, action: "create" };
+      return { ...page, action: page.action === "update" ? "update" : "append" };
+    });
+    return { pages: reported, summary };
   }
 
   /**
@@ -1307,15 +1329,20 @@ export class LlmChatView extends ItemView {
     }
 
     const byPath = new Map(afterPages.map((page) => [page.path, page]));
-    const pages: IngestPage[] = touched.map((path) => {
+    const build = (path: string, action: "create" | "update"): IngestPage => {
       const page = byPath.get(path);
       return {
         path,
+        action,
         title: page?.title ?? titleFromPath(path),
         content: after[path] ?? "",
         tags: page?.tags ?? [],
       };
-    });
+    };
+    const pages: IngestPage[] = [
+      ...diff.created.map((path) => build(path, "create")),
+      ...diff.updated.map((path) => build(path, "update")),
+    ];
 
     let summary = stripAgentNoise(answer).trim();
     if (summary.length > 2000) summary = `${summary.slice(0, 2000)}\n…（已截断）`;
@@ -1385,6 +1412,7 @@ export class LlmChatView extends ItemView {
     let ok = 0;
     const failures: { path: string; message: string }[] = [];
     const archived: string[] = [];
+    const changed: { note: string; pages: IngestPage[] }[] = [];
     // 批量时把前面页面生成的标签带给后续页面，鼓励复用而不是造新词
     const options = this.tagOptions();
     const knownTags = new Set(await this.wiki.listTags());
@@ -1406,6 +1434,7 @@ export class LlmChatView extends ItemView {
         }
         const target = await this.wiki.moveToLegacy(note);
         archived.push(target);
+        changed.push({ note: note.path, pages });
         await this.wiki.appendLog(
           "ingest",
           `${note.path} → ${pages.length} 个页面，归档 ${target}`,
@@ -1421,6 +1450,17 @@ export class LlmChatView extends ItemView {
     await this.wiki.appendLog("ingest", `批量完成：成功 ${ok} 篇，失败 ${failures.length} 篇`);
 
     const lines = [`批量整理完成：成功 ${ok} 篇，失败 ${failures.length} 篇。`];
+    if (changed.length > 0) {
+      lines.push("", "新增 / 修改的页面：");
+      for (const item of changed) {
+        lines.push(`- \`${item.note}\``);
+        for (const page of item.pages) {
+          lines.push(
+            `  - [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）`,
+          );
+        }
+      }
+    }
     if (archived.length > 0) {
       lines.push("", "已归档到 legacy：", ...archived.map((path) => `- ${path}`));
     }
@@ -1987,6 +2027,11 @@ function snapshotOf(pages: { path: string; content: string }[]): Record<string, 
   const map: Record<string, string> = {};
   for (const page of pages) map[page.path] = page.content;
   return map;
+}
+
+/** 界面上的改动标记：create 为新建，其余（update / append）都算更新 */
+function pageChangeLabel(page: IngestPage): string {
+  return page.action === "create" ? "新建" : "更新";
 }
 
 /** /ingest 的任务提示：要求模型只输出约定结构的 JSON */
