@@ -58,6 +58,8 @@ export function resolveBasePath(app: App): string {
 }
 
 export class VaultGit {
+  private repoPrefix: string | null = null;
+
   private constructor(private readonly base: string) {}
 
   /** Vault 目录不在 Git 仓库内时返回 null */
@@ -95,6 +97,26 @@ export class VaultGit {
       console.warn("[obplugin] 读取 Git diff 失败", error);
       return "";
     }
+  }
+
+  /** 读取某个提交里的文件内容（用于渲染改前 / 改后 Markdown）；不存在时返回 null */
+  show(commit: string, path: string): string | null {
+    try {
+      return this.exec(["show", `${commit}:${this.prefix()}${normalizeVaultPath(path)}`]);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Vault 相对仓库根的路径前缀（Vault 是仓库子目录时可能非空） */
+  private prefix(): string {
+    if (this.repoPrefix !== null) return this.repoPrefix;
+    try {
+      this.repoPrefix = this.exec(["rev-parse", "--show-prefix"]).trim();
+    } catch {
+      this.repoPrefix = "";
+    }
+    return this.repoPrefix;
   }
 
   /**

@@ -64,7 +64,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
-- **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面链接旁追加「查看改动」：优先用落盘的 Git 记录（`ingest-history.json` 里的 pre/post hash + `git diff`，重启后仍可用），非 Git 仓库退回内存快照（`ingestChanges`，最多 20 条，重开面板后失效）
+- **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面链接前追加图标按钮（定位在列表圆点左侧）：「查看改动」优先用落盘的 Git 记录（`ingest-history.json` 里的 pre/post hash + `git show` 取改前/改后内容，重启后仍可用），非 Git 仓库退回内存快照（`ingestChanges`，最多 20 条，重开面板后失效）；`DiffModal` 提供「改后 / 改前」（Markdown 渲染）与「差异」（逐行红绿高亮）三个页签
 - **ingest 结果不提供复制 / 插入 / 重新生成**：素材已被消化并移到 legacy，重新生成没有意义。`ChatMessage.kind = "ingest"` 会随会话持久化（`sessions.ts`），渲染时隐藏这三个动作；OpenAI 兼容请求只发送 `role` / `content`，不要把 `kind` 带给接口
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
@@ -138,7 +138,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
 | `src/features/wiki/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、ingest 临时放行写入前缀、终端宿主、审计、todo 同步 |
 | `src/features/wiki/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
-| `src/features/wiki/ui/vault-git.ts` | ingest Git 快照：检测仓库、按路径提交、`git diff` 取历史改动、`git checkout` 回滚并删除新建页面、`last-ingest.json` / `ingest-history.json` 读写（仅桌面端） |
+| `src/features/wiki/ui/vault-git.ts` | ingest Git 快照：检测仓库、按路径提交、`git diff` / `git show` 取历史改动与改前改后内容、`git checkout` 回滚并删除新建页面、`last-ingest.json` / `ingest-history.json` 读写（仅桌面端） |
 | `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug、legacy 按月归档路径、ingest 快照路径 |
 | `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
@@ -152,7 +152,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |
 | `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动） |
-| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）弹窗 |
+| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：改后、改前 Markdown 渲染 + 逐行高亮差异）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
 | `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |

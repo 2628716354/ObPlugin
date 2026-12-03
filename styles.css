@@ -840,20 +840,120 @@
   color: var(--text-normal);
 }
 
-/* ingest 结果里每个页面后的「查看改动」按钮与 diff 弹窗 */
-.obplugin-chat-diff-btn {
-  margin-left: 6px;
+/* ingest 结果里的「查看改动」图标：定位到列表圆点左侧 */
+.obplugin-chat-diff-list {
+  padding-inline-start: 3.4em !important;
 }
 
-.obplugin-chat-diff {
-  max-height: 60vh;
-  overflow: auto;
+.obplugin-chat-diff-item {
+  position: relative;
+}
+
+.obplugin-chat-diff-btn {
+  position: absolute;
+  left: -3.2em;
+  top: 0.1em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4em;
+  height: 1.4em;
+  padding: 0;
   margin: 0;
-  padding: var(--size-4-2);
-  background-color: var(--background-primary-alt, var(--background-secondary));
-  border: 1px solid var(--background-modifier-border);
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-diff-btn:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
   border-radius: var(--radius-s);
+}
+
+.obplugin-chat-diff-btn svg {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+/* 差异弹窗 */
+.modal.obplugin-diff-modal {
+  width: min(920px, 92vw);
+}
+
+.obplugin-diff-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: var(--size-4-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-diff-tab {
+  padding: 4px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.obplugin-diff-tab:hover {
+  color: var(--text-normal);
+}
+
+.obplugin-diff-tab.is-active {
+  color: var(--text-normal);
+  border-bottom-color: var(--interactive-accent);
+}
+
+.obplugin-diff-body {
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.obplugin-diff-markdown {
+  padding-right: var(--size-4-2);
+}
+
+.obplugin-diff-pre {
+  font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
+}
+
+.obplugin-diff-hunk {
+  margin-top: 6px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.obplugin-diff-line {
+  display: flex;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+}
+
+.obplugin-diff-line.is-add {
+  background-color: rgba(46, 160, 67, 0.16);
+}
+
+.obplugin-diff-line.is-delete {
+  background-color: rgba(248, 81, 73, 0.16);
+}
+
+.obplugin-diff-sign {
+  flex: none;
+  width: 1ch;
+  color: var(--text-muted);
+}
+
+.obplugin-diff-text {
   white-space: pre-wrap;
   word-break: break-word;
 }

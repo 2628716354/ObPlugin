@@ -25,7 +25,6 @@ import {
 import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
-import { diffLines, diffStat, formatDiff } from "../llm/diff";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
@@ -783,23 +782,24 @@ export class LlmChatView extends ItemView {
     const historyPaths = new Set([...(record?.created ?? []), ...(record?.updated ?? [])]);
 
     contentEl.querySelectorAll<HTMLAnchorElement>("a.internal-link").forEach((anchor) => {
-      if (anchor.nextElementSibling?.classList.contains("obplugin-chat-diff-btn")) return;
+      const item = anchor.closest("li");
+      if (item?.querySelector(".obplugin-chat-diff-btn")) return;
       const href = (anchor.getAttribute("data-href") ?? anchor.getAttribute("href") ?? "").split(
         "#",
       )[0];
       if (!href) return;
 
       const fullPath = href.endsWith(".md") ? href : `${href}.md`;
-      const memoryChange =
-        memoryByPath.get(href) ?? memoryByPath.get(fullPath);
+      const memoryChange = memoryByPath.get(href) ?? memoryByPath.get(fullPath);
       const historyPath =
         record && (historyPaths.has(href) ? href : historyPaths.has(fullPath) ? fullPath : null);
       if (!memoryChange && !historyPath) return;
 
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "obplugin-chat-msg-btn obplugin-chat-diff-btn";
-      button.textContent = "查看改动";
+      button.className = "obplugin-chat-diff-btn";
+      setTooltip(button, "查看本次改动");
+      setIcon(button, "diff");
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -808,32 +808,34 @@ export class LlmChatView extends ItemView {
           return;
         }
         if (!memoryChange) return;
-        const hunks = diffLines(memoryChange.before, memoryChange.after);
-        const stat = diffStat(hunks);
-        new DiffModal(
-          this.app,
-          `${memoryChange.path}（+${stat.added} / -${stat.removed}）`,
-          formatDiff(hunks),
-        ).open();
+        new DiffModal(this.app, memoryChange.path, memoryChange.before, memoryChange.after).open();
       });
-      anchor.insertAdjacentElement("afterend", button);
+
+      // 图标放到列表项最前面，再用 CSS 定位到圆点左侧
+      if (item) {
+        item.classList.add("obplugin-chat-diff-item");
+        item.parentElement?.classList.add("obplugin-chat-diff-list");
+        item.insertBefore(button, item.firstChild);
+      } else {
+        anchor.insertAdjacentElement("afterend", button);
+      }
     });
   }
 
-  /** 从 Git 的两个快照提交之间取单个页面的 diff */
+  /** 从 Git 的两个快照提交之间取单个页面的改前 / 改后内容 */
   private openGitDiff(record: IngestSnapshotRecord, path: string): void {
     const git = VaultGit.detect(record.base || resolveBasePath(this.app));
     if (!git) {
       new Notice("Git 仓库不可用，无法查看改动");
       return;
     }
-    const text = git.diff(record.preHash, record.postHash, path);
-    if (!text) {
-      new Notice("Git 中没有找到这次改动的差异");
+    const before = git.show(record.preHash, path) ?? "";
+    const after = git.show(record.postHash, path) ?? "";
+    if (!before && !after) {
+      new Notice("Git 中没有找到这次改动的快照内容");
       return;
     }
-    const stat = countDiffLines(text);
-    new DiffModal(this.app, `${path}（+${stat.added} / -${stat.removed}）`, text).open();
+    new DiffModal(this.app, path, before, after).open();
   }
 
   /** 在主工作区打开 Wiki 页面，避免替换掉侧边栏的对话面板 */
@@ -2221,17 +2223,6 @@ function pageChangeLabel(page: IngestPage): string {
 
 function makeIngestId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** 粗略统计 Git diff 文本里的新增 / 删除行数 */
-function countDiffLines(text: string): { added: number; removed: number } {
-  let added = 0;
-  let removed = 0;
-  for (const line of text.split("\n")) {
-    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
-    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
-  }
-  return { added, removed };
 }
 
 /** /ingest 的任务提示：要求模型只输出约定结构的 JSON */
