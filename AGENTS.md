@@ -64,6 +64,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
+- **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。
@@ -167,7 +168,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 - `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
-- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
+- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留；`/ingest` 结果里的 `[[Wiki 页面]]` 可点击并在主窗口打开
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部
 - Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、已有页面会被 `update/append` 而不是重复创建、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 报告断链与标签问题、`/tag list|rename|remove` 能批量改写 frontmatter；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
 - ACP 直写 ingest 需实机验证：切到 ACP 后端后 `/ingest` 不再把笔记正文塞进提示词，状态行能看到代理读取 / 写入工具；`<wikiRoot>/wiki` 下的写入不再逐个弹窗（审计里标注「ingest 自动允许」），写该目录外仍弹窗、删除仍被拦截；完成后按实际文件变化列出页面，未写入任何页面时报错且源笔记留在 raw；Vault 是 Git 仓库时 ingest 前后各生成一次快照，命令「回滚最近一次 ingest」能恢复页面并删除新建页面（不做 hard reset），非 Git 仓库时 ingest 正常但无快照记录

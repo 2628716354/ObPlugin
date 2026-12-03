@@ -709,7 +709,9 @@ export class LlmChatView extends ItemView {
     const content = row.createDiv({ cls: "obplugin-chat-content" });
     if (message.role === "assistant" && message.content) {
       content.addClass("markdown-rendered");
-      void MarkdownRenderer.render(this.app, message.content, content, "", this);
+      void MarkdownRenderer.render(this.app, message.content, content, "", this).then(() => {
+        this.bindInternalLinks(content);
+      });
     } else {
       // 流式输出期间用纯文本 + pre-wrap，结束后再统一走 Markdown
       content.addClass("obplugin-chat-content--plain");
@@ -722,6 +724,42 @@ export class LlmChatView extends ItemView {
       this.createMessageButton(actions, "插入", () => this.insert(message.content));
       this.createMessageButton(actions, "重新生成", () => void this.regenerate(index));
     }
+  }
+
+  /** 自定义视图里的内部链接不会自动跳转，显式绑定到主窗口打开 */
+  private bindInternalLinks(content: HTMLElement): void {
+    content.querySelectorAll<HTMLAnchorElement>("a.internal-link").forEach((anchor) => {
+      anchor.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const href = anchor.getAttribute("data-href") ?? anchor.getAttribute("href");
+        if (href) void this.openWikiLink(href);
+      });
+    });
+  }
+
+  /** 在主工作区打开 Wiki 页面，避免替换掉侧边栏的对话面板 */
+  private async openWikiLink(href: string): Promise<void> {
+    const clean = href.split("#")[0].trim();
+    if (!clean) return;
+    const file =
+      this.app.metadataCache.getFirstLinkpathDest(clean, "") ??
+      this.app.vault.getAbstractFileByPath(clean.endsWith(".md") ? clean : `${clean}.md`);
+    if (!(file instanceof TFile)) {
+      // 解析不到时退回 Obsidian 默认行为（会提示创建或跳转）
+      await this.app.workspace.openLinkText(clean, "", false);
+      return;
+    }
+    const leaf = this.mainLeaf();
+    await leaf.openFile(file);
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  /** 取主工作区的叶子；没有时在主区新建一个，避免把侧边栏对话面板替换掉 */
+  private mainLeaf(): WorkspaceLeaf {
+    const workspace = this.app.workspace;
+    const recent = workspace.getMostRecentLeaf(workspace.rootSplit);
+    return recent ?? workspace.createLeafInParent(workspace.rootSplit, 0);
   }
 
   private createMessageButton(parent: HTMLElement, label: string, handler: () => void): void {
