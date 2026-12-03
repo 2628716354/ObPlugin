@@ -9,7 +9,7 @@
  *
  * 会话数据写入插件目录的 llm-sessions.json（Vault adapter，桌面与移动端通用）。
  */
-import { ItemView, MarkdownRenderer, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownRenderer, Notice, setIcon, setTooltip, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
@@ -191,10 +191,15 @@ export class LlmChatView extends ItemView {
     });
 
     const toolbarActions = toolbar.createDiv({ cls: "obplugin-chat-toolbar-actions" });
-    this.createButton(toolbarActions, "新建", () => this.newSession());
-    this.createButton(toolbarActions, "重命名", () => this.renameSession());
-    this.createButton(toolbarActions, "分支", () => this.forkSession());
-    this.createButton(toolbarActions, "删除", () => this.deleteSession());
+    this.createButton(toolbarActions, "新建", () => this.newSession(), "新建一个空白会话");
+    this.createButton(toolbarActions, "重命名", () => this.renameSession(), "重命名当前会话");
+    this.createButton(
+      toolbarActions,
+      "分支",
+      () => this.forkSession(),
+      "复制当前会话（含全部消息）为一个独立分支，之后互不影响",
+    );
+    this.createButton(toolbarActions, "删除", () => this.deleteSession(), "删除当前会话");
 
     this.messagesEl = root.createDiv({ cls: "obplugin-chat-messages" });
 
@@ -220,8 +225,7 @@ export class LlmChatView extends ItemView {
     this.backendMenu = model.createDiv({ cls: "obplugin-chat-backend-menu" });
 
     const archive = model.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
-    archive.setAttribute("aria-label", "归档并新开");
-    archive.setAttribute("title", "总结当前会话，归档到 Wiki 原始素材，并新建会话");
+    setTooltip(archive, "总结当前会话，归档到 Wiki 原始素材，并新建会话");
     setIcon(archive, "archive");
     archive.addEventListener("click", () => void this.archiveSession());
     this.archiveButton = archive;
@@ -231,7 +235,7 @@ export class LlmChatView extends ItemView {
       type: "button",
     });
     addFile.setAttribute("aria-label", "附加笔记");
-    addFile.setAttribute("title", "附加笔记");
+    setTooltip(addFile, "附加笔记");
     setIcon(addFile, "paperclip");
     addFile.addEventListener("click", () => this.pickNote());
 
@@ -264,12 +268,18 @@ export class LlmChatView extends ItemView {
     });
   }
 
-  private createButton(parent: HTMLElement, label: string, handler: () => void): HTMLButtonElement {
+  private createButton(
+    parent: HTMLElement,
+    label: string,
+    handler: () => void,
+    tooltip?: string,
+  ): HTMLButtonElement {
     const button = parent.createEl("button", {
       cls: "obplugin-chat-btn",
       text: label,
       type: "button",
     });
+    if (tooltip) setTooltip(button, tooltip);
     button.addEventListener("click", handler);
     return button;
   }
