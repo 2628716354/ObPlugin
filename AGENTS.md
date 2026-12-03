@@ -40,15 +40,16 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 ## 3. 硬性约束
 
 - **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
-- **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
+- **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；`register()` 必须返回 `FeatureRegistration`，在 `dispose()` 里撤销命令/功能区图标并关闭自己的视图，这样设置面板的齿轮才能运行时启停；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 10）
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 11）
 - **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。写文件策略 / 终端策略 / Wiki 根目录 / Wiki 子目录属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
 - **ACP 运行时走独立目录**：`~/.obplugin/runtime/<id>`，不依赖系统 Node、不写进 Vault。`claude-code` 下载官方独立二进制（GitHub release + 国内镜像回退）；`deepseek-harness` 下载便携 Node 后 npm 安装 `@deepseek-ai/dsh`（`--profile acp`），npm 源优先 npmmirror。启动时自动注入当前服务商密钥（Claude 走 `ANTHROPIC_BASE_URL`，DeepSeek 走 `https://api.deepseek.com/anthropic`；dsh 用 `DEEPSEEK_API_KEY`），界面不暴露 command/args/env
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
 - **双传输**：ACP 走 `src/features/wiki/llm/acp/`；CLI stream-json 解析在 `src/features/wiki/llm/cli/stream.ts`（供后续 Codex/Gemini/Qwen）。对话层只应依赖统一的启动配置，不要把传输细节写回 UI
-- 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具 = 在 `settings/template.ts` 加一个 `xxxCard()` 并插入 `TEMPLATE`
+- 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具只需在 `src/features/<功能>/settings-card.ts` 导出卡片并实现 `FeatureModule`，`settings/template.ts` 的 `buildTemplate()` 会自动包上启用状态；hero 名称后的齿轮浮层列出全部功能与开关，停用后整张卡片隐藏
+- **功能启停**：`disabledFeatures: string[]`（schema 11）记录停用 id，不在列表即启用，新增功能默认开启；`main.setFeatureEnabled(id, enabled)` 保存后立即注册/`dispose()`，无需重载插件。Obsidian 的 `registerView` 无法注销，视图只在首次启用时注册一次，停用时移除命令/功能区图标并 detach 已打开的面板
 - 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
 - 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/features/export/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
@@ -84,8 +85,11 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 | 路径 | 职责 |
 |---|---|
-| `src/main.ts` | 入口：加载设置、按 `FeatureModule` 遍历注册各功能、设置面板与 `checkForUpdates`（不含具体业务） |
-| `src/core/feature.ts` | 功能契约：`FeatureModule`（register + settingsCard）与 `FeatureHost`（插件暴露给功能的能力） |
+| `src/main.ts` | 入口：加载设置、按 `disabledFeatures` 注册已启用功能、`setFeatureEnabled` 运行时启停、设置面板与 `checkForUpdates`（不含具体业务） |
+| `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `removeCommand`） |
+| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并、`normalizeWikiDirs`、`normalizeDisabledFeatures` / `isFeatureEnabled` |
+| `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
+| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、点击外部收起齿轮浮层） |
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/features/export/index.ts` | 注册 DOCX/PDF/EPUB 三个导出命令与统一导出流水线（`runExport`，差异参数注入） |
 | `src/features/export/settings-card.ts` | 「导出」设置卡片（默认目录、同名文件处理） |
@@ -154,7 +158,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下缓存项显示 `—`；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`

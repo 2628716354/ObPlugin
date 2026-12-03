@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 10;
+export const SETTINGS_SCHEMA_VERSION = 11;
 
 /** Wiki 的四个核心子目录，语义固定，不能被改名或移除 */
 export const CORE_WIKI_DIRS = ["raw", "wiki", "drafts", "legacy"] as const;
@@ -125,6 +125,8 @@ export interface ObPluginSettings {
   autoCheckUpdates: boolean;
   /** 插件级：上次检查更新的时间戳（成功或失败都记，避免启动风暴） */
   lastCheckAt: number;
+  /** 插件级：被停用的功能 id 列表；不在列表里的功能默认启用 */
+  disabledFeatures: string[];
   /** 「导出」工具模块的配置 */
   exportModule: ExportModuleSettings;
   /** 「LLM 对话」工具模块的配置 */
@@ -138,6 +140,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   autoCheckUpdates: true,
   lastCheckAt: 0,
+  disabledFeatures: [],
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -265,6 +268,24 @@ function tagSettings(value: unknown): LLMTagSettings {
   };
 }
 
+/** 规整停用列表：只保留非空字符串并去重 */
+export function normalizeDisabledFeatures(value: unknown): string[] {
+  const input = Array.isArray(value) ? value : [];
+  const result: string[] = [];
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (!id || result.includes(id)) continue;
+    result.push(id);
+  }
+  return result;
+}
+
+/** 功能是否启用；未出现在停用列表里即为启用 */
+export function isFeatureEnabled(settings: ObPluginSettings, id: string): boolean {
+  return !settings.disabledFeatures.includes(id);
+}
+
 /** schema 8 之前上下文预算默认写死 32k；升级时把该默认值换成当前模型的实际容量 */
 function migratedContextBudget(schemaVersion: unknown, value: unknown): unknown {
   if (number(schemaVersion, 0) < 8 && number(value, -1) === 32000) {
@@ -322,6 +343,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
+    disabledFeatures: normalizeDisabledFeatures(data.disabledFeatures),
     exportModule: { folder, conflictMode: conflict },
     llm: {
       preset,

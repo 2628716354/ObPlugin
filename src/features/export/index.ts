@@ -5,7 +5,7 @@
  */
 import { Notice, TFile } from "obsidian";
 import { Packer } from "docx";
-import type { FeatureHost, FeatureModule } from "../../core/feature";
+import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { saveExport } from "../../core/save";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
@@ -15,40 +15,48 @@ import { renderPdf } from "./pdf/export";
 import { exportSettingsCard } from "./settings-card";
 
 /** 注册三个导出命令（命令 ID 保持不变，避免用户快捷键失效） */
-function register(plugin: FeatureHost): void {
-  plugin.addCommand({
-    id: "export-current-note-as-docx",
-    name: "导出当前笔记为内嵌图片DOCX",
-    checkCallback: (checking: boolean) => {
-      const file = plugin.app.workspace.getActiveFile();
-      // 没有打开笔记，或当前文件不是 markdown 时隐藏命令
-      if (!file || file.extension !== "md") return false;
-      if (!checking) void exportNote(plugin, file);
-      return true;
-    },
-  });
+function register(plugin: FeatureHost): FeatureRegistration {
+  const commands = [
+    plugin.addCommand({
+      id: "export-current-note-as-docx",
+      name: "导出当前笔记为内嵌图片DOCX",
+      checkCallback: (checking: boolean) => {
+        const file = plugin.app.workspace.getActiveFile();
+        // 没有打开笔记，或当前文件不是 markdown 时隐藏命令
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void exportNote(plugin, file);
+        return true;
+      },
+    }),
 
-  plugin.addCommand({
-    id: "export-current-note-as-pdf",
-    name: "导出当前笔记为 PDF",
-    checkCallback: (checking: boolean) => {
-      const file = plugin.app.workspace.getActiveFile();
-      if (!file || file.extension !== "md") return false;
-      if (!checking) void exportNoteAsPdf(plugin, file);
-      return true;
-    },
-  });
+    plugin.addCommand({
+      id: "export-current-note-as-pdf",
+      name: "导出当前笔记为 PDF",
+      checkCallback: (checking: boolean) => {
+        const file = plugin.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void exportNoteAsPdf(plugin, file);
+        return true;
+      },
+    }),
 
-  plugin.addCommand({
-    id: "export-current-note-as-epub",
-    name: "导出当前笔记为 EPUB",
-    checkCallback: (checking: boolean) => {
-      const file = plugin.app.workspace.getActiveFile();
-      if (!file || file.extension !== "md") return false;
-      if (!checking) void exportNoteAsEpub(plugin, file);
-      return true;
+    plugin.addCommand({
+      id: "export-current-note-as-epub",
+      name: "导出当前笔记为 EPUB",
+      checkCallback: (checking: boolean) => {
+        const file = plugin.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) void exportNoteAsEpub(plugin, file);
+        return true;
+      },
+    }),
+  ];
+
+  return {
+    dispose: () => {
+      for (const command of commands) plugin.removeCommand(command.id);
     },
-  });
+  };
 }
 
 /** 导出当前笔记为 DOCX */

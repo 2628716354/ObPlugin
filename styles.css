@@ -36,6 +36,78 @@
   line-height: 1.2;
 }
 
+/* 名称 + 功能管理齿轮 */
+.obplugin-name-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2-3);
+}
+
+.obplugin-feature-menu-wrap {
+  position: relative;
+}
+
+.obplugin-gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-muted);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  list-style: none;
+}
+
+.obplugin-gear::-webkit-details-marker {
+  display: none;
+}
+
+.obplugin-gear:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-feature-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  min-width: 260px;
+  padding: var(--size-4-3);
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+}
+
+.obplugin-feature-menu-title {
+  margin-bottom: var(--size-4-2);
+  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-feature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-2-2) 0;
+}
+
+.obplugin-feature-name {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-feature-menu-note {
+  margin-top: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
 .obplugin-hero-meta {
   display: flex;
   align-items: center;

@@ -15,16 +15,22 @@ export interface FeatureHost {
   settings: ObPluginSettings;
   saveSettings(): Promise<void>;
   addCommand(command: Command): Command;
+  removeCommand(commandId: string): void;
   addRibbonIcon(icon: string, title: string, callback: (event: MouseEvent) => unknown): HTMLElement;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
 }
 
+/** 功能注册结果；停用功能时调用 dispose 撤销命令、图标与面板 */
+export interface FeatureRegistration {
+  dispose(): void;
+}
+
 export interface FeatureModule {
-  /** 稳定标识，用于日志与调试 */
+  /** 稳定标识，用于日志、设置与启停 */
   id: string;
   /** 展示名 */
   name: string;
-  register(plugin: FeatureHost): void;
+  register(plugin: FeatureHost): FeatureRegistration;
   /** 设置面板中的卡片 HTML */
   settingsCard(): string;
 }

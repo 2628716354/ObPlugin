@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
+  isFeatureEnabled,
   normalizeSettings,
 } from "../src/core/settings/config";
 
@@ -171,5 +172,18 @@ describe("normalizeSettings", () => {
 
     const disabled = normalizeSettings({ llm: { tags: { enabled: false, max: 3 } } });
     expect(disabled.llm.tags).toEqual({ enabled: false, max: 3 });
+  });
+
+  it("disabledFeatures 默认空、非法项丢弃并去重", () => {
+    expect(normalizeSettings(null).disabledFeatures).toEqual([]);
+
+    const settings = normalizeSettings({
+      disabledFeatures: ["wiki", " wiki ", 42, "", "export", "wiki"],
+    });
+    expect(settings.disabledFeatures).toEqual(["wiki", "export"]);
+    expect(isFeatureEnabled(settings, "wiki")).toBe(false);
+    expect(isFeatureEnabled(settings, "export")).toBe(false);
+    // 不在停用列表里的功能默认启用，兼容后续新增功能
+    expect(isFeatureEnabled(settings, "new-feature")).toBe(true);
   });
 });

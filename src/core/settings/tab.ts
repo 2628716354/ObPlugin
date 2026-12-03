@@ -5,6 +5,7 @@
 import { App, Notice, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
+import type { FeatureModule } from "../feature";
 import { installRelease, reloadPlugin } from "../updater";
 import type { PolicyMode, ProviderId } from "../../features/wiki/llm/types";
 import {
@@ -23,7 +24,14 @@ import {
 } from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import { normalizeWikiDirs, type ConflictMode } from "./config";
-import { TEMPLATE } from "./template";
+import { buildTemplate } from "./template";
+
+/** 功能清单中的一项 */
+interface FeatureItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+}
 
 /** Alpine 组件状态 */
 interface SettingsState {
@@ -76,6 +84,10 @@ interface SettingsState {
   tagsEnabled: boolean;
   /** 每页最多标签数（数字输入框绑定值可能是字符串） */
   tagsMax: number | string;
+  /** 齿轮浮层里的功能列表 */
+  featureItems: FeatureItem[];
+  /** 功能 id → 是否启用，供卡片 x-show 使用 */
+  featureEnabled: Record<string, boolean>;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
@@ -108,14 +120,20 @@ interface SettingsState {
   cancelRuntime(): void;
   persistPolicies(): Promise<void>;
   persistTags(): Promise<void>;
+  isFeatureOn(id: string): boolean;
+  toggleFeature(id: string): Promise<void>;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
+  private readonly features: FeatureModule[];
+  /** 点击齿轮菜单外部时收起浮层 */
+  private outsideHandler: ((event: MouseEvent) => void) | null = null;
 
-  constructor(app: App, plugin: ObPluginPlugin) {
+  constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
     this.plugin = plugin;
+    this.features = features;
   }
 
   display(): void {
@@ -123,7 +141,25 @@ export class ObPluginSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     const root = containerEl.createDiv();
-    root.innerHTML = TEMPLATE;
+    root.innerHTML = buildTemplate(
+      this.features.map((feature) => ({
+        id: feature.id,
+        name: feature.name,
+        html: feature.settingsCard(),
+      })),
+    );
+
+    const closeMenus = (event: MouseEvent): void => {
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      root
+        .querySelectorAll<HTMLDetailsElement>(".obplugin-feature-menu-wrap[open]")
+        .forEach((menu) => {
+          if (!menu.contains(target)) menu.open = false;
+        });
+    };
+    document.addEventListener("mousedown", closeMenus);
+    this.outsideHandler = closeMenus;
 
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
     Alpine.data("obpluginSettings", () => this.createState());
@@ -131,6 +167,10 @@ export class ObPluginSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
+    if (this.outsideHandler) {
+      document.removeEventListener("mousedown", this.outsideHandler);
+      this.outsideHandler = null;
+    }
     Alpine.destroyTree(this.containerEl);
   }
 
@@ -142,6 +182,15 @@ export class ObPluginSettingTab extends PluginSettingTab {
     // 运行时安装/取消在闭包里共享，避免把 AbortController 放进 Alpine 响应式状态
     let activeAbort: AbortController | null = null;
     let lastProgressAt = 0;
+
+    // 功能清单直接从 FeatureModule 列表生成，新增功能无需改设置面板
+    const featureItems: FeatureItem[] = this.features.map((feature) => ({
+      id: feature.id,
+      name: feature.name,
+      enabled: plugin.isFeatureEnabled(feature.id),
+    }));
+    const featureEnabled: Record<string, boolean> = {};
+    for (const item of featureItems) featureEnabled[item.id] = item.enabled;
 
     return {
       badge: `v${currentVersion}`,
@@ -182,6 +231,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
       wikiDirsText: llm.wikiDirs.join("\n"),
       tagsEnabled: llm.tags.enabled,
       tagsMax: llm.tags.max,
+      featureItems,
+      featureEnabled,
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -602,6 +653,21 @@ export class ObPluginSettingTab extends PluginSettingTab {
             : "已关闭自动打标签",
           3000,
         );
+      },
+
+      isFeatureOn(this: SettingsState, id: string): boolean {
+        return Boolean(this.featureEnabled[id]);
+      },
+
+      /** 齿轮菜单里的开关：保存设置并立即注册/撤销功能 */
+      async toggleFeature(this: SettingsState, id: string): Promise<void> {
+        const item = this.featureItems.find((entry) => entry.id === id);
+        if (!item) return;
+        const next = !item.enabled;
+        item.enabled = next;
+        this.featureEnabled[id] = next;
+        await plugin.setFeatureEnabled(id, next);
+        new Notice(next ? `已启用「${item.name}」` : `已停用「${item.name}」`, 3000);
       },
     };
   }

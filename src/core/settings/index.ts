@@ -2,6 +2,7 @@
 export {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
+  isFeatureEnabled,
   normalizeSettings,
 } from "./config";
 export type {

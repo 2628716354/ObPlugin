@@ -2,20 +2,54 @@
  * 设置面板静态模板（@alpinejs/csp）。
  *
  * 结构约定：**顶部 hero 只放插件级信息**，功能卡片由各 feature 的 settingsCard() 提供。
- * 新增功能只需在自己的目录导出卡片，无需改动本文件。
+ * 功能清单从 FeatureModule 列表生成：名称后的齿轮里列出所有功能与启用开关，
+ * 停用的功能整张卡片隐藏。
  *
  * CSP 构建不支持任意 JS 表达式，模板里只绑定状态字段与组件方法。
  */
 import { GITEE_REPO_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../config";
-import { exportSettingsCard } from "../../features/export/settings-card";
-import { wikiSettingsCard } from "../../features/wiki/settings-card";
 
-/** 插件级信息卡：名称、仓库链接、版本徽标、自动检查更新、检查/更新按钮、状态行 */
+/** 设置面板中的一个功能块 */
+export interface FeatureCard {
+  id: string;
+  name: string;
+  /** settingsCard() 生成的卡片 HTML */
+  html: string;
+}
+
+/** 插件级信息卡：名称、功能齿轮、仓库链接、版本徽标、自动检查更新、检查/更新按钮、状态行 */
 function heroCard(): string {
   return `
   <div class="obplugin-hero">
     <div class="obplugin-hero-top">
-      <div class="obplugin-name">ObPlugin</div>
+      <div class="obplugin-name-row">
+        <div class="obplugin-name">ObPlugin</div>
+        <details class="obplugin-feature-menu-wrap">
+          <summary class="obplugin-gear" title="功能管理" aria-label="功能管理">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </summary>
+          <div class="obplugin-feature-menu">
+            <div class="obplugin-feature-menu-title">功能管理</div>
+            <template x-for="item in featureItems" x-bind:key="item.id">
+              <label class="obplugin-feature-row">
+                <span class="obplugin-feature-name" x-text="item.name"></span>
+                <span class="obplugin-switch">
+                  <input
+                    type="checkbox"
+                    x-bind:checked="item.enabled"
+                    x-on:change="toggleFeature(item.id)"
+                  />
+                  <span class="obplugin-slider"></span>
+                </span>
+              </label>
+            </template>
+            <div class="obplugin-feature-menu-note">停用后隐藏设置卡片，并移除对应命令与面板入口。</div>
+          </div>
+        </details>
+      </div>
       <div class="obplugin-hero-meta">
         <a class="obplugin-link" href="${GITEE_REPO_URL}" target="_blank" rel="noopener">Gitee</a>
         <span class="obplugin-sep">·</span>
@@ -49,11 +83,21 @@ function heroCard(): string {
   </div>`;
 }
 
-/** 功能模块通过 settingsCard() 贡献自己的卡片，按注册顺序拼接 */
-export const TEMPLATE = `
+/** 功能模块通过 settingsCard() 贡献自己的卡片，按注册顺序拼接；停用整块隐藏 */
+export function buildTemplate(features: FeatureCard[]): string {
+  const cards = features
+    .map(
+      (feature) => `
+  <div class="obplugin-feature-block" x-show="isFeatureOn('${feature.id}')">
+${feature.html}
+  </div>`,
+    )
+    .join("\n");
+
+  return `
 <div class="obplugin-root" x-data="obpluginSettings">
 ${heroCard()}
-${exportSettingsCard()}
-${wikiSettingsCard()}
+${cards}
 </div>
 `;
+}

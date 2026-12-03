@@ -7,13 +7,14 @@
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
 import { Notice, Plugin } from "obsidian";
-import type { FeatureModule } from "./core/feature";
+import type { FeatureModule, FeatureRegistration } from "./core/feature";
 import {
   ObPluginSettingTab,
   type ObPluginSettings,
   type UpdateCheckResult,
   compareVersion,
   fetchLatestVersion,
+  isFeatureEnabled as featureEnabled,
   normalizeSettings,
 } from "./core/settings";
 import { exportFeature } from "./features/export";
@@ -24,19 +25,55 @@ export default class ObPluginPlugin extends Plugin {
   settings: ObPluginSettings = normalizeSettings(null);
   /** 按顺序注册的功能模块 */
   private readonly features: FeatureModule[] = [exportFeature, wikiFeature];
+  /** 已注册功能的清理句柄，停用时撤销命令、图标与面板 */
+  private readonly registrations = new Map<string, FeatureRegistration>();
 
   async onload(): Promise<void> {
     await this.loadSettings();
 
-    for (const feature of this.features) feature.register(this);
+    for (const feature of this.features) {
+      if (featureEnabled(this.settings, feature.id)) this.registerFeature(feature);
+    }
 
     // 设置面板：版本信息 + 检查更新 + 各功能卡片
-    this.addSettingTab(new ObPluginSettingTab(this.app, this));
+    this.addSettingTab(new ObPluginSettingTab(this.app, this, this.features));
     if (this.settings.autoCheckUpdates) {
       // 启动时最多每 6 小时检查一次，避免频繁请求触发接口限流
       const due = Date.now() - (this.settings.lastCheckAt ?? 0) > 6 * 60 * 60 * 1000;
       if (due) this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
     }
+  }
+
+  /** 功能是否启用（不在停用列表里即为启用） */
+  isFeatureEnabled(id: string): boolean {
+    return featureEnabled(this.settings, id);
+  }
+
+  /** 启用/停用功能并立即生效，无需重载插件 */
+  async setFeatureEnabled(id: string, enabled: boolean): Promise<void> {
+    const feature = this.features.find((item) => item.id === id);
+    if (!feature) return;
+
+    const disabled = new Set(this.settings.disabledFeatures);
+    if (enabled) disabled.delete(id);
+    else disabled.add(id);
+    this.settings.disabledFeatures = [...disabled];
+    await this.saveSettings();
+
+    if (enabled) this.registerFeature(feature);
+    else this.unregisterFeature(feature);
+  }
+
+  private registerFeature(feature: FeatureModule): void {
+    if (this.registrations.has(feature.id)) return;
+    this.registrations.set(feature.id, feature.register(this));
+  }
+
+  private unregisterFeature(feature: FeatureModule): void {
+    const registration = this.registrations.get(feature.id);
+    if (!registration) return;
+    registration.dispose();
+    this.registrations.delete(feature.id);
   }
 
   async loadSettings(): Promise<void> {
