@@ -184,7 +184,8 @@ export class LlmChatView extends ItemView {
     this.backendButton.setAttribute("aria-haspopup", "listbox");
     this.backendButton.setAttribute("aria-expanded", "false");
     this.backendButton.createSpan({ cls: "obplugin-chat-backend-label", text: "选择后端" });
-    this.backendButton.createSpan({ cls: "obplugin-chat-backend-caret", text: "▾" });
+    const caret = this.backendButton.createSpan({ cls: "obplugin-chat-backend-caret" });
+    setIcon(caret, "chevron-down");
     this.backendButton.addEventListener("click", (event) => {
       event.stopPropagation();
       this.toggleBackendMenu();
@@ -550,7 +551,8 @@ export class LlmChatView extends ItemView {
 
   private updateSendButton(): void {
     if (!this.sendButton) return;
-    this.sendButton.setText(this.streaming ? "■" : "↑");
+    this.sendButton.empty();
+    setIcon(this.sendButton, this.streaming ? "square" : "arrow-up");
     this.sendButton.setAttribute("aria-label", this.streaming ? "停止" : "发送");
     this.sendButton.toggleClass("obplugin-chat-stop", this.streaming);
   }
