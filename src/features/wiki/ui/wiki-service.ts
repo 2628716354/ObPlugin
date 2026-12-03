@@ -115,6 +115,14 @@ export class WikiService {
     return pages.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
   }
 
+  /** 页面快照（路径 → 完整内容），供 ingest 前后对比与 Git 回滚记录 */
+  async snapshotPages(): Promise<Record<string, string>> {
+    const pages = await this.listPages();
+    const map: Record<string, string> = {};
+    for (const page of pages) map[page.path] = page.content;
+    return map;
+  }
+
   /** 写入页面；refresh 为 false 时由调用方在批量结束后统一重建索引 */
   async writePages(
     pages: { path: string; title: string; content: string; tags?: string[] }[],

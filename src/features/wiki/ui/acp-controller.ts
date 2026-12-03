@@ -22,10 +22,12 @@ import { JSON_RPC_ERRORS } from "../llm/acp/types";
 import { JsonRpcError, getNodeRequire } from "../llm/acp/transport";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat, formatDiff } from "../llm/diff";
+import { hasParentSegment, isUnder, normalizeVaultPath } from "../logic/paths";
 import { syncTodo } from "../logic/todo";
 import { buildAgentLaunch } from "../runtime/runtime";
 import { createTerminalHost } from "./acp-terminal";
 import { ApprovalModal, type ApprovalChoice, type ApprovalOptions } from "./modals";
+import { resolveBasePath } from "./vault-git";
 import { WikiService } from "./wiki-service";
 
 const AUDIT_FILE = "llm-audit.jsonl";
@@ -42,6 +44,8 @@ export class AcpController {
   private client: AcpClient | null = null;
   private sessionId: string | null = null;
   private readonly alwaysAllowed = new Set<string>();
+  /** ingest 代理直写期间自动放行的写入前缀（Vault 相对路径），用完即清 */
+  private readonly autoWritePrefixes: string[] = [];
   private readonly audit: AuditLog;
   private readonly basePath: string;
   private readonly wiki: WikiService;
@@ -144,6 +148,27 @@ export class AcpController {
     await this.wiki.writeTodo(syncTodo(existing, entries, Date.now()));
   }
 
+  /**
+   * 临时自动放行某个目录下的写入（仅用于 ingest 代理直写）。
+   * 仍然记录审计，且不涉及删除；调用方结束后必须 clearWritePrefixes()。
+   */
+  allowWritePrefix(prefix: string): void {
+    const normalized = normalizeVaultPath(prefix);
+    if (normalized && !this.autoWritePrefixes.includes(normalized)) {
+      this.autoWritePrefixes.push(normalized);
+    }
+  }
+
+  clearWritePrefixes(): void {
+    this.autoWritePrefixes.length = 0;
+  }
+
+  /** 该 Vault 路径是否命中 ingest 临时放行前缀 */
+  private isAutoWriteAllowed(vaultPath: string | null): boolean {
+    if (!vaultPath || hasParentSegment(vaultPath)) return false;
+    return this.autoWritePrefixes.some((prefix) => isUnder(prefix, vaultPath));
+  }
+
   // ---------- 代理请求 ----------
 
   private async readText(path: string, line?: number, limit?: number): Promise<string> {
@@ -169,6 +194,7 @@ export class AcpController {
     const vaultPath = this.toVaultPath(path);
     const key = `write:${vaultPath ?? path}`;
     const policy = this.options.plugin.settings.llm.writePolicy;
+    const autoAllowed = this.isAutoWriteAllowed(vaultPath);
 
     let previous = "";
     try {
@@ -179,7 +205,7 @@ export class AcpController {
     const hunks = diffLines(previous, content);
     const stat = diffStat(hunks);
 
-    if (policy !== "allow" && !this.alwaysAllowed.has(key)) {
+    if (policy !== "allow" && !autoAllowed && !this.alwaysAllowed.has(key)) {
       const choice = await this.ask({
         heading: "AI 请求写入文件",
         message: `${vaultPath ?? path}（新增 ${stat.added} 行 / 删除 ${stat.removed} 行）`,
@@ -214,7 +240,7 @@ export class AcpController {
 
     await this.audit.record({
       type: "write",
-      detail: `写入 ${vaultPath ?? path}`,
+      detail: `写入 ${vaultPath ?? path}${autoAllowed ? "（ingest 自动允许）" : ""}`,
       data: { path, added: stat.added, removed: stat.removed },
     });
   }
@@ -338,11 +364,6 @@ export class AcpController {
     }
     await adapter.write(path, `${existing}${line}\n`);
   }
-}
-
-function resolveBasePath(app: App): string {
-  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
-  return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
 }
 
 function clip(text: string, limit: number): string {

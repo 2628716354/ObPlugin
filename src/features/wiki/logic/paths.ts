@@ -113,3 +113,17 @@ export function legacyArchivePath(root: string, sourcePath: string, at: number):
   const base = normalizeVaultPath(sourcePath).split("/").pop() || "untitled.md";
   return joinVaultPath(root, WIKI_DIRS.legacy, month, base);
 }
+
+/**
+ * ingest 快照需要提交 / 回滚的路径：
+ * 页面目录 + 索引、标签、日志、待办。不含 raw / legacy，避免把素材移动也纳入回滚。
+ */
+export function wikiSnapshotPaths(root: string): string[] {
+  return [
+    wikiDir(root, "wiki"),
+    wikiFile(root, WIKI_INDEX_FILE),
+    wikiFile(root, WIKI_TAGS_FILE),
+    wikiFile(root, WIKI_LOG_FILE),
+    wikiFile(root, WIKI_TODO_FILE),
+  ];
+}

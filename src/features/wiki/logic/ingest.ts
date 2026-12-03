@@ -8,9 +8,11 @@
  * 解析失败、路径越界、内容缺失都会抛出明确错误，由界面提示用户重试。
  */
 import {
+  normalizeVaultPath,
   normalizeWikiPagePath,
   slugifyTitle,
   titleFromPath,
+  wikiDir,
 } from "./paths";
 import { normalizeTags } from "./tags";
 
@@ -224,4 +226,78 @@ export function validateIngestPages(
     });
   }
   return result;
+}
+
+/** 页面快照：路径 → 完整文件内容，用于对比 ingest 前后写了哪些页面 */
+export type PageSnapshot = Record<string, string>;
+
+export interface PageSnapshotDiff {
+  created: string[];
+  updated: string[];
+  deleted: string[];
+}
+
+/** 对比前后快照，返回新建 / 修改 / 删除的路径（已排序） */
+export function diffPageSnapshots(before: PageSnapshot, after: PageSnapshot): PageSnapshotDiff {
+  const created = Object.keys(after)
+    .filter((path) => !(path in before))
+    .sort();
+  const updated = Object.keys(after)
+    .filter((path) => path in before && before[path] !== after[path])
+    .sort();
+  const deleted = Object.keys(before)
+    .filter((path) => !(path in after))
+    .sort();
+  return { created, updated, deleted };
+}
+
+export interface AgentIngestPromptOptions {
+  /** wiki 根目录；空串表示 Vault 根目录 */
+  root: string;
+  /** 素材笔记的 Vault 相对路径 */
+  notePath: string;
+  tags: { enabled: boolean; max: number; existing: string[] };
+  /** 已有页面清单（相对 wiki 目录），来自 buildPageCatalog */
+  catalog?: string[];
+}
+
+/**
+ * ACP 代理直写模式的任务提示：不把笔记正文塞进提示词，让代理自己读取素材、
+ * 读取已有页面后直接增改 `<wikiRoot>/wiki` 下的文件。明确禁止删除与越界写入。
+ */
+export function buildAgentIngestPrompt(options: AgentIngestPromptOptions): string {
+  const root = normalizeVaultPath(options.root);
+  const wikiBase = wikiDir(options.root, "wiki") || "wiki";
+  const rootLabel = root || "Vault 根目录";
+  const catalog = options.catalog ?? [];
+  const tagRule = options.tags.enabled
+    ? [
+        `6. 标签写在文件顶部 YAML frontmatter 的 tags 字段（不要写进正文），每页 2~${options.tags.max} 个；`,
+        `   小写、不带 #，可用「主题/子主题」；优先复用已有标签：${
+          options.tags.existing.length > 0
+            ? options.tags.existing.slice(0, 40).join("、")
+            : "（暂无，可新建）"
+        }。`,
+      ]
+    : ["6. 不要写入标签（不生成 tags 字段）。"];
+
+  return [
+    "你正在维护一个 Obsidian 知识库的 LLM Wiki。请直接用文件工具完成整理，不要只在回复里给建议。",
+    "",
+    `- Wiki 根目录：${rootLabel}（Vault 相对路径：${root || "（Vault 根目录）"}）`,
+    `- 页面目录：${wikiBase}/`,
+    `- 本次素材：${options.notePath}`,
+    "",
+    "执行步骤：",
+    `1. 读取素材笔记 \`${options.notePath}\`（相对 Vault 根目录）；需要时再读取 \`${wikiBase}/index.md\` 或已有页面。`,
+    `2. 把素材拆解成主题页面，在 \`${wikiBase}/\` 下创建新文件或直接修改已有文件；同一主题合并到已有页面，不要重复建页。`,
+    "3. 每个页面以 `# 标题` 开头，正文用 Markdown；页面之间用 [[相对路径|页面标题]] 互相链接。",
+    `4. 只允许修改 \`${wikiBase}/\` 下的 .md 文件。禁止删除任何文件，禁止改动该目录之外的文件（包括 raw/ 与 legacy/），禁止执行有破坏性的命令。`,
+    "5. 页面路径相对页面目录，不要带 wiki 前缀，禁止使用 `..` 越界。",
+    ...tagRule,
+    "7. 完成后只回复一段简短总结：列出新建 / 更新的页面路径（相对 wiki 目录）。不要粘贴页面全文。",
+    "",
+    "已有 Wiki 页面（路径 | 标题 | 标签，相对页面目录）：",
+    ...(catalog.length > 0 ? catalog : ["- （Wiki 中还没有页面）"]),
+  ].join("\n");
 }

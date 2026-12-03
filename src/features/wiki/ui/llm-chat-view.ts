@@ -35,13 +35,22 @@ import {
   renderArchiveNote,
 } from "../logic/archive";
 import {
+  buildAgentIngestPrompt,
+  diffPageSnapshots,
   mergeIngestPages,
   parseIngestResponse,
   splitIngestContent,
   validateIngestPages,
   type IngestPage,
 } from "../logic/ingest";
-import { WIKI_DIRS, isUnder, joinVaultPath, wikiDir } from "../logic/paths";
+import {
+  WIKI_DIRS,
+  isUnder,
+  joinVaultPath,
+  titleFromPath,
+  wikiDir,
+  wikiSnapshotPaths,
+} from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
 import { normalizeTag, renderTagReport } from "../logic/tags";
 import {
@@ -55,6 +64,12 @@ import { RUNTIMES } from "../runtime/agent";
 import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
 import { BranchModal, ConfirmModal, NoteSuggestModal, TextPromptModal } from "./modals";
+import {
+  VaultGit,
+  resolveBasePath,
+  writeLastIngest,
+  type IngestSnapshotRecord,
+} from "./vault-git";
 import { WikiService } from "./wiki-service";
 
 export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
@@ -107,6 +122,16 @@ interface IngestTagOptions {
   max: number;
   /** 已有标签，提示模型优先复用 */
   existingTags: string[];
+}
+
+/** 一次 ingest 的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
+interface PendingIngestSnapshot {
+  git: VaultGit;
+  base: string;
+  paths: string[];
+  label: string;
+  preHash: string;
+  before: Record<string, string>;
 }
 
 export class LlmChatView extends ItemView {
@@ -1066,10 +1091,60 @@ export class LlmChatView extends ItemView {
       return;
     }
     this.ingesting = true;
+    let snapshot: PendingIngestSnapshot | null = null;
     try {
+      await this.wiki.ensure();
+      snapshot = await this.beginIngestSnapshot(arg.trim() || "批量素材");
       await this.ingestCore(session, arg);
     } finally {
+      await this.finishIngestSnapshot(snapshot);
       this.ingesting = false;
+    }
+  }
+
+  /** ingest 前：提交 wiki 相关路径并记录 hash（Vault 不是 Git 仓库时返回 null） */
+  private async beginIngestSnapshot(label: string): Promise<PendingIngestSnapshot | null> {
+    try {
+      const base = resolveBasePath(this.app);
+      const git = VaultGit.detect(base);
+      if (!git) return null;
+      const before = await this.wiki.snapshotPages();
+      const paths = wikiSnapshotPaths(this.wiki.root());
+      const preHash = git.commitPaths(paths, `obplugin: ingest 前快照（${label}）`);
+      if (!preHash) return null;
+      return { git, base, paths, label, preHash, before };
+    } catch (error) {
+      console.warn("[obplugin] 创建 ingest 快照失败", error);
+      return null;
+    }
+  }
+
+  /** ingest 后：再次提交并写入 last-ingest.json，供「回滚最近一次 ingest」使用 */
+  private async finishIngestSnapshot(pending: PendingIngestSnapshot | null): Promise<void> {
+    if (!pending) return;
+    try {
+      const after = await this.wiki.snapshotPages();
+      const diff = diffPageSnapshots(pending.before, after);
+      const postHash =
+        pending.git.commitPaths(pending.paths, `obplugin: ingest 后快照（${pending.label}）`) ??
+        pending.preHash;
+      if (postHash === pending.preHash) return;
+
+      const record: IngestSnapshotRecord = {
+        at: Date.now(),
+        label: pending.label,
+        base: pending.base,
+        paths: pending.paths,
+        preHash: pending.preHash,
+        postHash,
+        created: diff.created,
+        updated: diff.updated,
+        deleted: diff.deleted,
+      };
+      await writeLastIngest(this.app, this.plugin.manifest.id, record);
+      new Notice("已记录 ingest 快照，可执行「回滚最近一次 ingest」撤销", 5000);
+    } catch (error) {
+      console.warn("[obplugin] 保存 ingest 快照失败", error);
     }
   }
 
@@ -1132,6 +1207,12 @@ export class LlmChatView extends ItemView {
     options: IngestTagOptions,
     onProgress?: (status: string) => void,
   ): Promise<{ pages: IngestPage[]; summary: string }> {
+    // ACP 后端走代理直写：由代理自己读素材、读已有页面并写入文件，不再传正文要 JSON
+    const backend = parseBackendId(this.currentBackendId());
+    if (backend?.kind === "acp") {
+      return this.ingestNoteByAgent(backend.id, note, options, onProgress);
+    }
+
     const content = await this.app.vault.cachedRead(note);
     const chunks = splitIngestContent(content);
     // 已有页面清单：让模型优先 update/append，而不是重复创建同名页面
@@ -1162,6 +1243,86 @@ export class LlmChatView extends ItemView {
     if (pages.length === 0) throw new Error("AI 未返回任何页面");
     onProgress?.("正在写入 Wiki 页面");
     await this.wiki.writePages(this.applyPageActions(pages, existingPages), false);
+    return { pages, summary };
+  }
+
+  /**
+   * ACP 代理直写：给代理一个「读素材 → 读已有页面 → 写 `<wikiRoot>/wiki`」的任务，
+   * 全程只自动放行该目录下的写入（禁止删除）；完成后用前后快照判断实际改动了哪些页面。
+   */
+  private async ingestNoteByAgent(
+    runtimeId: string,
+    note: TFile,
+    options: IngestTagOptions,
+    onProgress?: (status: string) => void,
+  ): Promise<{ pages: IngestPage[]; summary: string }> {
+    const existingPages = await this.wiki.listPages();
+    const before = snapshotOf(existingPages);
+    const wikiBase = wikiDir(this.wiki.root(), "wiki");
+
+    let controller = this.acpControllers.get(runtimeId);
+    if (!controller) {
+      controller = new AcpController({ app: this.app, plugin: this.plugin, runtimeId });
+      this.acpControllers.set(runtimeId, controller);
+    }
+    this.acp = controller;
+    controller.allowWritePrefix(wikiBase);
+
+    let answer = "";
+    try {
+      onProgress?.("代理正在读取素材并写入 Wiki");
+      answer = await this.collectAcpSummary(
+        runtimeId,
+        buildAgentIngestPrompt({
+          root: this.wiki.root(),
+          notePath: note.path,
+          tags: {
+            enabled: options.enabled,
+            max: options.max,
+            existing: options.existingTags,
+          },
+          catalog: this.buildPageCatalog(existingPages),
+        }),
+        onProgress,
+      );
+    } finally {
+      controller.clearWritePrefixes();
+    }
+
+    await this.wiki.refreshIndex();
+    const afterPages = await this.wiki.listPages();
+    const after = snapshotOf(afterPages);
+    const diff = diffPageSnapshots(before, after);
+    const touched = [...diff.created, ...diff.updated];
+    if (touched.length === 0) {
+      throw new Error(
+        "代理没有写入任何 Wiki 页面。请确认代理能读取素材文件，或改用直连后端；源笔记仍保留在 raw。",
+      );
+    }
+    if (diff.deleted.length > 0) {
+      await this.wiki.appendLog(
+        "ingest",
+        `代理删除了 ${diff.deleted.length} 个页面：${diff.deleted.join("、")}`,
+      );
+    }
+
+    const byPath = new Map(afterPages.map((page) => [page.path, page]));
+    const pages: IngestPage[] = touched.map((path) => {
+      const page = byPath.get(path);
+      return {
+        path,
+        title: page?.title ?? titleFromPath(path),
+        content: after[path] ?? "",
+        tags: page?.tags ?? [],
+      };
+    });
+
+    let summary = stripAgentNoise(answer).trim();
+    if (summary.length > 2000) summary = `${summary.slice(0, 2000)}\n…（已截断）`;
+    if (!summary) summary = `已写入 ${pages.length} 个 Wiki 页面。`;
+    if (diff.deleted.length > 0) {
+      summary += `\n\n注意：代理删除了 ${diff.deleted.length} 个页面：${diff.deleted.join("、")}`;
+    }
     return { pages, summary };
   }
 
@@ -1819,6 +1980,13 @@ export class LlmChatView extends ItemView {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** 页面列表转路径 → 内容快照 */
+function snapshotOf(pages: { path: string; content: string }[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const page of pages) map[page.path] = page.content;
+  return map;
 }
 
 /** /ingest 的任务提示：要求模型只输出约定结构的 JSON */

@@ -6,10 +6,39 @@
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { LlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
+import { VaultGit, readLastIngest, resolveBasePath } from "./ui/vault-git";
+import { WikiService } from "./ui/wiki-service";
 import { wikiSettingsCard } from "./settings-card";
 
 /** Obsidian 无法注销已注册的视图，全生命周期只注册一次 */
 let viewRegistered = false;
+
+/** 回滚最近一次 ingest：恢复 Wiki 路径，并删除当时新建的页面（仅桌面端 + Git 仓库） */
+async function rollbackLastIngest(plugin: FeatureHost): Promise<void> {
+  const record = await readLastIngest(plugin.app, plugin.manifest.id);
+  if (!record) {
+    new Notice("没有可回滚的 ingest 快照（需要 Vault 是 Git 仓库，且最近一次 ingest 有改动）", 8000);
+    return;
+  }
+  const git = VaultGit.detect(record.base || resolveBasePath(plugin.app));
+  if (!git) {
+    new Notice("Vault 不是 Git 仓库，无法回滚 ingest", 8000);
+    return;
+  }
+  try {
+    const { restored, removed } = git.rollback(record.preHash, record.paths, record.created);
+    // 恢复页面后重建索引，避免旧 tags.md 指向已回滚的页面
+    const wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
+    await wiki.refreshIndex();
+    new Notice(
+      `已回滚最近一次 ingest：恢复 ${restored} 个路径，删除 ${removed} 个新建页面。`,
+      10000,
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    new Notice(`回滚失败：${message}`, 10000);
+  }
+}
 
 /** 打开（或聚焦）右侧 LLM 对话面板 */
 async function openLlmChat(plugin: FeatureHost): Promise<void> {
@@ -40,10 +69,16 @@ function register(plugin: FeatureHost): FeatureRegistration {
     callback: () => void openLlmChat(plugin),
   });
   const ribbon = plugin.addRibbonIcon("message-square", "LLM 对话", () => void openLlmChat(plugin));
+  const rollback = plugin.addCommand({
+    id: "rollback-last-ingest",
+    name: "回滚最近一次 ingest",
+    callback: () => void rollbackLastIngest(plugin),
+  });
 
   return {
     dispose: () => {
       plugin.removeCommand(command.id);
+      plugin.removeCommand(rollback.id);
       ribbon.remove();
       // 停用后关闭已打开的面板，避免继续占用侧边栏
       for (const leaf of plugin.app.workspace.getLeavesOfType(VIEW_TYPE_LLM_CHAT)) {
