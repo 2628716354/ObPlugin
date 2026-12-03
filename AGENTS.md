@@ -66,7 +66,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **对话状态条**：输入框下方展示「吞吐 / 缓存命中 / 上下文占比」，只反映当前会话最近一次回复（存内存 `statsBySession`，不写会话文件）。吞吐优先用接口返回的 `completion_tokens`，否则按 `estimateTokens` 与首 token 到结束的耗时估算；缓存命中率来自 `usage`：OpenAI 兼容请求必须带 `stream_options.include_usage`，DeepSeek 读 `prompt_cache_hit_tokens`，Anthropic 读 `cache_read_input_tokens`。ACP 运行时不回传 usage，缓存项固定显示 `—` 并注明原因，不要伪造数据；纯计算在 `llm/stats.ts`
-- **会话归档**：状态条右侧的归档图标 = 总结当前会话 → 写入 `<wikiRoot>/raw/会话总结-<slug>-<时间戳>.md` → 删除旧会话 → 新建会话并把归档笔记作为上下文附件。归档必须用当前会话后端生成总结（ACP 用代理、直连用 API），总结正文只留精华（主题/结论/决策/待办）；写入或总结失败时不要删除旧会话；归档完成后关闭 ACP 控制器，保证新会话是全新代理上下文。纯逻辑在 `logic/archive.ts`
+- **会话归档**：输入区后端下拉框右侧的归档图标 = 总结当前会话 → 写入 `<wikiRoot>/raw/会话总结-<slug>-<时间戳>.md` → 删除旧会话 → 新建会话并把归档笔记作为上下文附件。归档必须用当前会话后端生成总结（ACP 用代理、直连用 API），总结正文只留精华（主题/结论/决策/待办）；写入或总结失败时不要删除旧会话；归档完成后关闭 ACP 控制器，保证新会话是全新代理上下文。纯逻辑在 `logic/archive.ts`
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
 - **DeepSeek Harness 运行时优先复用官方桌面客户端**：检测顺序为官方客户端（注册表 InstallLocation，缺失时用 DisplayIcon / UninstallString 反推）→ 系统 PATH 的 `dsh` → 插件自装。官方客户端用 `resources/runtime/cli/bin/dsh.cmd`，Windows 下必须 `cmd /d /s /c` + `windowsVerbatimArguments`（否则引号被转义成文件名）；只有自装才走便携 Node + `bin.js`。插件密钥为空时不要注入 `DEEPSEEK_API_KEY`，让 dsh 复用 `~/.dsh` 的桌面端凭证
 - **ACP 危险操作默认拦截**：写文件 / 终端默认 `prompt`（弹 `ApprovalModal` 确认），写文件前必须展示 diff；自动允许只能由用户显式切换；关闭弹窗视为拒绝。所有提示、权限决定、写入、终端命令都写 `<configDir>/plugins/obplugin/llm-audit.jsonl`（JSONL）

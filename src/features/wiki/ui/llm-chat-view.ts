@@ -219,6 +219,13 @@ export class LlmChatView extends ItemView {
     });
     this.backendMenu = model.createDiv({ cls: "obplugin-chat-backend-menu" });
 
+    const archive = model.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
+    archive.setAttribute("aria-label", "归档并新开");
+    archive.setAttribute("title", "总结当前会话，归档到 Wiki 原始素材，并新建会话");
+    setIcon(archive, "archive");
+    archive.addEventListener("click", () => void this.archiveSession());
+    this.archiveButton = archive;
+
     const addFile = top.createEl("button", {
       cls: "obplugin-chat-addfile",
       type: "button",
@@ -285,13 +292,6 @@ export class LlmChatView extends ItemView {
     this.statSpeedEl = this.createStat(row, "gauge");
     this.statCacheEl = this.createStat(row, "database");
     this.statContextEl = this.createStat(row, "pie-chart");
-
-    const archive = row.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
-    archive.setAttribute("aria-label", "归档并新开");
-    archive.setAttribute("title", "总结当前会话，归档到 Wiki 原始素材，并新建会话");
-    setIcon(archive, "archive");
-    archive.addEventListener("click", () => void this.archiveSession());
-    this.archiveButton = archive;
   }
 
   private createStat(parent: HTMLElement, icon: string): HTMLSpanElement {

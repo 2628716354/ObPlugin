@@ -894,7 +894,7 @@
   justify-content: center;
   width: 22px;
   height: 22px;
-  margin-left: auto;
+  flex-shrink: 0;
   padding: 0;
   border: none;
   border-radius: 5px;
@@ -929,6 +929,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 2px;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 75%;
