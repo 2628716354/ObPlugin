@@ -124,8 +124,12 @@ interface SettingsState {
 export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
   private readonly features: FeatureModule[];
-  /** 点击齿轮菜单外部时收起浮层 */
-  private outsideHandler: ((event: PointerEvent) => void) | null = null;
+  /** 点击齿轮菜单外部 / 窗口失焦时收起浮层 */
+  private outsideHandler: ((event: Event) => void) | null = null;
+  /** Esc 收起浮层 */
+  private escapeHandler: ((event: Event) => void) | null = null;
+  /** 窗口失焦（切到其它应用）时收起浮层 */
+  private blurHandler: (() => void) | null = null;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
@@ -146,7 +150,15 @@ export class ObPluginSettingTab extends PluginSettingTab {
       })),
     );
 
-    const closeMenus = (event: PointerEvent): void => {
+    const closeAll = (): void => {
+      root
+        .querySelectorAll<HTMLDetailsElement>(".obplugin-feature-menu-wrap[open]")
+        .forEach((menu) => {
+          menu.open = false;
+        });
+    };
+
+    const closeMenus = (event: Event): void => {
       const target = event.target as Node | null;
       if (!target) return;
       root
@@ -155,9 +167,26 @@ export class ObPluginSettingTab extends PluginSettingTab {
           if (!menu.contains(target)) menu.open = false;
         });
     };
-    // 捕获阶段监听，避免 Obsidian 自己的点击处理阻断冒泡导致浮层关不掉
-    document.addEventListener("pointerdown", closeMenus, true);
+
+    const closeOnEscape = (event: Event): void => {
+      if ((event as KeyboardEvent).key === "Escape") closeAll();
+    };
+
+    const closeOnBlur = (): void => closeAll();
+
+    // 兜底：浮层自带透明背板，点击背板直接收起，不依赖事件传播顺序
+    root.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.classList.contains("obplugin-feature-backdrop")) closeAll();
+    });
+
+    // 用 window 捕获阶段：比 document 更早，Obsidian 自己的事件处理挡不住
+    window.addEventListener("pointerdown", closeMenus, true);
+    window.addEventListener("keydown", closeOnEscape, true);
+    window.addEventListener("blur", closeOnBlur);
     this.outsideHandler = closeMenus;
+    this.escapeHandler = closeOnEscape;
+    this.blurHandler = closeOnBlur;
 
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
     Alpine.data("obpluginSettings", () => this.createState());
@@ -166,8 +195,16 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
   hide(): void {
     if (this.outsideHandler) {
-      document.removeEventListener("pointerdown", this.outsideHandler, true);
+      window.removeEventListener("pointerdown", this.outsideHandler, true);
       this.outsideHandler = null;
+    }
+    if (this.escapeHandler) {
+      window.removeEventListener("keydown", this.escapeHandler, true);
+      this.escapeHandler = null;
+    }
+    if (this.blurHandler) {
+      window.removeEventListener("blur", this.blurHandler);
+      this.blurHandler = null;
     }
     Alpine.destroyTree(this.containerEl);
   }

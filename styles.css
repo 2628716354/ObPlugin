@@ -69,6 +69,18 @@
   background-color: var(--background-modifier-hover);
 }
 
+.obplugin-feature-backdrop {
+  display: none;
+}
+
+/* 浮层打开时铺一层透明背板，点击任意位置都能收起（不依赖全局事件） */
+.obplugin-feature-menu-wrap[open] .obplugin-feature-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: block;
+}
+
 .obplugin-feature-menu {
   position: absolute;
   top: calc(100% + 6px);
