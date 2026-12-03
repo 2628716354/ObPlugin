@@ -18,16 +18,18 @@ export interface WikiInitResult {
   skipped: string[];
 }
 
-/** 创建 raw / wiki / drafts / legacy 四个目录与 index.md、log.md */
+/** 创建目录（默认 raw / wiki / drafts / legacy）与 index.md、log.md */
 export async function initWiki(
   io: WikiIO,
   root: string,
   now: number = Date.now(),
+  dirs: readonly string[] = Object.values(WIKI_DIRS),
 ): Promise<WikiInitResult> {
   const created: string[] = [];
   const skipped: string[] = [];
 
-  for (const name of Object.values(WIKI_DIRS)) {
+  for (const name of new Set(dirs)) {
+    if (!name.trim()) continue;
     const path = joinVaultPath(root, name);
     if (await io.exists(path)) {
       skipped.push(path);

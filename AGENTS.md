@@ -8,7 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用、回复状态条（吞吐 / 缓存命中率 / 上下文占比）、会话归档（总结精华写入 `wikiRoot/raw/` 并新开会话）；可切换到 **ACP 代理**（仅桌面端）：读写文件、终端命令、权限确认、diff 预览、审计日志、计划同步待办）；**LLM Wiki**（对话面板内 `/init`、`/ingest`、`/query`、`/lint` 斜杠命令，页面/索引/日志/待办落在 `wikiRoot`）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
+- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用、回复状态条（吞吐 / 缓存命中率 / 上下文占比）、会话归档（总结精华写入 `wikiRoot/raw/` 并新开会话）；可切换到 **ACP 代理**（仅桌面端）：读写文件、终端命令、权限确认、diff 预览、审计日志、计划同步待办）；**LLM Wiki**（对话面板内 `/init`、`/ingest`（不带参数批量整理 raw，处理完移到 legacy）、`/query`、`/lint` 斜杠命令，页面/索引/日志/待办落在 `wikiRoot`，子目录可在设置中配置）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
 - 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
@@ -43,8 +43,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 8）
-- **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。写文件策略 / 终端策略 / Wiki 根目录属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 9）
+- **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。写文件策略 / 终端策略 / Wiki 根目录 / Wiki 子目录属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
 - **ACP 运行时走独立目录**：`~/.obplugin/runtime/<id>`，不依赖系统 Node、不写进 Vault。`claude-code` 下载官方独立二进制（GitHub release + 国内镜像回退）；`deepseek-harness` 下载便携 Node 后 npm 安装 `@deepseek-ai/dsh`（`--profile acp`），npm 源优先 npmmirror。启动时自动注入当前服务商密钥（Claude 走 `ANTHROPIC_BASE_URL`，DeepSeek 走 `https://api.deepseek.com/anthropic`；dsh 用 `DEEPSEEK_API_KEY`），界面不暴露 command/args/env
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
 - **双传输**：ACP 走 `src/features/wiki/llm/acp/`；CLI stream-json 解析在 `src/features/wiki/llm/cli/stream.ts`（供后续 Codex/Gemini/Qwen）。对话层只应依赖统一的启动配置，不要把传输细节写回 UI
@@ -74,6 +74,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **ACP plan 同步**：`session/update` 的 plan 更新写入 `<wikiRoot>/todo.md`，必须保留用户手写的 `## 手动待办` 段落（`src/features/wiki/logic/todo.ts`）
 - **Wiki 纯逻辑与 IO 分离**：`src/features/wiki/logic/` 只做路径、初始化、ingest 解析、lint、索引、日志、检索、斜杠命令与待办，不依赖 obsidian；Vault 读写只在 `src/features/wiki/ui/wiki-service.ts`
 - **Wiki 路径安全**：ingest 页面只允许写入 `<wikiRoot>/wiki` 下且必须以 `.md` 结尾，`..` 越界、重复路径、非法 JSON 一律拒绝，且失败时不落盘
+- **Wiki 目录结构可配置**：`llm.wikiDirs`（schema 9）每行一个目录，`normalizeWikiDirs` 去空、去重、拒绝 `..`；raw / wiki / drafts / legacy 四个核心目录始终保留，`/init` 按该列表创建，额外目录只创建不参与流程
+- **Wiki 目录硬约束**：素材只从 `<wikiRoot>/raw` 读；`/ingest` 不带参数批量处理 raw 内所有 `.md`（含子目录），AI 页面只写 `<wikiRoot>/wiki`，系统不写 `drafts/`（留给人），归档只写 `raw/`。处理成功的源文件移到 `legacy/YYYY-MM/`（保留原文件名，重名加 `-1`），失败保留在 raw；单篇 `/ingest [[笔记]]` 也必须位于 raw 内
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图
@@ -98,7 +100,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/export/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` 命令与功能区图标 |
-| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置 + ACP 运行时） |
+| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/子目录）+ ACP 运行时） |
 | `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
@@ -122,20 +124,20 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
 | `src/features/wiki/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、终端宿主、审计、todo 同步 |
 | `src/features/wiki/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
-| `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug |
-| `src/features/wiki/logic/scaffold.ts` | `/init`：创建 raw/wiki/drafts/legacy + index.md + log.md（幂等） |
+| `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug、legacy 按月归档路径 |
+| `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
 | `src/features/wiki/logic/log.ts` | 操作日志格式化与追加 |
 | `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝） |
 | `src/features/wiki/logic/archive.ts` | 会话归档：总结提示词、归档文件名、归档笔记正文、对话记录整理 |
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面检查与报告 |
 | `src/features/wiki/logic/query.ts` | 按查询词打分、字符预算内拼上下文 |
-| `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助；`SLASH_COMMANDS` 同时驱动输入框的斜杠命令补全 |
+| `src/features/wiki/logic/slash.ts` | `/init` `/ingest` `/query` `/lint` `/help` 解析与帮助（`/ingest` 不带参数 = 批量 raw）；`SLASH_COMMANDS` 同时驱动输入框的斜杠命令补全 |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
-| `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、写页面、索引、日志、待办 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效） |
+| `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表、raw 素材列表、写页面、移到 legacy、索引、日志、待办 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度 |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）弹窗 |
-| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
+| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并、`normalizeWikiDirs` |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
 | `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
 | `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab` |
@@ -153,5 +155,5 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下缓存项显示 `—`；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`
-- Wiki 需实机验证：`/init` 建目录与索引、`/ingest` 写入页面并更新 index/log、`/query` 能引用 Wiki 内容、`/lint` 报告断链；`wikiRoot` 改动后路径跟着变化
+- Wiki 需实机验证：`/init` 按设置里的子目录建目录与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw、`/query` 能引用 Wiki 内容、`/lint` 报告断链；`wikiRoot` / `wikiDirs` 改动后路径跟着变化
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

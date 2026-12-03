@@ -22,7 +22,7 @@ import {
   uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
-import type { ConflictMode } from "./config";
+import { normalizeWikiDirs, type ConflictMode } from "./config";
 import { TEMPLATE } from "./template";
 
 /** Alpine 组件状态 */
@@ -70,6 +70,8 @@ interface SettingsState {
   writePolicy: PolicyMode;
   terminalPolicy: PolicyMode;
   wikiRoot: string;
+  /** Wiki 子目录，每行一个（输入框绑定） */
+  wikiDirsText: string;
   $watch?(path: string, callback: (value: boolean) => void): void;
   init(): void;
   check(): Promise<void>;
@@ -172,6 +174,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       writePolicy: llm.writePolicy,
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
+      wikiDirsText: llm.wikiDirs.join("\n"),
 
       init(this: SettingsState): void {
         // x-model 改动后写回插件设置
@@ -563,10 +566,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
         settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
         settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
         settings.wikiRoot = this.wikiRoot.trim() || "LLM Wiki";
+        settings.wikiDirs = normalizeWikiDirs(this.wikiDirsText.split(/\r?\n/));
 
         this.writePolicy = settings.writePolicy;
         this.terminalPolicy = settings.terminalPolicy;
         this.wikiRoot = settings.wikiRoot;
+        this.wikiDirsText = settings.wikiDirs.join("\n");
         await plugin.saveSettings();
         new Notice("LLM 策略已保存", 3000);
       },

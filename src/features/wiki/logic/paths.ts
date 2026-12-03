@@ -104,3 +104,11 @@ export function titleFromPath(path: string): string {
   const base = normalized.split("/").pop() ?? normalized;
   return base.replace(/\.md$/i, "") || "untitled";
 }
+
+/** 处理完的素材归档路径：`<root>/legacy/YYYY-MM/<原文件名>` */
+export function legacyArchivePath(root: string, sourcePath: string, at: number): string {
+  const date = new Date(at);
+  const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const base = normalizeVaultPath(sourcePath).split("/").pop() || "untitled.md";
+  return joinVaultPath(root, WIKI_DIRS.legacy, month, base);
+}

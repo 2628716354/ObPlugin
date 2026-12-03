@@ -34,8 +34,8 @@ import {
   buildArchiveTranscript,
   renderArchiveNote,
 } from "../logic/archive";
-import { parseIngestResponse, validateIngestPages } from "../logic/ingest";
-import { joinVaultPath, wikiDir } from "../logic/paths";
+import { parseIngestResponse, validateIngestPages, type IngestPage } from "../logic/ingest";
+import { isUnder, joinVaultPath, wikiDir } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
 import {
   parseSlashCommand,
@@ -118,6 +118,8 @@ export class LlmChatView extends ItemView {
   private statContextEl: HTMLElement | null = null;
   private archiveButton: HTMLButtonElement | null = null;
   private archiving = false;
+  /** 批量/单篇 ingest 进行中，避免并发请求或重复触发 */
+  private ingesting = false;
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
@@ -133,7 +135,11 @@ export class LlmChatView extends ItemView {
   constructor(leaf: WorkspaceLeaf, plugin: FeatureHost) {
     super(leaf);
     this.plugin = plugin;
-    this.wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
+    this.wiki = new WikiService(
+      plugin.app,
+      () => plugin.settings.llm.wikiRoot,
+      () => plugin.settings.llm.wikiDirs,
+    );
   }
 
   getViewType(): string {
@@ -336,19 +342,19 @@ export class LlmChatView extends ItemView {
     const stats = this.liveStats ?? this.statsBySession.get(sessionId);
 
     this.statSpeedEl.setText(stats?.speed ? `${Math.round(stats.speed)} tok/s` : "— tok/s");
-    this.statSpeedEl.setAttribute("title", "最近一次回复的生成速度（估算）");
+    setTooltip(this.statSpeedEl, "最近一次回复的生成速度（估算）");
 
     if (!stats) {
       this.statCacheEl.setText("缓存 —");
-      this.statCacheEl.setAttribute("title", "发送一次请求后显示缓存命中率");
+      setTooltip(this.statCacheEl, "发送一次请求后显示缓存命中率");
     } else if (!stats.cacheSupported) {
       this.statCacheEl.setText("缓存 —");
-      this.statCacheEl.setAttribute("title", "ACP 运行时不回传 usage，无法统计缓存命中率");
+      setTooltip(this.statCacheEl, "ACP 运行时不回传 usage，无法统计缓存命中率");
     } else {
       const rate = cacheHitRate(stats.usage);
       this.statCacheEl.setText(rate === null ? "缓存 —" : `缓存 ${Math.round(rate * 100)}%`);
-      this.statCacheEl.setAttribute(
-        "title",
+      setTooltip(
+        this.statCacheEl,
         rate === null
           ? "本次响应没有返回 usage"
           : `命中 ${formatTokenCount(stats.usage.cacheHitTokens ?? 0)} / ${formatTokenCount(stats.usage.promptTokens ?? 0)} tokens`,
@@ -357,8 +363,8 @@ export class LlmChatView extends ItemView {
 
     const { used, budget, ratio } = this.contextUsage();
     this.statContextEl.setText(`${Math.round(ratio * 100)}%`);
-    this.statContextEl.setAttribute(
-      "title",
+    setTooltip(
+      this.statContextEl,
       `上下文约 ${formatTokenCount(used)} / ${formatTokenCount(budget)} tokens`,
     );
   }
@@ -432,7 +438,7 @@ export class LlmChatView extends ItemView {
 
     const label = button.querySelector<HTMLElement>(".obplugin-chat-backend-label");
     label?.setText(backendLabel(current));
-    button.setAttribute("title", backendLabel(current));
+    setTooltip(button, backendLabel(current));
   }
 
   private toggleBackendMenu(force?: boolean): void {
@@ -670,6 +676,10 @@ export class LlmChatView extends ItemView {
 
   private async send(): Promise<void> {
     if (this.streaming || !this.composerEl) return;
+    if (this.ingesting) {
+      new Notice("正在整理素材，请稍候", 2500);
+      return;
+    }
     const text = this.composerEl.value.trim();
     if (!text) return;
 
@@ -760,6 +770,10 @@ export class LlmChatView extends ItemView {
       new Notice("请先停止当前生成，再归档对话");
       return;
     }
+    if (this.ingesting) {
+      new Notice("请先等待素材整理完成，再归档对话", 3000);
+      return;
+    }
     const session = this.store.active();
     if (!session || session.messages.length === 0) {
       new Notice("当前会话还没有可归档的内容");
@@ -812,8 +826,6 @@ export class LlmChatView extends ItemView {
   private async summarizeSession(session: ChatSession): Promise<string> {
     const llm = this.plugin.settings.llm;
     const backendId = sessionBackendId(session.backend, llm);
-    const backend = parseBackendId(backendId);
-    if (!backend) throw new Error("当前会话的后端无效，请重新选择");
 
     // 预算内保留最近的消息，避免把整段历史原样灌给模型
     const kept = buildContext(
@@ -822,9 +834,16 @@ export class LlmChatView extends ItemView {
     );
     const transcript = buildArchiveTranscript(kept);
     if (!transcript) throw new Error("没有可总结的对话内容");
-    const prompt = `${ARCHIVE_PROMPT}\n\n${transcript}`;
-    let text = "";
+    return this.requestText(`${ARCHIVE_PROMPT}\n\n${transcript}`, backendId);
+  }
 
+  /** 一次性取文本：不写入对话历史、不渲染流式，供归档与批量 ingest 复用 */
+  private async requestText(prompt: string, backendId = this.currentBackendId()): Promise<string> {
+    const llm = this.plugin.settings.llm;
+    const backend = parseBackendId(backendId);
+    if (!backend) throw new Error("当前会话的后端无效，请重新选择");
+
+    let text = "";
     if (backend.kind === "acp") {
       text = await this.collectAcpSummary(backend.id, prompt);
     } else {
@@ -904,10 +923,11 @@ export class LlmChatView extends ItemView {
             "Wiki 已初始化。",
             "",
             `- 根目录：\`${this.wiki.root()}\``,
+            `- 子目录：${this.plugin.settings.llm.wikiDirs.join(" / ")}`,
             `- 新建：${result.created.length} 项`,
             `- 已存在跳过：${result.skipped.length} 项`,
             "",
-            "接下来可用 `/ingest [[笔记]]` 整理内容，或 `/query 问题` 提问。",
+            "接下来把素材放进 raw，用 `/ingest` 批量整理，或 `/query 问题` 提问。",
           ].join("\n"),
         );
       } catch (error) {
@@ -943,39 +963,133 @@ export class LlmChatView extends ItemView {
   }
 
   private async runIngest(session: ChatSession, arg: string): Promise<void> {
+    if (this.ingesting) {
+      new Notice("正在整理素材，请稍候", 2500);
+      return;
+    }
+    this.ingesting = true;
+    try {
+      await this.ingestCore(session, arg);
+    } finally {
+      this.ingesting = false;
+    }
+  }
+
+  private async ingestCore(session: ChatSession, arg: string): Promise<void> {
+    if (!arg.trim()) {
+      await this.ingestRawBatch(session);
+      return;
+    }
+
+    const rawBase = wikiDir(this.wiki.root(), "raw");
     const note = this.resolveNote(arg);
     if (!note) {
       this.finishLocal(
         session,
-        "找不到要整理的笔记。用法：`/ingest [[笔记]]`，留空则使用当前打开的笔记。",
+        "找不到要整理的笔记。用法：`/ingest` 批量处理 raw，或 `/ingest [[笔记]]` 指定 raw 下的单篇。",
+      );
+      return;
+    }
+    if (!isUnder(rawBase, note.path)) {
+      this.finishLocal(
+        session,
+        `只能整理 \`${rawBase}/\` 下的素材。请先把「${note.basename}」放进该目录，或直接运行 \`/ingest\` 批量处理。`,
       );
       return;
     }
 
+    const progress = this.store.append(session.id, {
+      role: "assistant",
+      content: `正在整理：${note.path}`,
+    });
+    if (!progress) return;
+    this.renderMessages();
+
     try {
-      const content = await this.app.vault.cachedRead(note);
-      const answer = await this.runScoped(session, buildIngestPrompt(note.path, content));
-      if (!answer.trim()) return;
-
-      const parsed = parseIngestResponse(answer);
-      const pages = validateIngestPages(this.wiki.root(), parsed.pages);
       await this.wiki.ensure();
-      await this.wiki.writePages(pages);
-      await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面`);
+      const { pages, summary } = await this.ingestNote(note);
+      const target = await this.wiki.moveToLegacy(note);
+      await this.wiki.refreshIndex();
+      await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面，归档 ${target}`);
 
-      const summary = parsed.summary ? `${parsed.summary}\n\n` : "";
-      this.finishLocal(
-        session,
-        `${summary}已写入 ${pages.length} 个 Wiki 页面：\n\n${pages
-          .map((page) => `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]`)
-          .join("\n")}`,
-      );
+      const heading = summary ? `${summary}\n\n` : "";
+      progress.content = `${heading}已写入 ${pages.length} 个 Wiki 页面，源笔记已移到 \`${target}\`：\n\n${pages
+        .map((page) => `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]`)
+        .join("\n")}`;
     } catch (error) {
+      progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
+    }
+    this.renderMessages();
+    this.scrollToBottom();
+    void this.saveSessions();
+  }
+
+  /** 解析一篇素材并写入 wiki（不重建索引、不移动文件） */
+  private async ingestNote(note: TFile): Promise<{ pages: IngestPage[]; summary: string }> {
+    const content = await this.app.vault.cachedRead(note);
+    const answer = await this.requestText(buildIngestPrompt(note.path, content));
+    if (!answer.trim()) throw new Error("模型没有返回内容");
+    const parsed = parseIngestResponse(answer);
+    const pages = validateIngestPages(this.wiki.root(), parsed.pages);
+    await this.wiki.writePages(pages, false);
+    return { pages, summary: parsed.summary };
+  }
+
+  /** 批量整理 raw：成功写入 wiki 并移到 legacy，失败保留在 raw */
+  private async ingestRawBatch(session: ChatSession): Promise<void> {
+    await this.wiki.ensure();
+    const notes = this.wiki.listRawNotes();
+    if (notes.length === 0) {
       this.finishLocal(
         session,
-        `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。`,
+        `\`${wikiDir(this.wiki.root(), "raw")}\` 里没有待整理的 .md 素材。`,
+      );
+      return;
+    }
+
+    const progress = this.store.append(session.id, { role: "assistant", content: "" });
+    if (!progress) return;
+    this.renderMessages();
+
+    let ok = 0;
+    const failures: { path: string; message: string }[] = [];
+    const archived: string[] = [];
+
+    for (const [index, note] of notes.entries()) {
+      progress.content = `正在整理 ${index + 1}/${notes.length}：${note.path}`;
+      this.renderMessages();
+      try {
+        const { pages } = await this.ingestNote(note);
+        const target = await this.wiki.moveToLegacy(note);
+        archived.push(target);
+        await this.wiki.appendLog(
+          "ingest",
+          `${note.path} → ${pages.length} 个页面，归档 ${target}`,
+        );
+        ok += 1;
+      } catch (error) {
+        failures.push({ path: note.path, message: errorMessage(error) });
+      }
+    }
+
+    await this.wiki.refreshIndex();
+    await this.wiki.appendLog("ingest", `批量完成：成功 ${ok} 篇，失败 ${failures.length} 篇`);
+
+    const lines = [`批量整理完成：成功 ${ok} 篇，失败 ${failures.length} 篇。`];
+    if (archived.length > 0) {
+      lines.push("", "已归档到 legacy：", ...archived.map((path) => `- ${path}`));
+    }
+    if (failures.length > 0) {
+      lines.push(
+        "",
+        "未处理成功（保留在 raw）：",
+        ...failures.map((item) => `- ${item.path}：${item.message}`),
       );
     }
+    progress.content = lines.join("\n");
+    this.renderMessages();
+    this.scrollToBottom();
+    void this.saveSessions();
   }
 
   private async runQuery(session: ChatSession, question: string): Promise<void> {
@@ -1369,7 +1483,7 @@ export class LlmChatView extends ItemView {
   }
 
   private async regenerate(index: number): Promise<void> {
-    if (this.streaming) return;
+    if (this.streaming || this.ingesting) return;
     const session = this.store.active();
     if (!session) return;
 

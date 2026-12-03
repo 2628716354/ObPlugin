@@ -21,7 +21,31 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 8;
+export const SETTINGS_SCHEMA_VERSION = 9;
+
+/** Wiki 的四个核心子目录，语义固定，不能被改名或移除 */
+export const CORE_WIKI_DIRS = ["raw", "wiki", "drafts", "legacy"] as const;
+
+/** 规整 Wiki 子目录配置：去空、去重、拒绝越界，四个核心目录始终保留 */
+export function normalizeWikiDirs(value: unknown): string[] {
+  const input = Array.isArray(value) ? value : [];
+  const result: string[] = [];
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const path = item
+      .replace(/\\/g, "/")
+      .split("/")
+      .map((segment) => segment.trim())
+      .filter((segment) => segment && segment !== ".")
+      .join("/");
+    if (!path || path.split("/").includes("..")) continue;
+    if (!result.includes(path)) result.push(path);
+  }
+  for (const dir of CORE_WIKI_DIRS) {
+    if (!result.includes(dir)) result.push(dir);
+  }
+  return result;
+}
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -79,8 +103,10 @@ export interface LLMModuleSettings {
   /** 终端命令策略（后续版本使用） */
   terminalPolicy: PolicyMode;
   acp: LLMAcpSettings;
-  /** LLM Wiki 根目录（后续版本使用） */
+  /** LLM Wiki 根目录 */
   wikiRoot: string;
+  /** Wiki 子目录结构；四个核心目录 raw/wiki/drafts/legacy 始终保留 */
+  wikiDirs: string[];
 }
 
 export interface ObPluginSettings {
@@ -136,6 +162,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
       timeoutMs: 120000,
     },
     wikiRoot: "LLM Wiki",
+    wikiDirs: [...CORE_WIKI_DIRS],
   },
 };
 
@@ -295,6 +322,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       terminalPolicy: policyMode(llm.terminalPolicy),
       acp: acpSettings(llm.acp),
       wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),
+      wikiDirs: normalizeWikiDirs(llm.wikiDirs),
     },
   };
 }

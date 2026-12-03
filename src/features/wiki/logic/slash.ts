@@ -37,12 +37,12 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   {
     name: "init",
     usage: "/init",
-    description: "初始化 Wiki 目录（raw / wiki / drafts / legacy + index.md + log.md）",
+    description: "初始化 Wiki 目录（默认 raw / wiki / drafts / legacy + index.md + log.md，目录可在设置中调整）",
   },
   {
     name: "ingest",
-    usage: "/ingest [[笔记]]",
-    description: "让 AI 把指定笔记整理成 Wiki 页面（可省略笔记名，用当前笔记）",
+    usage: "/ingest [笔记]",
+    description: "不带参数时批量整理 raw 下所有素材；指定笔记则只整理该篇（必须在 raw 内）",
   },
   {
     name: "query",

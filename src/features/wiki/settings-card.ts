@@ -96,6 +96,21 @@ export function wikiSettingsCard(): string {
       />
     </div>
 
+    <div class="obplugin-field">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">Wiki 子目录</span>
+        <span class="obplugin-help" data-tip="每行一个目录，/init 会按此创建&#10;raw / wiki / drafts / legacy 四个核心目录始终保留&#10;raw：待整理素材；wiki：AI 整理结果；drafts：人工草稿；legacy：处理完的归档">?</span>
+      </div>
+      <textarea
+        class="obplugin-input obplugin-textarea"
+        rows="5"
+        placeholder="raw&#10;wiki&#10;drafts&#10;legacy"
+        x-model="wikiDirsText"
+        x-on:change="persistPolicies"
+      ></textarea>
+      <div class="obplugin-card-desc">只需要调整目录时改这里；四个核心目录的用途固定，不会被移除。</div>
+    </div>
+
     <div class="obplugin-divider"></div>
     <div class="obplugin-section-head">
       <div class="obplugin-section-head-text">

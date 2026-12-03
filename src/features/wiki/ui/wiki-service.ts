@@ -3,16 +3,19 @@
  *
  * 纯逻辑在 src/wiki/ 下，这里只负责把文件系统接口接到 Obsidian Vault。
  */
-import { App } from "obsidian";
+import { App, TFile } from "obsidian";
 import { initWiki, type WikiIO, type WikiInitResult } from "../logic/scaffold";
 import { renderIndex } from "../logic/indexgen";
 import { appendLogContent, formatLogEntry, type WikiLogKind } from "../logic/log";
 import { lintWiki, formatLintReport, type LintIssue } from "../logic/lint";
 import {
+  WIKI_DIRS,
   WIKI_INDEX_FILE,
   WIKI_LOG_FILE,
   WIKI_TODO_FILE,
+  isUnder,
   joinVaultPath,
+  legacyArchivePath,
   normalizeVaultPath,
   titleFromPath,
   wikiDir,
@@ -29,6 +32,7 @@ export class WikiService {
   constructor(
     private readonly app: App,
     private readonly getRoot: () => string,
+    private readonly getDirs: () => readonly string[] = () => Object.values(WIKI_DIRS),
   ) {}
 
   root(): string {
@@ -46,7 +50,36 @@ export class WikiService {
   }
 
   async ensure(): Promise<WikiInitResult> {
-    return initWiki(this.io(), this.root());
+    return initWiki(this.io(), this.root(), Date.now(), this.getDirs());
+  }
+
+  /** `<wikiRoot>/raw` 下所有 Markdown 素材（含子目录），按路径排序 */
+  listRawNotes(): TFile[] {
+    const base = wikiDir(this.root(), "raw");
+    return this.app.vault
+      .getFiles()
+      .filter((file) => file.extension.toLowerCase() === "md" && isUnder(base, file.path))
+      .sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
+  }
+
+  /**
+   * 把处理完的素材移到 `legacy/YYYY-MM/`，保留原文件名；重名自动加 -1。
+   * 返回移动后的 Vault 路径。
+   */
+  async moveToLegacy(file: TFile, at: number = Date.now()): Promise<string> {
+    const target = legacyArchivePath(this.root(), file.path, at);
+    await this.ensureParent(target);
+
+    const ext = target.toLowerCase().endsWith(".md") ? ".md" : "";
+    const stem = ext ? target.slice(0, -ext.length) : target;
+    let path = target;
+    let index = 1;
+    while (await this.app.vault.adapter.exists(path)) {
+      path = `${stem}-${index}${ext}`;
+      index += 1;
+    }
+    await this.app.vault.rename(file, path);
+    return path;
   }
 
   async listPages(): Promise<WikiPage[]> {
@@ -64,13 +97,16 @@ export class WikiService {
     return pages.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
   }
 
-  /** 写入页面并重建索引 */
-  async writePages(pages: { path: string; title: string; content: string }[]): Promise<void> {
+  /** 写入页面；refresh 为 false 时由调用方在批量结束后统一重建索引 */
+  async writePages(
+    pages: { path: string; title: string; content: string }[],
+    refresh = true,
+  ): Promise<void> {
     for (const page of pages) {
       await this.ensureParent(page.path);
       await this.app.vault.adapter.write(page.path, page.content);
     }
-    await this.refreshIndex();
+    if (refresh) await this.refreshIndex();
   }
 
   async refreshIndex(): Promise<void> {

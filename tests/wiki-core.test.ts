@@ -4,6 +4,7 @@ import { renderIndex } from "../src/features/wiki/logic/indexgen";
 import { appendLogContent, formatLogEntry, LOG_HEADER } from "../src/features/wiki/logic/log";
 import { formatLintReport, lintWiki } from "../src/features/wiki/logic/lint";
 import { parseIngestResponse, validateIngestPages } from "../src/features/wiki/logic/ingest";
+import { legacyArchivePath } from "../src/features/wiki/logic/paths";
 import { selectQueryContext } from "../src/features/wiki/logic/query";
 import { renderTodo, syncTodo } from "../src/features/wiki/logic/todo";
 
@@ -52,6 +53,26 @@ describe("Wiki 初始化", () => {
     const second = await initWiki(io, ROOT, 0);
     expect(second.created).toEqual([]);
     expect(second.skipped.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("按传入的目录列表创建，支持自定义子目录", async () => {
+    const io = new MemoryIO();
+    await initWiki(io, ROOT, 0, ["raw", "wiki", "notes/ideas", "notes/ideas"]);
+
+    expect(io.dirs.has("LLM Wiki/raw")).toBe(true);
+    expect(io.dirs.has("LLM Wiki/wiki")).toBe(true);
+    expect(io.dirs.has("LLM Wiki/notes/ideas")).toBe(true);
+    expect(io.dirs.has("LLM Wiki/drafts")).toBe(false);
+    expect(io.dirs.has("LLM Wiki/legacy")).toBe(false);
+  });
+});
+
+describe("Wiki legacy 归档", () => {
+  it("按月分目录并保留原文件名", () => {
+    const at = new Date(2026, 11, 3, 12).getTime();
+    expect(legacyArchivePath(ROOT, "LLM Wiki/raw/子目录/文章.md", at)).toBe(
+      "LLM Wiki/legacy/2026-12/文章.md",
+    );
   });
 });
 
