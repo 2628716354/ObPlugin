@@ -67,6 +67,8 @@ import { AcpController } from "./acp-controller";
 import { BranchModal, ConfirmModal, DiffModal, NoteSuggestModal, TextPromptModal } from "./modals";
 import {
   VaultGit,
+  appendIngestHistory,
+  readIngestHistory,
   resolveBasePath,
   writeLastIngest,
   type IngestSnapshotRecord,
@@ -127,6 +129,7 @@ interface IngestTagOptions {
 
 /** 一次 ingest 的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
 interface PendingIngestSnapshot {
+  id: string;
   git: VaultGit;
   base: string;
   paths: string[];
@@ -179,6 +182,8 @@ export class LlmChatView extends ItemView {
   private gitHintShown = false;
   /** 消息内容 → 本次 ingest 各页面改动（仅内存，重开面板后不再提供） */
   private ingestChanges = new Map<string, IngestChange[]>();
+  /** 落盘的 ingest 快照记录：重启后仍可用 Git 查看历史改动 */
+  private ingestHistory: IngestSnapshotRecord[] = [];
   private slashMenu: HTMLElement | null = null;
   private slashItems: SlashCommandInfo[] = [];
   private slashIndex = 0;
@@ -226,6 +231,7 @@ export class LlmChatView extends ItemView {
       if (event.key === "Escape") this.toggleBackendMenu(false);
     });
     await this.loadSessions();
+    this.ingestHistory = await readIngestHistory(this.app, this.plugin.manifest.id);
     this.renderAll();
   }
 
@@ -759,11 +765,17 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  /** 给 ingest 结果里的页面链接追加「查看改动」按钮（仅本次会话内存中有快照时可用） */
+  /**
+   * 给 ingest 结果里的页面链接追加「查看改动」按钮。
+   * 优先用落盘的 Git 快照记录（重启后仍可用），非 Git 仓库退回内存快照。
+   */
   private bindIngestChanges(contentEl: HTMLElement, messageContent: string): void {
-    const changes = this.ingestChanges.get(messageContent);
-    if (!changes || changes.length === 0) return;
-    const byPath = new Map(changes.map((change) => [change.path, change]));
+    const memory = this.ingestChanges.get(messageContent) ?? [];
+    const record = this.ingestHistory.find((item) => item.message === messageContent);
+    if (memory.length === 0 && !record) return;
+
+    const memoryByPath = new Map(memory.map((change) => [change.path, change]));
+    const historyPaths = new Set([...(record?.created ?? []), ...(record?.updated ?? [])]);
 
     contentEl.querySelectorAll<HTMLAnchorElement>("a.internal-link").forEach((anchor) => {
       if (anchor.nextElementSibling?.classList.contains("obplugin-chat-diff-btn")) return;
@@ -771,9 +783,13 @@ export class LlmChatView extends ItemView {
         "#",
       )[0];
       if (!href) return;
-      const change =
-        byPath.get(href) ?? byPath.get(href.endsWith(".md") ? href : `${href}.md`);
-      if (!change) return;
+
+      const fullPath = href.endsWith(".md") ? href : `${href}.md`;
+      const memoryChange =
+        memoryByPath.get(href) ?? memoryByPath.get(fullPath);
+      const historyPath =
+        record && (historyPaths.has(href) ? href : historyPaths.has(fullPath) ? fullPath : null);
+      if (!memoryChange && !historyPath) return;
 
       const button = document.createElement("button");
       button.type = "button";
@@ -782,16 +798,37 @@ export class LlmChatView extends ItemView {
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const hunks = diffLines(change.before, change.after);
+        if (record && historyPath) {
+          this.openGitDiff(record, historyPath);
+          return;
+        }
+        if (!memoryChange) return;
+        const hunks = diffLines(memoryChange.before, memoryChange.after);
         const stat = diffStat(hunks);
         new DiffModal(
           this.app,
-          `${change.path}（+${stat.added} / -${stat.removed}）`,
+          `${memoryChange.path}（+${stat.added} / -${stat.removed}）`,
           formatDiff(hunks),
         ).open();
       });
       anchor.insertAdjacentElement("afterend", button);
     });
+  }
+
+  /** 从 Git 的两个快照提交之间取单个页面的 diff */
+  private openGitDiff(record: IngestSnapshotRecord, path: string): void {
+    const git = VaultGit.detect(record.base || resolveBasePath(this.app));
+    if (!git) {
+      new Notice("Git 仓库不可用，无法查看改动");
+      return;
+    }
+    const text = git.diff(record.preHash, record.postHash, path);
+    if (!text) {
+      new Notice("Git 中没有找到这次改动的差异");
+      return;
+    }
+    const stat = countDiffLines(text);
+    new DiffModal(this.app, `${path}（+${stat.added} / -${stat.removed}）`, text).open();
   }
 
   /** 在主工作区打开 Wiki 页面，避免替换掉侧边栏的对话面板 */
@@ -1188,6 +1225,7 @@ export class LlmChatView extends ItemView {
     }
     this.ingesting = true;
     let snapshot: PendingIngestSnapshot | null = null;
+    let message: ChatMessage | null = null;
     try {
       await this.wiki.ensure();
       snapshot = await this.beginIngestSnapshot(arg.trim() || "批量素材");
@@ -1201,10 +1239,15 @@ export class LlmChatView extends ItemView {
           );
         }
       }
-      await this.ingestCore(session, arg);
+      message = await this.ingestCore(session, arg);
     } finally {
-      await this.finishIngestSnapshot(snapshot);
+      // 等历史记录落盘后再重绘，保证「查看改动」按钮立即出现
+      await this.finishIngestSnapshot(snapshot, message?.content ?? "");
       this.ingesting = false;
+    }
+    if (message) {
+      this.renderMessages();
+      void this.saveSessions();
     }
   }
 
@@ -1218,15 +1261,18 @@ export class LlmChatView extends ItemView {
       const paths = wikiSnapshotPaths(this.wiki.root());
       const preHash = git.commitPaths(paths, `obplugin: ingest 前快照（${label}）`);
       if (!preHash) return null;
-      return { git, base, paths, label, preHash, before };
+      return { id: makeIngestId(), git, base, paths, label, preHash, before };
     } catch (error) {
       console.warn("[obplugin] 创建 ingest 快照失败", error);
       return null;
     }
   }
 
-  /** ingest 后：再次提交并写入 last-ingest.json，供「回滚最近一次 ingest」使用 */
-  private async finishIngestSnapshot(pending: PendingIngestSnapshot | null): Promise<void> {
+  /** ingest 后：再次提交并写入快照记录，供回滚与「查看改动」使用 */
+  private async finishIngestSnapshot(
+    pending: PendingIngestSnapshot | null,
+    message: string,
+  ): Promise<void> {
     if (!pending) return;
     try {
       const after = await this.wiki.snapshotPages();
@@ -1237,8 +1283,10 @@ export class LlmChatView extends ItemView {
       if (postHash === pending.preHash) return;
 
       const record: IngestSnapshotRecord = {
+        id: pending.id,
         at: Date.now(),
         label: pending.label,
+        message,
         base: pending.base,
         paths: pending.paths,
         preHash: pending.preHash,
@@ -1248,16 +1296,16 @@ export class LlmChatView extends ItemView {
         deleted: diff.deleted,
       };
       await writeLastIngest(this.app, this.plugin.manifest.id, record);
+      this.ingestHistory = await appendIngestHistory(this.app, this.plugin.manifest.id, record);
       new Notice("已记录 ingest 快照，可执行「回滚最近一次 ingest」撤销", 5000);
     } catch (error) {
       console.warn("[obplugin] 保存 ingest 快照失败", error);
     }
   }
 
-  private async ingestCore(session: ChatSession, arg: string): Promise<void> {
+  private async ingestCore(session: ChatSession, arg: string): Promise<ChatMessage | null> {
     if (!arg.trim()) {
-      await this.ingestRawBatch(session);
-      return;
+      return this.ingestRawBatch(session);
     }
 
     const rawBase = wikiDir(this.wiki.root(), "raw");
@@ -1267,21 +1315,21 @@ export class LlmChatView extends ItemView {
         session,
         "找不到要整理的笔记。用法：`/ingest` 批量处理 raw，或 `/ingest [[笔记]]` 指定 raw 下的单篇。",
       );
-      return;
+      return null;
     }
     if (!isUnder(rawBase, note.path)) {
       this.finishLocal(
         session,
         `只能整理 \`${rawBase}/\` 下的素材。请先把「${note.basename}」放进该目录，或直接运行 \`/ingest\` 批量处理。`,
       );
-      return;
+      return null;
     }
 
     const progress = this.store.append(session.id, {
       role: "assistant",
       content: `正在整理：${note.path}`,
     });
-    if (!progress) return;
+    if (!progress) return null;
     this.renderMessages();
 
     try {
@@ -1311,6 +1359,7 @@ export class LlmChatView extends ItemView {
     this.renderMessages();
     this.scrollToBottom();
     void this.saveSessions();
+    return progress;
   }
 
   /** 解析一篇素材并写入 wiki（不重建索引、不移动文件）；长文自动分段避免输出被截断 */
@@ -1509,7 +1558,7 @@ export class LlmChatView extends ItemView {
   }
 
   /** 批量整理 raw：成功写入 wiki 并移到 legacy，失败保留在 raw */
-  private async ingestRawBatch(session: ChatSession): Promise<void> {
+  private async ingestRawBatch(session: ChatSession): Promise<ChatMessage | null> {
     await this.wiki.ensure();
     const notes = this.wiki.listRawNotes();
     if (notes.length === 0) {
@@ -1517,11 +1566,11 @@ export class LlmChatView extends ItemView {
         session,
         `\`${wikiDir(this.wiki.root(), "raw")}\` 里没有待整理的 .md 素材。`,
       );
-      return;
+      return null;
     }
 
     const progress = this.store.append(session.id, { role: "assistant", content: "" });
-    if (!progress) return;
+    if (!progress) return null;
     this.renderMessages();
 
     let ok = 0;
@@ -1595,6 +1644,7 @@ export class LlmChatView extends ItemView {
     this.renderMessages();
     this.scrollToBottom();
     void this.saveSessions();
+    return progress;
   }
 
   private async runQuery(session: ChatSession, question: string): Promise<void> {
@@ -2150,6 +2200,21 @@ function snapshotOf(pages: { path: string; content: string }[]): Record<string, 
 /** 界面上的改动标记：create 为新建，其余（update / append）都算更新 */
 function pageChangeLabel(page: IngestPage): string {
   return page.action === "create" ? "新建" : "更新";
+}
+
+function makeIngestId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** 粗略统计 Git diff 文本里的新增 / 删除行数 */
+function countDiffLines(text: string): { added: number; removed: number } {
+  let added = 0;
+  let removed = 0;
+  for (const line of text.split("\n")) {
+    if (line.startsWith("+") && !line.startsWith("+++")) added += 1;
+    else if (line.startsWith("-") && !line.startsWith("---")) removed += 1;
+  }
+  return { added, removed };
 }
 
 /** /ingest 的任务提示：要求模型只输出约定结构的 JSON */

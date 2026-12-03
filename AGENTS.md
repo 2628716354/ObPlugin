@@ -64,7 +64,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
-- **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面链接旁追加「查看改动」（`bindIngestChanges`，用内存中的前后内容 + `diffLines`，最多保留 20 条，重开面板后不再提供）
+- **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面链接旁追加「查看改动」：优先用落盘的 Git 记录（`ingest-history.json` 里的 pre/post hash + `git diff`，重启后仍可用），非 Git 仓库退回内存快照（`ingestChanges`，最多 20 条，重开面板后失效）
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。
@@ -85,7 +85,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **ingest 长文自动分段**：`splitIngestContent`（默认 5000 字/段，优先按 1~6 级标题、超长单节再按段落/字符硬切）逐段请求，每段提示「只输出本段页面、最多 2 页、每页 ≤1500 字」，最后 `mergeIngestPages` 按路径合并（同路径拼正文去重一级标题、标签取并集）。目的是避免整篇一次输出 JSON 被 token 上限截断；分段进度显示在状态行（`片段 i/N`）
 - **ingest 与已有 Wiki 融合**：请求前把现有页面清单（路径 | 标题 | 标签，最多 200 条）附进提示词；页面可带 `action`：`create` / `update`（返回合并后的完整正文）/ `append`（只返回新增片段）。写入前由 `applyPageActions` 处理：`update` 直接覆盖，`append` 追加到文件末尾，**路径已存在但标了 `create` 也按追加处理**，避免误删旧内容；删除 Wiki 页面不开放给模型
 - **ingest 后端分流**：直连 API 保持「分段 → JSON → 校验 → 写入」；ACP 后端改为**代理直写**——提示词（`buildAgentIngestPrompt`）只给素材路径与规则，代理自己读 raw、读 index / 已有页面并写入 `<wikiRoot>/wiki`，不再把正文塞进提示词。直写期间 `AcpController.allowWritePrefix()` 临时自动放行 `<wikiRoot>/wiki` 下的写入（含 `..` 一律拒绝，仍写审计），**不开放删除**，结束后必须 `clearWritePrefixes()`。完成后用前后页面快照（`WikiService.snapshotPages` + `diffPageSnapshots`）判断新建 / 修改，无变化按失败处理，源笔记保留在 raw；单篇与批量完成后都要在对话里列出每个页面并标注「新建 / 更新」，不能只报成功篇数
-- **Git 快照与回滚**：Vault 是 Git 仓库时，ingest 前后各提交一次快照（`wikiSnapshotPaths`：`wiki/` 与 `index/tags/log/todo.md`，不含 raw/legacy），把两个 hash 与变更清单写入 `<configDir>/plugins/obplugin/last-ingest.json`；命令「回滚最近一次 ingest」用 `git checkout <preHash> -- <paths>` 恢复并删除新建页面，不做 hard reset。Git 操作全部 best-effort（`ui/vault-git.ts`，`getNodeRequire()` 守卫），失败只影响回滚、不影响 ingest 本身
+- **Git 快照与回滚**：Vault 是 Git 仓库时，ingest 前后各提交一次快照（`wikiSnapshotPaths`：`wiki/` 与 `index/tags/log/todo.md`，不含 raw/legacy），把两个 hash 与变更清单写入 `<configDir>/plugins/obplugin/last-ingest.json`，并追加到 `ingest-history.json`（最多 30 条，带消息内容）供重启后查看 diff；命令「回滚最近一次 ingest」用 `git checkout <preHash> -- <paths>` 恢复并删除新建页面，不做 hard reset。Git 操作全部 best-effort（`ui/vault-git.ts`，`getNodeRequire()` 守卫），失败只影响回滚、不影响 ingest 本身
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图
@@ -137,7 +137,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
 | `src/features/wiki/ui/acp-controller.ts` | ACP 与 Obsidian 接线：权限弹窗、写文件 diff/策略、ingest 临时放行写入前缀、终端宿主、审计、todo 同步 |
 | `src/features/wiki/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
-| `src/features/wiki/ui/vault-git.ts` | ingest Git 快照：检测仓库、按路径提交、`git checkout` 回滚并删除新建页面、`last-ingest.json` 读写（仅桌面端） |
+| `src/features/wiki/ui/vault-git.ts` | ingest Git 快照：检测仓库、按路径提交、`git diff` 取历史改动、`git checkout` 回滚并删除新建页面、`last-ingest.json` / `ingest-history.json` 读写（仅桌面端） |
 | `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug、legacy 按月归档路径、ingest 快照路径 |
 | `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |

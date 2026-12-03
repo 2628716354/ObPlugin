@@ -13,12 +13,19 @@ import { getNodeRequire } from "../llm/acp/transport";
 import { normalizeVaultPath } from "../logic/paths";
 
 const LAST_INGEST_FILE = "last-ingest.json";
+const HISTORY_FILE = "ingest-history.json";
+/** 最多保留多少次 ingest 记录，供对话里的「查看改动」随时取 diff */
+const HISTORY_LIMIT = 30;
 
 export interface IngestSnapshotRecord {
+  /** 本次 ingest 的唯一 id */
+  id: string;
   /** 记录时间 */
   at: number;
   /** 本次 ingest 的说明（单篇路径或「批量素材」） */
   label: string;
+  /** 对应的对话消息内容，用于重启后仍能找回 diff */
+  message?: string;
   /** Vault 根目录（git -C 的基准） */
   base: string;
   /** 参与快照的 Vault 相对路径 */
@@ -70,6 +77,23 @@ export class VaultGit {
       return this.exec(["rev-parse", "HEAD"]).trim() || null;
     } catch {
       return null;
+    }
+  }
+
+  /** 两个提交之间某个文件的差异文本；取不到时返回空串 */
+  diff(from: string, to: string, path: string): string {
+    try {
+      return this.exec([
+        "diff",
+        "--no-color",
+        from,
+        to,
+        "--",
+        normalizeVaultPath(path),
+      ]).trim();
+    } catch (error) {
+      console.warn("[obplugin] 读取 Git diff 失败", error);
+      return "";
     }
   }
 
@@ -197,4 +221,39 @@ export async function writeLastIngest(
   } catch (error) {
     console.warn("[obplugin] 写入 ingest 快照记录失败", error);
   }
+}
+
+function historyPath(app: App, pluginId: string): string {
+  return `${app.vault.configDir}/plugins/${pluginId}/${HISTORY_FILE}`;
+}
+
+/** 最近若干次 ingest 的快照记录（新→旧），用于重启后仍可从 Git 取 diff */
+export async function readIngestHistory(
+  app: App,
+  pluginId: string,
+): Promise<IngestSnapshotRecord[]> {
+  try {
+    const adapter = app.vault.adapter;
+    const path = historyPath(app, pluginId);
+    if (!(await adapter.exists(path))) return [];
+    const data = JSON.parse(await adapter.read(path)) as unknown;
+    return Array.isArray(data) ? (data as IngestSnapshotRecord[]) : [];
+  } catch (error) {
+    console.warn("[obplugin] 读取 ingest 历史失败", error);
+    return [];
+  }
+}
+
+export async function appendIngestHistory(
+  app: App,
+  pluginId: string,
+  record: IngestSnapshotRecord,
+): Promise<IngestSnapshotRecord[]> {
+  const list = [record, ...(await readIngestHistory(app, pluginId))].slice(0, HISTORY_LIMIT);
+  try {
+    await app.vault.adapter.write(historyPath(app, pluginId), JSON.stringify(list, null, 2));
+  } catch (error) {
+    console.warn("[obplugin] 写入 ingest 历史失败", error);
+  }
+  return list;
 }
