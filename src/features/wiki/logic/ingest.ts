@@ -14,12 +14,16 @@ import {
 } from "./paths";
 import { normalizeTags } from "./tags";
 
+export type IngestAction = "create" | "update" | "append";
+
 export interface IngestPage {
   path: string;
   title: string;
   content: string;
   /** 模型生成的标签，已按规则规范化 */
   tags?: string[];
+  /** 写入意图：新页面 / 覆盖已有页面 / 追加到已有页面；缺省按 create 处理 */
+  action?: IngestAction;
 }
 
 export interface IngestResult {
@@ -128,6 +132,9 @@ export function mergeIngestPages(pages: IngestPage[]): IngestPage[] {
     const head = existing.content.trim();
     existing.content = head && body ? `${head}\n\n${body}` : head || body;
     existing.tags = Array.from(new Set([...(existing.tags ?? []), ...(page.tags ?? [])]));
+    // 多段命中同一页面时，只要有覆盖/追加意图，按更强的 update 处理
+    if (page.action === "update") existing.action = "update";
+    else if (page.action === "append" && existing.action !== "update") existing.action = "append";
   }
 
   return [...byPath.values()];
@@ -135,6 +142,12 @@ export function mergeIngestPages(pages: IngestPage[]): IngestPage[] {
 
 function stripLeadingHeading(content: string): string {
   return content.replace(/^\s*#\s+.*(?:\r?\n)+/, "");
+}
+
+/** 只接受三种写入意图；缺省或非法值返回空对象（不写 action 字段，按 create 处理） */
+function normalizeAction(value: unknown): { action?: IngestAction } {
+  if (value === "create" || value === "update" || value === "append") return { action: value };
+  return {};
 }
 
 /** 解析 AI 输出；结构不合法时抛错，并在消息里附带原文片段与可能原因 */
@@ -177,6 +190,7 @@ export function parseIngestResponse(raw: string): IngestResult {
       title: title || titleFromPath(rawPath),
       content,
       tags: normalizeTags(page.tags, 20),
+      ...normalizeAction(page.action),
     });
   }
   if (pages.length === 0) throw new Error("AI 返回的页面缺少有效字段");
@@ -206,6 +220,7 @@ export function validateIngestPages(
       title: page.title.trim() || titleFromPath(path),
       content: page.content,
       tags: normalizeTags(page.tags, maxTags),
+      ...(page.action ? { action: page.action } : {}),
     });
   }
   return result;

@@ -1,9 +1,33 @@
 import { describe, expect, it } from "vitest";
 import {
   mergeIngestPages,
+  parseIngestResponse,
   splitIngestContent,
   type IngestPage,
 } from "../src/features/wiki/logic/ingest";
+
+describe("ingest 写入意图", () => {
+  it("解析 action 字段", () => {
+    const raw =
+      '{"summary":"s","pages":[{"path":"a.md","title":"A","content":"# A","action":"append"}]}';
+    expect(parseIngestResponse(raw).pages[0].action).toBe("append");
+  });
+
+  it("缺省或非法 action 不写入字段（按 create 处理）", () => {
+    const raw =
+      '{"summary":"s","pages":[{"path":"a.md","title":"A","content":"# A","action":"bogus"}]}';
+    expect(parseIngestResponse(raw).pages[0]).not.toHaveProperty("action");
+  });
+
+  it("多段合并时 update 优先级高于 append", () => {
+    const merged = mergeIngestPages([
+      { path: "a.md", title: "A", content: "# A\n\nx", action: "append" },
+      { path: "a.md", title: "A", content: "# A\n\ny", action: "update" },
+    ]);
+    expect(merged[0].action).toBe("update");
+    expect(merged[0].content).toBe("# A\n\nx\n\ny");
+  });
+});
 
 describe("ingest 长文分段", () => {
   it("短文不分段", () => {
