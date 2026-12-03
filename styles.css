@@ -752,7 +752,7 @@
 .obplugin-chat-composer-top {
   display: flex;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: var(--size-2-2);
 }
 
@@ -850,23 +850,24 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  flex-shrink: 1;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 75%;
 }
 
 .obplugin-chat-backend {
-  appearance: none;
-  -webkit-appearance: none;
-  max-width: 220px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
   height: 32px;
-  padding: 0 28px 0 12px;
+  padding: 0 12px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 16px;
   background-color: var(--background-secondary);
   color: var(--text-normal);
   font-size: var(--font-ui-small);
   font-weight: 600;
-  text-overflow: ellipsis;
   box-shadow: none;
   cursor: pointer;
 }
@@ -875,17 +876,77 @@
   background-color: var(--background-modifier-hover);
 }
 
-.obplugin-chat-backend:focus {
+.obplugin-chat-backend:focus-visible {
   border-color: var(--interactive-accent);
   outline: none;
 }
 
-.obplugin-chat-model-caret {
-  position: absolute;
-  right: 10px;
-  pointer-events: none;
+.obplugin-chat-backend-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obplugin-chat-backend-caret {
+  flex-shrink: 0;
   color: var(--text-muted);
   font-size: 10px;
+}
+
+.obplugin-chat-backend-menu {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 220px;
+  max-width: 280px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.obplugin-chat-backend-menu.is-open {
+  display: block;
+}
+
+.obplugin-chat-backend-group {
+  padding: 6px 8px 4px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+}
+
+.obplugin-chat-backend-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text-normal);
+  text-align: left;
+  font-size: var(--font-ui-small);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.obplugin-chat-backend-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-chat-backend-item.is-current {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.obplugin-chat-backend-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .obplugin-chat-tokens {
@@ -896,6 +957,8 @@
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .obplugin-chat-send {

@@ -15,7 +15,6 @@ import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
 import {
   backendLabel,
-  defaultBackendId,
   hasApiKey,
   makeBackendId,
   parseBackendId,
@@ -71,7 +70,8 @@ export class LlmChatView extends ItemView {
   private composerEl: HTMLTextAreaElement | null = null;
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
-  private backendSelect: HTMLSelectElement | null = null;
+  private backendButton: HTMLButtonElement | null = null;
+  private backendMenu: HTMLElement | null = null;
   private tokensEl: HTMLElement | null = null;
   /** 还没有会话时先记住下拉选择，创建会话后写入 */
   private draftBackend: string | null = null;
@@ -96,6 +96,20 @@ export class LlmChatView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.buildLayout();
+    this.registerDomEvent(document, "mousedown", (event) => {
+      const target = event.target as Node | null;
+      if (
+        this.backendMenu?.hasClass("is-open") &&
+        target &&
+        !this.backendMenu.contains(target) &&
+        !this.backendButton?.contains(target)
+      ) {
+        this.toggleBackendMenu(false);
+      }
+    });
+    this.registerDomEvent(document, "keydown", (event) => {
+      if (event.key === "Escape") this.toggleBackendMenu(false);
+    });
     await this.loadSessions();
     this.renderAll();
   }
@@ -134,7 +148,21 @@ export class LlmChatView extends ItemView {
     const card = composer.createDiv({ cls: "obplugin-chat-composer-card" });
 
     const top = card.createDiv({ cls: "obplugin-chat-composer-top" });
-    this.contextEl = top.createDiv({ cls: "obplugin-chat-context" });
+    const model = top.createDiv({ cls: "obplugin-chat-model" });
+    this.backendButton = model.createEl("button", {
+      cls: "obplugin-chat-backend",
+      type: "button",
+    });
+    this.backendButton.setAttribute("aria-haspopup", "listbox");
+    this.backendButton.setAttribute("aria-expanded", "false");
+    this.backendButton.createSpan({ cls: "obplugin-chat-backend-label", text: "选择后端" });
+    this.backendButton.createSpan({ cls: "obplugin-chat-backend-caret", text: "▾" });
+    this.backendButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.toggleBackendMenu();
+    });
+    this.backendMenu = model.createDiv({ cls: "obplugin-chat-backend-menu" });
+
     const addFile = top.createEl("button", {
       cls: "obplugin-chat-addfile",
       text: "＋ 附加笔记",
@@ -154,14 +182,7 @@ export class LlmChatView extends ItemView {
     });
 
     const footer = card.createDiv({ cls: "obplugin-chat-composer-footer" });
-    const model = footer.createDiv({ cls: "obplugin-chat-model" });
-    this.backendSelect = model.createEl("select", {
-      cls: "dropdown obplugin-chat-backend",
-    });
-    this.backendSelect.setAttribute("aria-label", "选择对话后端");
-    this.backendSelect.addEventListener("change", () => this.onBackendChange());
-    model.createSpan({ cls: "obplugin-chat-model-caret", text: "▾" });
-
+    this.contextEl = footer.createDiv({ cls: "obplugin-chat-context" });
     this.tokensEl = footer.createDiv({ cls: "obplugin-chat-tokens" });
     this.sendButton = footer.createEl("button", {
       cls: "obplugin-chat-send",
@@ -215,64 +236,80 @@ export class LlmChatView extends ItemView {
   }
 
   /**
-   * 重建后端下拉：
+   * 重建后端菜单：
    * - 直连只列出已配置密钥的服务商；
-   * - ACP 运行时全部列出，未安装/仅桌面端会标注。
+   * - ACP 只列出已安装的运行时。
    */
   private renderBackendOptions(): void {
-    const select = this.backendSelect;
-    if (!select) return;
+    const button = this.backendButton;
+    const menu = this.backendMenu;
+    if (!button || !menu) return;
 
     const llm = this.plugin.settings.llm;
     const current = this.currentBackendId();
-    select.empty();
+    menu.empty();
     const added = new Set<string>();
+
+    const addGroup = (label: string): void => {
+      menu.createDiv({ cls: "obplugin-chat-backend-group", text: label });
+    };
+    const addItem = (id: string, text: string, disabled = false): void => {
+      const item = menu.createEl("button", {
+        cls: "obplugin-chat-backend-item",
+        text,
+        type: "button",
+      });
+      item.toggleClass("is-current", id === current);
+      item.disabled = disabled;
+      item.addEventListener("click", () => this.selectBackend(id));
+      added.add(id);
+    };
 
     const apiIds = (["deepseek", "openai", "anthropic", "custom"] as LLMPreset[]).filter(
       (preset) => hasApiKey(llm, preset),
     );
-    if (apiIds.length > 0 || parseBackendId(current)?.kind === "api") {
-      const group = select.createEl("optgroup", { attr: { label: "直连" } });
+    if (apiIds.length > 0) {
+      addGroup("直连");
       for (const preset of apiIds) {
         const id = makeBackendId("api", preset);
-        const option = group.createEl("option", { text: backendLabel(id) });
-        option.value = id;
-        added.add(id);
+        addItem(id, backendLabel(id));
       }
     }
 
     const installed = RUNTIMES.filter(
       (runtime) => runtime.installable && getRuntimeStatus(runtime.id).state === "installed",
     );
-    if (installed.length > 0 || parseBackendId(current)?.kind === "acp") {
-      const group = select.createEl("optgroup", { attr: { label: "ACP 代理" } });
+    if (installed.length > 0) {
+      addGroup("ACP 代理");
       for (const runtime of installed) {
         const id = makeBackendId("acp", runtime.id);
-        const option = group.createEl("option", { text: backendLabel(id) });
-        option.value = id;
-        added.add(id);
+        addItem(id, backendLabel(id));
       }
     }
 
-    // 历史选择可能已不可用（例如密钥被删除），保留展示但不允许选中
+    // 历史选择可能已不可用（例如密钥被删除、运行时被卸载）
     if (!added.has(current)) {
-      const ref = parseBackendId(current);
-      const group =
-        ref?.kind === "acp"
-          ? select.querySelector<HTMLOptGroupElement>('optgroup[label="ACP 代理"]')
-          : select.querySelector<HTMLOptGroupElement>('optgroup[label="直连"]');
-      const target = group ?? select;
-      const option = target.createEl("option", { text: `${backendLabel(current)}（不可用）` });
-      option.value = current;
-      option.disabled = true;
+      addGroup("当前选择");
+      addItem(current, `${backendLabel(current)}（不可用）`, true);
     }
 
-    select.value = current;
+    const label = button.querySelector<HTMLElement>(".obplugin-chat-backend-label");
+    label?.setText(backendLabel(current));
+    button.setAttribute("title", backendLabel(current));
   }
 
-  private onBackendChange(): void {
-    const value = this.backendSelect?.value;
+  private toggleBackendMenu(force?: boolean): void {
+    if (!this.backendMenu || !this.backendButton) return;
+    const open = force ?? !this.backendMenu.hasClass("is-open");
+    this.backendMenu.toggleClass("is-open", open);
+    this.backendButton.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  private selectBackend(value: string): void {
     if (!value) return;
+    const previous = this.currentBackendId();
+    this.toggleBackendMenu(false);
+    if (value === previous) return;
 
     const session = this.store.active();
     if (session) this.store.setBackend(session.id, value);
@@ -856,8 +893,7 @@ export class LlmChatView extends ItemView {
       new Notice("请先停止当前回复");
       return;
     }
-    const backend =
-      this.backendSelect?.value || this.draftBackend || defaultBackendId(this.plugin.settings.llm);
+    const backend = this.draftBackend || this.currentBackendId();
     this.store.create(undefined, backend);
     this.draftBackend = null;
     this.renderAll();
