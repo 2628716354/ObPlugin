@@ -79,7 +79,6 @@ describe("normalizeSettings", () => {
     expect(settings.llm.openai.model).toBe("custom-model");
     expect(settings.llm.openai.baseUrl).toBe(DEFAULT_SETTINGS.llm.openai.baseUrl);
     expect(settings.llm.anthropic.apiKey).toBe("");
-    expect(settings.llm.writePolicy).toBe("prompt");
     expect(settings.llm.acp.timeoutMs).toBe(120000);
   });
 
@@ -120,7 +119,6 @@ describe("normalizeSettings", () => {
         provider: "bad",
         temperature: "hot",
         systemPrompt: 42,
-        writePolicy: "x",
         acp: "broken",
       },
     });
@@ -129,7 +127,6 @@ describe("normalizeSettings", () => {
     expect(settings.llm.provider).toBe("openai");
     expect(settings.llm.temperature).toBe(DEFAULT_SETTINGS.llm.temperature);
     expect(settings.llm.systemPrompt).toBe(DEFAULT_SETTINGS.llm.systemPrompt);
-    expect(settings.llm.writePolicy).toBe("prompt");
     expect(settings.llm.acp).toEqual(DEFAULT_SETTINGS.llm.acp);
   });
 

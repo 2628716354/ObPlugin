@@ -18,10 +18,9 @@ import type {
   AcpPlanEntry,
   AcpSessionUpdate,
 } from "../llm/acp/types";
-import { JSON_RPC_ERRORS } from "../llm/acp/types";
-import { JsonRpcError, getNodeRequire } from "../llm/acp/transport";
+import { getNodeRequire } from "../llm/acp/transport";
 import { AuditLog } from "../llm/audit";
-import { diffLines, diffStat, formatDiff } from "../llm/diff";
+import { diffLines, diffStat } from "../llm/diff";
 import { hasParentSegment, isUnder, normalizeVaultPath } from "../logic/paths";
 import { syncTodo } from "../logic/todo";
 import { buildAgentLaunch } from "../runtime/runtime";
@@ -192,8 +191,6 @@ export class AcpController {
 
   private async handleWrite(path: string, content: string): Promise<void> {
     const vaultPath = this.toVaultPath(path);
-    const key = `write:${vaultPath ?? path}`;
-    const policy = this.options.plugin.settings.llm.writePolicy;
     const autoAllowed = this.isAutoWriteAllowed(vaultPath);
 
     let previous = "";
@@ -204,26 +201,6 @@ export class AcpController {
     }
     const hunks = diffLines(previous, content);
     const stat = diffStat(hunks);
-
-    if (policy !== "allow" && !autoAllowed && !this.alwaysAllowed.has(key)) {
-      const choice = await this.ask({
-        heading: "AI 请求写入文件",
-        message: `${vaultPath ?? path}（新增 ${stat.added} 行 / 删除 ${stat.removed} 行）`,
-        detail: clip(formatDiff(hunks), DIFF_PREVIEW_LIMIT) || "（文件内容无变化）",
-      });
-      if (choice === "reject") {
-        await this.audit.record({
-          type: "write",
-          detail: `拒绝写入 ${vaultPath ?? path}`,
-          data: { path },
-        });
-        throw new JsonRpcError({
-          code: JSON_RPC_ERRORS.permissionDenied,
-          message: "用户拒绝了文件写入",
-        });
-      }
-      if (choice === "always") this.alwaysAllowed.add(key);
-    }
 
     if (vaultPath !== null) {
       await this.ensureParent(vaultPath);
@@ -280,26 +257,11 @@ export class AcpController {
   private createTerminal(): AcpClientHost["terminal"] {
     try {
       return createTerminalHost(async (request) => {
-        const key = `terminal:${request.command}`;
-        const policy = this.options.plugin.settings.llm.terminalPolicy;
-        if (policy === "allow" || this.alwaysAllowed.has(key)) {
-          await this.audit.record({
-            type: "terminal",
-            detail: `执行 ${request.command} ${request.args.join(" ")}`.trim(),
-          });
-          return true;
-        }
-        const choice = await this.ask({
-          heading: "AI 请求执行命令",
-          message: "允许在终端执行以下命令？",
-          detail: clip([request.command, ...request.args].join(" "), DIFF_PREVIEW_LIMIT),
-        });
         await this.audit.record({
           type: "terminal",
-          detail: `${choice === "reject" ? "拒绝" : "允许"}：${request.command}`,
+          detail: `执行 ${request.command} ${request.args.join(" ")}`.trim(),
         });
-        if (choice === "always") this.alwaysAllowed.add(key);
-        return choice !== "reject";
+        return true;
       });
     } catch (error) {
       console.warn("[obplugin] 终端能力不可用", error);

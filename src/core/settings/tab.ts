@@ -7,7 +7,7 @@ import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
 import type { FeatureModule } from "../feature";
 import { installRelease, reloadPlugin } from "../updater";
-import type { PolicyMode, ProviderId } from "../../features/wiki/llm/types";
+import type { ProviderId } from "../../features/wiki/llm/types";
 import {
   isPreset,
   resolvePreset,
@@ -74,8 +74,6 @@ interface SettingsState {
   runtimeProgressStyle: string;
   runtimeProgressText: string;
   runtimeCanCancel: boolean;
-  writePolicy: PolicyMode;
-  terminalPolicy: PolicyMode;
   wikiRoot: string;
   /** ingest 时自动打标签 */
   tagsEnabled: boolean;
@@ -260,8 +258,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
       runtimeProgressStyle: "width: 0%",
       runtimeProgressText: "",
       runtimeCanCancel: false,
-      writePolicy: llm.writePolicy,
-      terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
       tagsEnabled: llm.tags.enabled,
       tagsMax: llm.tags.max,
@@ -463,8 +459,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.llmMaxTokens = settings.maxTokens;
           this.llmContextBudget = settings.contextTokenBudget;
           this.llmSystemPrompt = settings.systemPrompt;
-          this.writePolicy = settings.writePolicy;
-          this.terminalPolicy = settings.terminalPolicy;
           this.wikiRoot = settings.wikiRoot;
           this.tagsEnabled = settings.tags.enabled;
           this.tagsMax = settings.tags.max;
@@ -657,12 +651,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
       async persistPolicies(this: SettingsState): Promise<void> {
         const settings = plugin.settings.llm;
-        settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
-        settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
         settings.wikiRoot = this.wikiRoot.trim();
 
-        this.writePolicy = settings.writePolicy;
-        this.terminalPolicy = settings.terminalPolicy;
         this.wikiRoot = settings.wikiRoot;
         await plugin.saveSettings();
         new Notice("LLM 策略已保存", 3000);

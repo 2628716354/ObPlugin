@@ -328,9 +328,8 @@ export class LlmChatView extends ItemView {
     });
     this.composerEl.addEventListener("input", () => this.updateSlashSuggestions());
 
-    this.buildStatsRow(card);
-
     const footer = card.createDiv({ cls: "obplugin-chat-composer-footer" });
+    this.buildStatsRow(footer);
     this.contextEl = footer.createDiv({ cls: "obplugin-chat-context" });
     this.tokensEl = footer.createDiv({ cls: "obplugin-chat-tokens" });
     this.sendButton = footer.createEl("button", {

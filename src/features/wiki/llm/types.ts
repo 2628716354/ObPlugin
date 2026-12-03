@@ -10,9 +10,6 @@ export type ProviderId = "openai" | "anthropic";
 /** 后端模式：api 直连（当前版本），acp 通用代理（后续版本） */
 export type LLMMode = "api" | "acp";
 
-/** 需要确认的策略：prompt 每次询问，allow 自动执行（后续版本使用） */
-export type PolicyMode = "prompt" | "allow";
-
 /** 各协议默认接入地址与模型，设置面板与归一化共用，避免两处硬编码漂移 */
 export const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: string }> = {
   openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },

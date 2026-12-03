@@ -9,7 +9,7 @@
  * （exportFolder / conflictMode），这里把它们兜底读进 exportModule，
  * 写出时统一为当前结构，用户无需手动改配置。
  */
-import { PROVIDER_DEFAULTS, type LLMMode, type PolicyMode, type ProviderId } from "../../features/wiki/llm/types";
+import { PROVIDER_DEFAULTS, type LLMMode, type ProviderId } from "../../features/wiki/llm/types";
 import {
   LLM_PRESETS,
   inferPreset,
@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 12;
+export const SETTINGS_SCHEMA_VERSION = 13;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -82,10 +82,6 @@ export interface LLMModuleSettings {
   contextTokenBudget: number;
   /** 系统提示词 */
   systemPrompt: string;
-  /** 写文件策略：prompt 每次确认 / allow 自动执行（后续版本使用） */
-  writePolicy: PolicyMode;
-  /** 终端命令策略（后续版本使用） */
-  terminalPolicy: PolicyMode;
   acp: LLMAcpSettings;
   /** Wiki 自动打标签 */
   tags: LLMTagSettings;
@@ -139,8 +135,6 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     maxTokens: 4096,
     contextTokenBudget: 1000000,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
-    writePolicy: "prompt",
-    terminalPolicy: "prompt",
     acp: {
       agentId: "claude-code",
       command: "",
@@ -192,10 +186,6 @@ function providerId(value: unknown): ProviderId {
 
 function llmMode(value: unknown): LLMMode {
   return value === "acp" ? "acp" : "api";
-}
-
-function policyMode(value: unknown): PolicyMode {
-  return value === "allow" ? "allow" : "prompt";
 }
 
 /** 数值校验 + 夹紧到合法区间，round 用于 token 数这类整数字段 */
@@ -336,8 +326,6 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
         true,
       ),
       systemPrompt: string(llm.systemPrompt, DEFAULT_SETTINGS.llm.systemPrompt),
-      writePolicy: policyMode(llm.writePolicy),
-      terminalPolicy: policyMode(llm.terminalPolicy),
       acp: acpSettings(llm.acp),
       tags: tagSettings(llm.tags),
       wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),

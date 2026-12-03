@@ -60,28 +60,6 @@ export function wikiSettingsCard(): string {
     <div class="obplugin-section-title">全局设置</div>
     <div class="obplugin-card-desc">对所有模型与会话生效，只需配置一次。</div>
 
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">写文件策略</span>
-        <span class="obplugin-help" data-tip="每次确认：写入前弹窗展示 diff&#10;自动允许：直接写入（仍会记录审计日志）">?</span>
-      </div>
-      <select class="dropdown" x-model="writePolicy" x-on:change="persistPolicies">
-        <option value="prompt">每次确认</option>
-        <option value="allow">自动允许</option>
-      </select>
-    </div>
-
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">终端命令策略</span>
-        <span class="obplugin-help" data-tip="每次确认：执行前弹窗确认命令&#10;自动允许：直接执行（仍会记录审计日志）">?</span>
-      </div>
-      <select class="dropdown" x-model="terminalPolicy" x-on:change="persistPolicies">
-        <option value="prompt">每次确认</option>
-        <option value="allow">自动允许</option>
-      </select>
-    </div>
-
     <div class="obplugin-field">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">Wiki 根目录</span>
