@@ -5,3 +5,4 @@ data.json
 .deploy-vault
 .gh-token
 .DS_Store
+debug.log
