@@ -60,7 +60,7 @@ export class AdvancedSettingsModal extends Modal {
     const maxTokens = addInput(root, "最大回复 token", String(llm.maxTokens), "4096", "number");
     maxTokens.min = "1";
 
-    const budget = addInput(root, "上下文预算（token）", String(llm.contextTokenBudget), "32000", "number");
+    const budget = addInput(root, "上下文预算（token）", String(llm.contextTokenBudget), "1000000", "number");
     budget.min = "1000";
 
     const systemPrompt = addTextarea(root, "系统提示词", llm.systemPrompt, 4);

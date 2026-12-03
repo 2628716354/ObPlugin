@@ -43,7 +43,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 7）
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 8）
 - **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。写文件策略 / 终端策略 / Wiki 根目录属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
 - **ACP 运行时走独立目录**：`~/.obplugin/runtime/<id>`，不依赖系统 Node、不写进 Vault。`claude-code` 下载官方独立二进制（GitHub release + 国内镜像回退）；`deepseek-harness` 下载便携 Node 后 npm 安装 `@deepseek-ai/dsh`（`--profile acp`），npm 源优先 npmmirror。启动时自动注入当前服务商密钥（Claude 走 `ANTHROPIC_BASE_URL`，DeepSeek 走 `https://api.deepseek.com/anthropic`；dsh 用 `DEEPSEEK_API_KEY`），界面不暴露 command/args/env
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
@@ -61,7 +61,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **LLM 协议层不依赖 obsidian / DOM**：`src/features/wiki/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/features/wiki/ui/` 出现
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
-- **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）
+- **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
 - **DeepSeek Harness 运行时优先复用官方桌面客户端**：检测顺序为官方客户端（注册表 InstallLocation，缺失时用 DisplayIcon / UninstallString 反推）→ 系统 PATH 的 `dsh` → 插件自装。官方客户端用 `resources/runtime/cli/bin/dsh.cmd`，Windows 下必须 `cmd /d /s /c` + `windowsVerbatimArguments`（否则引号被转义成文件名）；只有自装才走便携 Node + `bin.js`。插件密钥为空时不要注入 `DEEPSEEK_API_KEY`，让 dsh 复用 `~/.dsh` 的桌面端凭证

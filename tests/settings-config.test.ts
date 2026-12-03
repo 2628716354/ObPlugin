@@ -92,6 +92,26 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings(null).llm.acp.agentId).toBe("claude-code");
   });
 
+  it("升级时把旧默认 32k 上下文预算替换成模型容量，自定义值保留", () => {
+    const migrated = normalizeSettings({
+      schemaVersion: 7,
+      llm: { contextTokenBudget: 32000 },
+    });
+    expect(migrated.llm.contextTokenBudget).toBe(1_000_000);
+
+    const custom = normalizeSettings({
+      schemaVersion: 7,
+      llm: { contextTokenBudget: 64000 },
+    });
+    expect(custom.llm.contextTokenBudget).toBe(64000);
+
+    const current = normalizeSettings({
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+      llm: { contextTokenBudget: 32000 },
+    });
+    expect(current.llm.contextTokenBudget).toBe(32000);
+  });
+
   it("llm 字段类型非法时逐项回落", () => {
     const settings = normalizeSettings({
       llm: {

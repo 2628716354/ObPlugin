@@ -769,15 +769,24 @@
 }
 
 .obplugin-chat-addfile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
-  padding: 3px 9px;
+  padding: 0;
   border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
   background-color: var(--background-secondary);
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   box-shadow: none;
   cursor: pointer;
+}
+
+.obplugin-chat-addfile svg {
+  width: 16px;
+  height: 16px;
 }
 
 .obplugin-chat-addfile:hover {
@@ -818,7 +827,7 @@
   color: var(--text-error);
 }
 
-.obplugin-chat-input {
+.obplugin-chat .obplugin-chat-input {
   width: 100%;
   min-height: 72px;
   max-height: 220px;
@@ -834,7 +843,7 @@
   box-shadow: none;
 }
 
-.obplugin-chat-input:focus {
+.obplugin-chat .obplugin-chat-input:focus {
   border: none;
   outline: none;
   box-shadow: none;

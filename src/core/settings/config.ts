@@ -21,7 +21,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 7;
+export const SETTINGS_SCHEMA_VERSION = 8;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -124,7 +124,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     },
     temperature: 0.7,
     maxTokens: 4096,
-    contextTokenBudget: 32000,
+    contextTokenBudget: 1000000,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     writePolicy: "prompt",
     terminalPolicy: "prompt",
@@ -215,6 +215,14 @@ function acpSettings(value: unknown): LLMAcpSettings {
   };
 }
 
+/** schema 8 之前上下文预算默认写死 32k；升级时把该默认值换成当前模型的实际容量 */
+function migratedContextBudget(schemaVersion: unknown, value: unknown): unknown {
+  if (number(schemaVersion, 0) < 8 && number(value, -1) === 32000) {
+    return DEFAULT_SETTINGS.llm.contextTokenBudget;
+  }
+  return value;
+}
+
 /**
  * 把磁盘数据规整成当前设置结构：深合并默认值 + 字段类型校验 + 旧版迁移。
  * 无论 data.json 损坏、缺字段还是旧结构，返回值都是完整可用的 ObPluginSettings。
@@ -276,7 +284,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       temperature: clampNumber(llm.temperature, DEFAULT_SETTINGS.llm.temperature, 0, 2),
       maxTokens: clampNumber(llm.maxTokens, DEFAULT_SETTINGS.llm.maxTokens, 1, 131072, true),
       contextTokenBudget: clampNumber(
-        llm.contextTokenBudget,
+        migratedContextBudget(data.schemaVersion, llm.contextTokenBudget),
         DEFAULT_SETTINGS.llm.contextTokenBudget,
         1000,
         1000000,

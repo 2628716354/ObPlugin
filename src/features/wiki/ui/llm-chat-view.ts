@@ -9,7 +9,7 @@
  *
  * 会话数据写入插件目录的 llm-sessions.json（Vault adapter，桌面与移动端通用）。
  */
-import { ItemView, MarkdownRenderer, Notice, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownRenderer, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
@@ -49,6 +49,7 @@ const ROLE_LABELS: Record<ChatRole, string> = {
 };
 
 function formatTokenCount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
@@ -165,9 +166,11 @@ export class LlmChatView extends ItemView {
 
     const addFile = top.createEl("button", {
       cls: "obplugin-chat-addfile",
-      text: "＋ 附加笔记",
       type: "button",
     });
+    addFile.setAttribute("aria-label", "附加笔记");
+    addFile.setAttribute("title", "附加笔记");
+    setIcon(addFile, "paperclip");
     addFile.addEventListener("click", () => this.pickNote());
 
     this.composerEl = card.createEl("textarea", { cls: "obplugin-chat-input" });
