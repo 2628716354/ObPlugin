@@ -8,7 +8,6 @@ import {
   removeTag,
   renameTag,
   renderTagIndex,
-  renderTagReport,
   setTags,
   splitFrontmatter,
 } from "../src/features/wiki/logic/tags";
@@ -119,13 +118,5 @@ describe("标签索引", () => {
     expect(content).toContain("- [[AWiki/wiki/a|A]]");
     expect(content).toContain("## 未打标签（1）");
     expect(content).toContain("- [[AWiki/wiki/c|C]]");
-  });
-
-  it("生成 /tag list 统计报告", () => {
-    const report = renderTagReport(pages);
-    expect(report).toContain("2 个标签");
-    expect(report).toContain("- ai：2 个页面");
-    expect(report).toContain("未打标签 1 个");
-    expect(renderTagReport([])).toContain("/init");
   });
 });

@@ -53,7 +53,6 @@ import {
   wikiSnapshotPaths,
 } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
-import { normalizeTag, renderTagReport } from "../logic/tags";
 import {
   parseSlashCommand,
   SLASH_COMMANDS,
@@ -1245,11 +1244,6 @@ export class LlmChatView extends ItemView {
       return;
     }
 
-    if (command.name === "tag") {
-      await this.runTag(session, command.arg);
-      return;
-    }
-
     await this.runQuery(session, command.arg);
   }
 
@@ -1733,64 +1727,6 @@ export class LlmChatView extends ItemView {
       await this.wiki.appendLog("query", question);
     } catch (error) {
       this.finishLocal(session, `检索失败：${errorMessage(error)}`);
-    }
-  }
-
-  /** /tag：查看统计、重命名或删除标签 */
-  private async runTag(session: ChatSession, arg: string): Promise<void> {
-    const text = arg.trim();
-    const [action = "list", ...rest] = text.split(/\s+/);
-    const usage = "用法：`/tag list`、`/tag rename 旧标签 新标签`、`/tag remove 标签`";
-
-    try {
-      if (!text || action === "list") {
-        const pages = await this.wiki.listPages();
-        this.finishLocal(session, renderTagReport(pages));
-        return;
-      }
-
-      if (action === "rename") {
-        const from = normalizeTag(rest[0] ?? "");
-        const to = normalizeTag(rest[1] ?? "");
-        if (!from || !to) {
-          this.finishLocal(session, usage);
-          return;
-        }
-        const changed = await this.wiki.rewriteTags((tags) =>
-          tags.map((tag) => (tag === from ? to : tag)),
-        );
-        await this.wiki.appendLog("tag", `重命名 ${from} → ${to}，修改 ${changed} 页`);
-        this.finishLocal(
-          session,
-          changed > 0
-            ? `已将标签 \`${from}\` 重命名为 \`${to}\`，修改 ${changed} 个页面。`
-            : `没有页面使用标签 \`${from}\`。`,
-        );
-        return;
-      }
-
-      if (action === "remove") {
-        const tag = normalizeTag(rest[0] ?? "");
-        if (!tag) {
-          this.finishLocal(session, usage);
-          return;
-        }
-        const changed = await this.wiki.rewriteTags((tags) =>
-          tags.filter((item) => item !== tag),
-        );
-        await this.wiki.appendLog("tag", `删除 ${tag}，修改 ${changed} 页`);
-        this.finishLocal(
-          session,
-          changed > 0
-            ? `已删除标签 \`${tag}\`，修改 ${changed} 个页面。`
-            : `没有页面使用标签 \`${tag}\`。`,
-        );
-        return;
-      }
-
-      this.finishLocal(session, usage);
-    } catch (error) {
-      this.finishLocal(session, `标签操作失败：${errorMessage(error)}`);
     }
   }
 

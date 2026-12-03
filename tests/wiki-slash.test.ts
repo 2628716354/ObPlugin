@@ -17,10 +17,6 @@ describe("Wiki 斜杠命令", () => {
       arg: "[[笔记]]",
     });
     expect(parseSlashCommand("/lint")).toEqual({ name: "lint", arg: "" });
-    expect(parseSlashCommand("/tag rename 旧 新")).toEqual({
-      name: "tag",
-      arg: "rename 旧 新",
-    });
   });
 
   it("未知命令与普通文本返回 null", () => {
@@ -30,19 +26,18 @@ describe("Wiki 斜杠命令", () => {
   });
 
   it("帮助文本列出全部命令", () => {
-    for (const command of ["/init", "/ingest", "/query", "/lint", "/tag", "/help"]) {
+    for (const command of ["/init", "/ingest", "/query", "/lint", "/help"]) {
       expect(SLASH_HELP).toContain(command);
     }
   });
 
   it("命令元数据可用于输入提示", () => {
     expect(SLASH_COMMANDS.map((command) => command.name)).toEqual([
-      "init",
       "ingest",
       "query",
       "lint",
-      "tag",
       "help",
+      "init",
     ]);
     for (const command of SLASH_COMMANDS) {
       expect(command.usage.startsWith(`/${command.name}`)).toBe(true);

@@ -23,7 +23,6 @@ import {
 } from "../logic/paths";
 import {
   listAllTags,
-  normalizeTags,
   parseFrontmatterTags,
   renderTagIndex,
   setTags,
@@ -157,26 +156,6 @@ export class WikiService {
   /** 所有已用标签（去重、排序），供 ingest 提示词复用 */
   async listTags(): Promise<string[]> {
     return listAllTags(await this.listPages());
-  }
-
-  /**
-   * 批量改写标签（重命名 / 删除），只写入有变化的页面。
-   * 返回被修改的页面数；有变化时重建索引与 tags.md。
-   */
-  async rewriteTags(transform: (tags: string[]) => string[]): Promise<number> {
-    const pages = await this.listPages();
-    let changed = 0;
-    for (const page of pages) {
-      const next = normalizeTags(transform(page.tags), Number.MAX_SAFE_INTEGER);
-      const same =
-        next.length === page.tags.length && next.every((tag, index) => tag === page.tags[index]);
-      if (same) continue;
-      await this.ensureParent(page.path);
-      await this.app.vault.adapter.write(page.path, setTags(page.content, next));
-      changed += 1;
-    }
-    if (changed > 0) await this.refreshIndex();
-    return changed;
   }
 
   async lint(): Promise<{ issues: LintIssue[]; report: string }> {

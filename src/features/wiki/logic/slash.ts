@@ -1,11 +1,11 @@
 /**
  * 对话面板的 Wiki 斜杠命令解析。
  *
- * `/init`、`/ingest [笔记]`、`/query 问题`、`/lint`、`/tag ...`、`/help`；
+ * `/ingest [笔记]`、`/query 问题`、`/lint`、`/help`、`/init`；
  * 不认识或没有 `/` 开头时返回 null，按普通对话处理。
  */
 
-export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "tag" | "help";
+export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "help";
 
 export interface ParsedSlashCommand {
   name: WikiCommandName;
@@ -18,7 +18,7 @@ export interface SlashCommandInfo {
   description: string;
 }
 
-const COMMANDS: WikiCommandName[] = ["init", "ingest", "query", "lint", "tag", "help"];
+const COMMANDS: WikiCommandName[] = ["ingest", "query", "lint", "help", "init"];
 
 export function parseSlashCommand(input: string): ParsedSlashCommand | null {
   const text = input.trim();
@@ -35,11 +35,6 @@ export function parseSlashCommand(input: string): ParsedSlashCommand | null {
 
 export const SLASH_COMMANDS: SlashCommandInfo[] = [
   {
-    name: "init",
-    usage: "/init",
-    description: "初始化 Wiki 目录（默认 raw / wiki / drafts / legacy + index.md + log.md，目录可在设置中调整）",
-  },
-  {
     name: "ingest",
     usage: "/ingest [笔记]",
     description: "不带参数时批量整理 raw 下所有素材；指定笔记则只整理该篇（必须在 raw 内）",
@@ -55,14 +50,14 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
     description: "检查断链、缺标题、重复标题、空页面与标签问题",
   },
   {
-    name: "tag",
-    usage: "/tag [list|rename 旧 新|remove 标签]",
-    description: "查看标签统计；重命名或删除已有标签（不带参数等同 list）",
-  },
-  {
     name: "help",
     usage: "/help",
     description: "显示本帮助",
+  },
+  {
+    name: "init",
+    usage: "/init",
+    description: "初始化 Wiki 目录（默认 raw / wiki / drafts / legacy + index.md + log.md，目录可在设置中调整）",
   },
 ];
 

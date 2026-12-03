@@ -325,21 +325,6 @@ export function renderTagIndex(pages: TaggedPage[], updatedAt: number): string {
   return lines.join("\n");
 }
 
-/** 供 `/tag list` 使用的统计报告 */
-export function renderTagReport(pages: TaggedPage[]): string {
-  const { groups, untagged } = collectTags(pages);
-  if (pages.length === 0) return "Wiki 还没有页面。先运行 `/init` 与 `/ingest`。";
-  if (groups.length === 0) {
-    return `Wiki 有 ${pages.length} 个页面，但都还没有标签。用 \`/ingest\` 整理素材时模型会自动打标签。`;
-  }
-
-  const lines = [`标签统计：${groups.length} 个标签，${pages.length} 个页面（未打标签 ${untagged.length} 个）。`, ""];
-  for (const group of groups) {
-    lines.push(`- ${group.tag}：${group.pages.length} 个页面`);
-  }
-  return lines.join("\n");
-}
-
 /** 收集所有已用标签（去重、排序），供 ingest 提示词复用 */
 export function listAllTags(pages: TaggedPage[]): string[] {
   return collectTags(pages).groups.map((group) => group.tag);
