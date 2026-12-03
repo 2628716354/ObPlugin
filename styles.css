@@ -807,6 +807,16 @@
   white-space: pre-wrap;
 }
 
+/* 执行中状态行：显示代理启动 / 工具执行 / 生成中，带秒数 */
+.obplugin-chat-pending {
+  padding: 4px 8px;
+  border-left: 2px solid var(--interactive-accent);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+
 .obplugin-chat-msg-actions {
   display: flex;
   gap: var(--size-2-2);

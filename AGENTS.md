@@ -67,7 +67,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。
-- **对话状态条**：输入框下方展示「吞吐 / 缓存命中 / 上下文占比」，只反映当前会话最近一次回复（存内存 `statsBySession`，不写会话文件）。吞吐优先用接口返回的 `completion_tokens`，否则按 `estimateTokens` 与首 token 到结束的耗时估算；缓存命中率来自 `usage`：OpenAI 兼容请求必须带 `stream_options.include_usage`，DeepSeek 读 `prompt_cache_hit_tokens`，Anthropic 读 `cache_read_input_tokens`。ACP 运行时不回传 usage，缓存项固定显示 `—` 并注明原因，不要伪造数据；纯计算在 `llm/stats.ts`
+- **对话状态条**：输入框下方展示「吞吐 / 缓存命中 / 上下文占比」，只反映当前会话最近一次回复（存内存 `statsBySession`，不写会话文件）。吞吐优先用接口返回的 `completion_tokens`，否则按 `estimateTokens` 与首 token 到结束的耗时估算；缓存命中率来自 `usage`：OpenAI 兼容请求必须带 `stream_options.include_usage`，DeepSeek 读 `prompt_cache_hit_tokens`，Anthropic 读 `cache_read_input_tokens`。ACP 运行时不回传 usage，中间项改为显示「本次耗时」（`SessionStats.durationMs`），不要伪造缓存数据；纯计算在 `llm/stats.ts`
+- **ACP 执行过程必须可见**：发消息后立刻在消息区显示状态行（`setPending` → `.obplugin-chat-pending`，含秒数），依次反映「正在启动 ACP 代理 → 正在思考 → 执行工具 X → 工具状态」；首段正文到达即清除状态行。`/ingest` 与归档走 `requestText` / `collectAcpSummary`，必须把 `tool_call` / `tool_call_update` / 首段正文转成 `onProgress` 回调，否则用户只看到一个静态「正在整理」文本
+- **失败必须给出原因**：`parseIngestResponse` 抛错要带原文片段（`excerpt()`）与截断提示（末尾非 `}` 视作 token 上限截断，提示调大 maxTokens 或拆分素材）；ACP 启动/请求失败由 `AcpController.withStderr()` 附带代理 stderr 最近几行。批量 ingest 的失败项要用两空格缩进续行，避免破坏 Markdown 列表
 - **会话归档**：输入区后端下拉框右侧的归档图标 = 总结当前会话 → 写入 `<wikiRoot>/raw/会话总结-<slug>-<时间戳>.md` → 删除旧会话 → 新建会话并把归档笔记作为上下文附件。归档必须用当前会话后端生成总结（ACP 用代理、直连用 API），总结正文只留精华（主题/结论/决策/待办）；写入或总结失败时不要删除旧会话；归档完成后关闭 ACP 控制器，保证新会话是全新代理上下文。纯逻辑在 `logic/archive.ts`
 - **ACP 仅桌面端**：启动子进程、终端、Vault 外文件读写都必须经 `getNodeRequire()` 守卫；`src/features/wiki/llm/acp/` 只做 JSON-RPC / 协议，不依赖 obsidian；非桌面端要抛「仅桌面端支持」的明确错误
 - **DeepSeek Harness 运行时优先复用官方桌面客户端**：检测顺序为官方客户端（注册表 InstallLocation，缺失时用 DisplayIcon / UninstallString 反推）→ 系统 PATH 的 `dsh` → 插件自装。官方客户端用 `resources/runtime/cli/bin/dsh.cmd`，Windows 下必须 `cmd /d /s /c` + `windowsVerbatimArguments`（否则引号被转义成文件名）；只有自装才走便携 Node + `bin.js`。插件密钥为空时不要注入 `DEEPSEEK_API_KEY`，让 dsh 复用 `~/.dsh` 的桌面端凭证
@@ -134,7 +136,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
 | `src/features/wiki/logic/log.ts` | 操作日志格式化与追加 |
-| `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝）、标签规范化 |
+| `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝）、标签规范化；解析失败附带原文片段与截断提示 |
 | `src/features/wiki/logic/archive.ts` | 会话归档：总结提示词、归档文件名、归档笔记正文、对话记录整理 |
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复检查与报告 |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
@@ -142,7 +144,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、tags.md 索引与统计报告（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度 |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
@@ -160,7 +162,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 - `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
-- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下缓存项显示 `—`；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
-- ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`
-- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw、`/query` 能引用 Wiki 内容、`/lint` 报告断链与标签问题、`/tag list|rename|remove` 能批量改写 frontmatter；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
+- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
+- ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部
+- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 报告断链与标签问题、`/tag list|rename|remove` 能批量改写 frontmatter；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

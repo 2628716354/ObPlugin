@@ -38,22 +38,38 @@ export function stripCodeFence(raw: string): string {
   return text;
 }
 
-/** 解析 AI 输出；结构不合法时抛错 */
+/** 把 AI 原始输出压成可读片段，便于用户定位失败原因 */
+function excerpt(raw: string, limit = 600): string {
+  const text = raw.trim();
+  if (!text) return "（空）";
+  return text.length > limit ? `${text.slice(0, limit)}\n…（共 ${text.length} 字，已截断）` : text;
+}
+
+/** 解析 AI 输出；结构不合法时抛错，并在消息里附带原文片段与可能原因 */
 export function parseIngestResponse(raw: string): IngestResult {
   const text = stripCodeFence(raw);
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("AI 返回内容不是合法 JSON，无法写入 Wiki");
+    // 末尾不是 } 通常意味着输出被 token 上限截断，单独提示，避免用户反复重试
+    const truncated = !text.trimEnd().endsWith("}");
+    const hint = truncated
+      ? "\n可能原因：输出被截断（可在「高级设置」调大 maxTokens，或把素材拆小后再试）。"
+      : "\n可能原因：AI 返回了 JSON 之外的说明文字，或用了不支持的格式。";
+    throw new Error(
+      `AI 返回内容不是合法 JSON，无法写入 Wiki。${hint}\n原文开头：\n${excerpt(raw)}`,
+    );
   }
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error("AI 返回的 JSON 必须是对象");
+    throw new Error(`AI 返回的 JSON 必须是对象。\n原文开头：\n${excerpt(raw)}`);
   }
 
   const record = data as Record<string, unknown>;
   const list = Array.isArray(record.pages) ? record.pages : [];
-  if (list.length === 0) throw new Error("AI 未返回任何页面");
+  if (list.length === 0) {
+    throw new Error(`AI 未返回任何页面。\n原文开头：\n${excerpt(raw)}`);
+  }
 
   const pages: IngestPage[] = [];
   for (const item of list) {

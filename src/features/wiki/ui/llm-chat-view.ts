@@ -86,10 +86,13 @@ function stripAgentNoise(text: string): string {
 }
 
 /** 最近一次回复的统计数据，按会话各存一份 */
-interface SessionStats {  speed: number | null;
+interface SessionStats {
+  speed: number | null;
   usage: StreamUsage;
   /** 后端是否可能提供 usage；ACP 运行时不提供缓存统计 */
   cacheSupported: boolean;
+  /** 本次回复总耗时（毫秒），ACP 无法统计缓存时用于展示 */
+  durationMs?: number;
 }
 
 /** ingest 时的打标签配置 */
@@ -108,6 +111,11 @@ export class LlmChatView extends ItemView {
   private abortController: AbortController | null = null;
   private streamTimer: number | null = null;
   private streamingEl: HTMLElement | null = null;
+  /** 执行中状态行：显示「正在启动代理 / 执行工具 X / 生成中」并带秒数 */
+  private pendingText = "";
+  private pendingSince = 0;
+  private pendingTimer: number | null = null;
+  private pendingEl: HTMLElement | null = null;
   private acp: AcpController | null = null;
   private acpControllers = new Map<string, AcpController>();
   private stopped = false;
@@ -180,6 +188,7 @@ export class LlmChatView extends ItemView {
 
   async onClose(): Promise<void> {
     this.abortController?.abort();
+    this.clearPending();
     for (const controller of this.acpControllers.values()) controller.close();
     this.acpControllers.clear();
     this.acp = null;
@@ -196,6 +205,7 @@ export class LlmChatView extends ItemView {
     this.sessionSelect = toolbar.createEl("select", { cls: "dropdown obplugin-chat-sessions" });
     this.sessionSelect.addEventListener("change", () => {
       this.store.setActive(this.sessionSelect?.value ?? "");
+      this.clearPending();
       this.renderAll();
       void this.saveSessions();
     });
@@ -348,12 +358,17 @@ export class LlmChatView extends ItemView {
     this.statSpeedEl.setText(stats?.speed ? `${Math.round(stats.speed)} tok/s` : "— tok/s");
     setTooltip(this.statSpeedEl, "最近一次回复的生成速度（估算）");
 
+    // 中间项：直连后端显示缓存命中率；ACP 不回传 usage，改显示本次耗时（更有用）
     if (!stats) {
-      this.statCacheEl.setText("缓存 —");
-      setTooltip(this.statCacheEl, "发送一次请求后显示缓存命中率");
+      this.statCacheEl.setText("耗时 —");
+      setTooltip(this.statCacheEl, "发送一次请求后显示缓存命中率或耗时");
     } else if (!stats.cacheSupported) {
-      this.statCacheEl.setText("缓存 —");
-      setTooltip(this.statCacheEl, "ACP 运行时不回传 usage，无法统计缓存命中率");
+      const seconds = stats.durationMs ? (stats.durationMs / 1000).toFixed(1) : null;
+      this.statCacheEl.setText(seconds ? `耗时 ${seconds}s` : "耗时 —");
+      setTooltip(
+        this.statCacheEl,
+        "ACP 运行时不回传 usage，无法统计缓存命中率，这里显示本次回复耗时",
+      );
     } else {
       const rate = cacheHitRate(stats.usage);
       this.statCacheEl.setText(rate === null ? "缓存 —" : `缓存 ${Math.round(rate * 100)}%`);
@@ -591,18 +606,66 @@ export class LlmChatView extends ItemView {
     if (!container) return;
 
     container.empty();
+    this.pendingEl = null;
     const session = this.store.active();
     if (!session || session.messages.length === 0) {
       container.createDiv({
         cls: "obplugin-chat-empty",
         text: "开始一段新对话。输入问题，或用 @[[笔记]] 引用笔记作为上下文。",
       });
+      this.renderPending();
       return;
     }
 
     for (const [index, message] of session.messages.entries()) {
       this.renderMessage(container, message, index);
     }
+    this.renderPending();
+    this.scrollToBottom();
+  }
+
+  /** 设置执行中状态（空串表示清除）；相同文本不重置计时 */
+  private setPending(text: string): void {
+    if (!text) {
+      this.clearPending();
+      return;
+    }
+    if (this.pendingText !== text) {
+      this.pendingText = text;
+      this.pendingSince = Date.now();
+    }
+    this.renderPending();
+    if (this.pendingTimer === null) {
+      this.pendingTimer = window.setInterval(() => this.renderPending(), 1000);
+    }
+  }
+
+  private clearPending(): void {
+    this.pendingText = "";
+    this.pendingSince = 0;
+    if (this.pendingTimer !== null) {
+      window.clearInterval(this.pendingTimer);
+      this.pendingTimer = null;
+    }
+    this.pendingEl?.remove();
+    this.pendingEl = null;
+  }
+
+  private renderPending(): void {
+    const container = this.messagesEl;
+    if (!container) return;
+    if (!this.pendingText) {
+      this.pendingEl?.remove();
+      this.pendingEl = null;
+      return;
+    }
+    if (!this.pendingEl || !this.pendingEl.isConnected) {
+      this.pendingEl = container.createDiv({ cls: "obplugin-chat-pending" });
+    } else if (this.pendingEl.parentElement !== container) {
+      container.appendChild(this.pendingEl);
+    }
+    const seconds = this.pendingSince ? Math.round((Date.now() - this.pendingSince) / 1000) : 0;
+    this.pendingEl.setText(`⏳ ${this.pendingText}（${seconds}s）`);
     this.scrollToBottom();
   }
 
@@ -842,20 +905,25 @@ export class LlmChatView extends ItemView {
   }
 
   /** 一次性取文本：不写入对话历史、不渲染流式，供归档与批量 ingest 复用 */
-  private async requestText(prompt: string, backendId = this.currentBackendId()): Promise<string> {
+  private async requestText(
+    prompt: string,
+    backendId = this.currentBackendId(),
+    onProgress?: (status: string) => void,
+  ): Promise<string> {
     const llm = this.plugin.settings.llm;
     const backend = parseBackendId(backendId);
     if (!backend) throw new Error("当前会话的后端无效，请重新选择");
 
     let text = "";
     if (backend.kind === "acp") {
-      text = await this.collectAcpSummary(backend.id, prompt);
+      text = await this.collectAcpSummary(backend.id, prompt, onProgress);
     } else {
       const preset = isPreset(backend.id) ? backend.id : llm.preset;
       const api = resolveApiBackend(llm, preset);
       if (!api.key) {
         throw new Error(`请先在设置面板为「${backendLabel(backendId)}」配置 API Key`);
       }
+      onProgress?.("正在生成内容");
       for await (const event of createProvider(api.provider).stream({
         messages: [
           { role: "system", content: llm.systemPrompt },
@@ -875,7 +943,11 @@ export class LlmChatView extends ItemView {
     return stripAgentNoise(text).trim();
   }
 
-  private async collectAcpSummary(runtimeId: string, prompt: string): Promise<string> {
+  private async collectAcpSummary(
+    runtimeId: string,
+    prompt: string,
+    onProgress?: (status: string) => void,
+  ): Promise<string> {
     let controller = this.acpControllers.get(runtimeId);
     if (!controller) {
       controller = new AcpController({ app: this.app, plugin: this.plugin, runtimeId });
@@ -883,12 +955,23 @@ export class LlmChatView extends ItemView {
     }
 
     let text = "";
+    onProgress?.("正在启动 ACP 代理");
     try {
       for await (const update of controller.prompt(prompt)) {
-        if (update.sessionUpdate !== "agent_message_chunk") continue;
-        const content = update.content as { type?: unknown; text?: unknown } | undefined;
-        if (content && content.type === "text" && typeof content.text === "string") {
-          text += content.text;
+        if (update.sessionUpdate === "agent_message_chunk") {
+          const content = update.content as { type?: unknown; text?: unknown } | undefined;
+          if (content && content.type === "text" && typeof content.text === "string") {
+            if (!text) onProgress?.("正在生成内容");
+            text += content.text;
+          }
+          continue;
+        }
+        if (update.sessionUpdate === "tool_call") {
+          onProgress?.(`执行 ${update.title ?? update.toolCallId}`);
+        } else if (update.sessionUpdate === "tool_call_update" && update.status) {
+          onProgress?.(`${update.title ?? update.toolCallId}：${update.status}`);
+        } else if (update.sessionUpdate === "agent_thought_chunk") {
+          onProgress?.("代理正在思考");
         }
       }
     } catch (error) {
@@ -1016,7 +1099,9 @@ export class LlmChatView extends ItemView {
 
     try {
       await this.wiki.ensure();
-      const { pages, summary } = await this.ingestNote(note, this.tagOptions());
+      const { pages, summary } = await this.ingestNote(note, this.tagOptions(), (status) =>
+        this.setPending(status),
+      );
       const target = await this.wiki.moveToLegacy(note);
       await this.wiki.refreshIndex();
       await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面，归档 ${target}`);
@@ -1027,6 +1112,8 @@ export class LlmChatView extends ItemView {
         .join("\n")}`;
     } catch (error) {
       progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
+    } finally {
+      this.clearPending();
     }
     this.renderMessages();
     this.scrollToBottom();
@@ -1037,12 +1124,18 @@ export class LlmChatView extends ItemView {
   private async ingestNote(
     note: TFile,
     options: IngestTagOptions,
+    onProgress?: (status: string) => void,
   ): Promise<{ pages: IngestPage[]; summary: string }> {
     const content = await this.app.vault.cachedRead(note);
-    const answer = await this.requestText(buildIngestPrompt(note.path, content, options));
+    const answer = await this.requestText(
+      buildIngestPrompt(note.path, content, options),
+      this.currentBackendId(),
+      onProgress,
+    );
     if (!answer.trim()) throw new Error("模型没有返回内容");
     const parsed = parseIngestResponse(answer);
     const pages = validateIngestPages(this.wiki.root(), parsed.pages, options.max);
+    onProgress?.("正在写入 Wiki 页面");
     await this.wiki.writePages(pages, false);
     return { pages, summary: parsed.summary };
   }
@@ -1080,10 +1173,14 @@ export class LlmChatView extends ItemView {
       progress.content = `正在整理 ${index + 1}/${notes.length}：${note.path}`;
       this.renderMessages();
       try {
-        const { pages } = await this.ingestNote(note, {
-          ...options,
-          existingTags: [...knownTags],
-        });
+        const { pages } = await this.ingestNote(
+          note,
+          {
+            ...options,
+            existingTags: [...knownTags],
+          },
+          (status) => this.setPending(`${index + 1}/${notes.length} ${status}`),
+        );
         for (const page of pages) {
           for (const tag of page.tags ?? []) knownTags.add(tag);
         }
@@ -1098,6 +1195,7 @@ export class LlmChatView extends ItemView {
         failures.push({ path: note.path, message: errorMessage(error) });
       }
     }
+    this.clearPending();
 
     await this.wiki.refreshIndex();
     await this.wiki.appendLog("ingest", `批量完成：成功 ${ok} 篇，失败 ${failures.length} 篇`);
@@ -1110,7 +1208,9 @@ export class LlmChatView extends ItemView {
       lines.push(
         "",
         "未处理成功（保留在 raw）：",
-        ...failures.map((item) => `- ${item.path}：${item.message}`),
+        ...failures.map(
+          (item) => `- ${item.path}：${item.message.replace(/\n/g, "\n  ")}`,
+        ),
       );
     }
     progress.content = lines.join("\n");
@@ -1304,6 +1404,7 @@ export class LlmChatView extends ItemView {
     const tokens = stats.usage.completionTokens ?? estimateTokens(content);
     const speed = tokensPerSecond(tokens, Date.now() - (this.firstTokenAt || this.streamStartedAt));
     if (speed !== null) stats.speed = speed;
+    stats.durationMs = Date.now() - this.streamStartedAt;
 
     if (this.statsSessionId) this.statsBySession.set(this.statsSessionId, stats);
     this.liveStats = null;
@@ -1358,6 +1459,7 @@ export class LlmChatView extends ItemView {
     runtimeId: string,
   ): Promise<void> {
     this.beginStreaming(false);
+    this.setPending("正在启动 ACP 代理");
     try {
       let controller = this.acpControllers.get(runtimeId);
       if (!controller) {
@@ -1381,6 +1483,7 @@ export class LlmChatView extends ItemView {
         new Notice(`ACP 请求失败：${message}`, 10000);
       }
     } finally {
+      this.clearPending();
       if (this.stopped) {
         this.acpControllers.delete(runtimeId);
         this.acp = null;
@@ -1395,21 +1498,26 @@ export class LlmChatView extends ItemView {
         const content = update.content as { type?: unknown; text?: unknown } | undefined;
         if (content && content.type === "text" && typeof content.text === "string") {
           if (!this.firstTokenAt) this.firstTokenAt = Date.now();
+          // 正文已开始出现，清掉「启动代理」状态行，避免遮挡回复
+          if (this.pendingText) this.clearPending();
           assistant.content += content.text;
           this.scheduleStreamRender();
         }
         break;
       }
       case "agent_thought_chunk":
+        this.setPending("代理正在思考");
         break;
       case "tool_call": {
         const title = update.title ?? update.toolCallId;
+        this.setPending(`执行 ${title}`);
         assistant.content += `\n\n> 🛠 ${title}${update.status ? `（${update.status}）` : ""}`;
         this.scheduleStreamRender();
         break;
       }
       case "tool_call_update": {
         if (update.status) {
+          this.setPending(`${update.title ?? update.toolCallId}：${update.status}`);
           assistant.content += `\n> ↳ ${update.title ?? update.toolCallId}：${update.status}`;
           this.scheduleStreamRender();
         }
@@ -1417,6 +1525,7 @@ export class LlmChatView extends ItemView {
       }
       case "plan": {
         if (Array.isArray(update.entries)) {
+          this.setPending("更新执行计划");
           void this.acp?.syncPlan(update.entries).catch((error) => {
             console.warn("[obplugin] 同步待办失败", error);
           });
@@ -1462,6 +1571,7 @@ export class LlmChatView extends ItemView {
     this.stopped = true;
     this.abortController?.abort();
     this.acp?.stop();
+    this.clearPending();
     for (const controller of this.acpControllers.values()) controller.close();
     this.acpControllers.clear();
     this.acp = null;
@@ -1509,6 +1619,7 @@ export class LlmChatView extends ItemView {
     const backend = this.draftBackend || this.currentBackendId();
     this.store.create(undefined, backend);
     this.draftBackend = null;
+    this.clearPending();
     this.renderAll();
     void this.saveSessions();
     this.composerEl?.focus();

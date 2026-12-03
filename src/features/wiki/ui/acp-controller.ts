@@ -45,6 +45,8 @@ export class AcpController {
   private readonly audit: AuditLog;
   private readonly basePath: string;
   private readonly wiki: WikiService;
+  /** 代理进程最近输出的 stderr，启动/请求失败时附在错误里便于定位 */
+  private readonly stderrTail: string[] = [];
 
   constructor(private readonly options: AcpControllerOptions) {
     this.basePath = resolveBasePath(options.app);
@@ -84,7 +86,13 @@ export class AcpController {
       launch,
       cwd: this.basePath,
       host,
-      onStderr: (text) => console.warn("[obplugin] ACP:", text.trim()),
+      onStderr: (text) => {
+        for (const line of text.split(/\r?\n/)) {
+          if (line.trim()) this.stderrTail.push(line.trim());
+        }
+        if (this.stderrTail.length > 20) this.stderrTail.splice(0, this.stderrTail.length - 20);
+        console.warn("[obplugin] ACP:", text.trim());
+      },
     });
     const sessionId = await client.newSession(this.basePath);
 
@@ -95,13 +103,25 @@ export class AcpController {
   }
 
   async *prompt(text: string): AsyncGenerator<AcpSessionUpdate, void, void> {
-    const { client, sessionId } = await this.ensure();
-    await this.audit.record({
-      type: "prompt",
-      sessionId,
-      detail: clip(text, 200),
-    });
-    yield* client.prompt(sessionId, text);
+    try {
+      const { client, sessionId } = await this.ensure();
+      await this.audit.record({
+        type: "prompt",
+        sessionId,
+        detail: clip(text, 200),
+      });
+      yield* client.prompt(sessionId, text);
+    } catch (error) {
+      throw this.withStderr(error);
+    }
+  }
+
+  /** 给错误补上代理 stderr 尾部：启动失败 / 配额不足时通常只在这里有线索 */
+  private withStderr(error: unknown): Error {
+    const base = error instanceof Error ? error : new Error(String(error));
+    if (this.stderrTail.length === 0) return base;
+    const tail = this.stderrTail.slice(-6).join("\n");
+    return new Error(`${base.message}\n\n代理输出（最近几行）：\n${tail}`);
   }
 
   /** 停止当前会话：先通知代理取消，再关闭连接 */
