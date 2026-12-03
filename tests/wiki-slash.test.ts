@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  parseSlashCommand,
-  SLASH_COMMANDS,
-  SLASH_HELP,
-} from "../src/features/wiki/logic/slash";
+import { parseSlashCommand, SLASH_COMMANDS } from "../src/features/wiki/logic/slash";
 
 describe("Wiki 斜杠命令", () => {
   it("解析已知命令与参数", () => {
@@ -25,18 +21,11 @@ describe("Wiki 斜杠命令", () => {
     expect(parseSlashCommand("/")).toBeNull();
   });
 
-  it("帮助文本列出全部命令", () => {
-    for (const command of ["/init", "/ingest", "/query", "/lint", "/help"]) {
-      expect(SLASH_HELP).toContain(command);
-    }
-  });
-
   it("命令元数据可用于输入提示", () => {
     expect(SLASH_COMMANDS.map((command) => command.name)).toEqual([
       "ingest",
       "query",
       "lint",
-      "help",
       "init",
     ]);
     for (const command of SLASH_COMMANDS) {

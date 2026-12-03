@@ -136,6 +136,19 @@ export class WikiService {
     if (refresh) await this.refreshIndex();
   }
 
+  /** 删除 `<wikiRoot>/wiki` 下指定的页面；返回实际删除数 */
+  async deletePages(paths: string[]): Promise<number> {
+    const base = wikiDir(this.root(), "wiki");
+    let count = 0;
+    for (const path of paths) {
+      if (!isUnder(base, path) || !path.toLowerCase().endsWith(".md")) continue;
+      if (!(await this.app.vault.adapter.exists(path))) continue;
+      await this.app.vault.adapter.remove(path);
+      count += 1;
+    }
+    return count;
+  }
+
   async refreshIndex(): Promise<void> {
     const pages = await this.listPages();
     const content = renderIndex(

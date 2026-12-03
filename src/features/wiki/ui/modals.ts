@@ -54,11 +54,14 @@ export class TextPromptModal extends Modal {
 
 /** 二次确认弹窗 */
 export class ConfirmModal extends Modal {
+  private settled = false;
+
   constructor(
     app: App,
     private readonly heading: string,
     private readonly message: string,
     private readonly onConfirm: () => void,
+    private readonly onCancel?: () => void,
   ) {
     super(app);
   }
@@ -71,12 +74,14 @@ export class ConfirmModal extends Modal {
     actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
     const confirm = actions.createEl("button", { text: "删除", cls: "mod-warning" });
     confirm.addEventListener("click", () => {
+      this.settled = true;
       this.onConfirm();
       this.close();
     });
   }
 
   onClose(): void {
+    if (!this.settled) this.onCancel?.();
     this.contentEl.empty();
   }
 }

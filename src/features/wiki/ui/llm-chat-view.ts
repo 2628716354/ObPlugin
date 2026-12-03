@@ -46,17 +46,18 @@ import {
 } from "../logic/ingest";
 import {
   WIKI_DIRS,
+  WIKI_INDEX_FILE,
   isUnder,
   joinVaultPath,
   titleFromPath,
   wikiDir,
   wikiSnapshotPaths,
 } from "../logic/paths";
+import { buildLintPrompt, parseLintPlan } from "../logic/lint-agent";
 import { selectQueryContext } from "../logic/query";
 import {
   parseSlashCommand,
   SLASH_COMMANDS,
-  SLASH_HELP,
   type ParsedSlashCommand,
   type SlashCommandInfo,
 } from "../logic/slash";
@@ -749,6 +750,7 @@ export class LlmChatView extends ItemView {
         reply.role === "assistant" &&
         reply.content &&
         !this.streaming &&
+        !this.ingesting &&
         !this.isIngestMessage(reply)
       ) {
         const actions = head.createDiv({ cls: "obplugin-chat-msg-actions" });
@@ -1200,11 +1202,6 @@ export class LlmChatView extends ItemView {
     this.store.append(session.id, { role: "user", content: raw });
     this.renderAll();
 
-    if (command.name === "help") {
-      this.finishLocal(session, SLASH_HELP);
-      return;
-    }
-
     if (command.name === "init") {
       try {
         const result = await this.wiki.ensure();
@@ -1229,13 +1226,7 @@ export class LlmChatView extends ItemView {
     }
 
     if (command.name === "lint") {
-      try {
-        const { issues, report } = await this.wiki.lint();
-        await this.wiki.appendLog("lint", `发现 ${issues.length} 个问题`);
-        this.finishLocal(session, report);
-      } catch (error) {
-        this.finishLocal(session, `体检失败：${errorMessage(error)}`);
-      }
+      await this.runLint(session);
       return;
     }
 
@@ -1689,6 +1680,130 @@ export class LlmChatView extends ItemView {
     this.scrollToBottom();
     void this.saveSessions();
     return progress;
+  }
+
+  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认） */
+  private async runLint(session: ChatSession): Promise<void> {
+    if (this.ingesting) {
+      new Notice("正在处理 Wiki 任务，请稍候", 2500);
+      return;
+    }
+    this.ingesting = true;
+    const progress = this.store.append(session.id, {
+      role: "assistant",
+      content: "正在全局检查 Wiki…",
+    });
+    if (!progress) {
+      this.ingesting = false;
+      return;
+    }
+    this.renderMessages();
+
+    try {
+      const { issues, report } = await this.wiki.lint();
+      const pages = await this.wiki.listPages();
+      if (pages.length === 0) {
+        progress.content = report;
+        return;
+      }
+
+      let index = "";
+      try {
+        index = await this.app.vault.adapter.read(
+          joinVaultPath(this.wiki.root(), WIKI_INDEX_FILE),
+        );
+      } catch {
+        index = "";
+      }
+
+      const maxTags = this.plugin.settings.llm.tags.max;
+      const prompt = buildLintPrompt({
+        root: this.wiki.root(),
+        issues,
+        index,
+        maxTags,
+        pages: pages.map((page) => ({
+          path: page.path,
+          title: page.title,
+          tags: page.tags,
+          body: page.body,
+        })),
+      });
+
+      this.setPending("正在进行全局体检");
+      const text = await this.requestText(prompt, this.currentBackendId(), (status) =>
+        this.setPending(status),
+      );
+      const plan = parseLintPlan(
+        text,
+        this.wiki.root(),
+        maxTags,
+        pages.map((page) => page.path),
+      );
+
+      if (plan.delete.length > 0 && !(await this.confirmLintDelete(plan.delete))) {
+        progress.content = `${plan.summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
+        return;
+      }
+
+      const beforeByPath = new Map(pages.map((page) => [page.path, page.content]));
+      const changes = plan.pages.map((page) =>
+        changeOf(page.path, beforeByPath.get(page.path) ?? "", page.content),
+      );
+      if (plan.pages.length > 0) await this.wiki.writePages(plan.pages, false);
+      if (plan.delete.length > 0) await this.wiki.deletePages(plan.delete);
+      if (plan.pages.length > 0 || plan.delete.length > 0) await this.wiki.refreshIndex();
+      await this.wiki.appendLog(
+        "lint",
+        `全局体检：更新 ${plan.pages.length} 页，删除 ${plan.delete.length} 页`,
+      );
+
+      const lines = [plan.summary || "全局体检完成。", ""];
+      lines.push(issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题等问题。", "");
+      if (plan.pages.length > 0) {
+        const stats = new Map(changes.map((change) => [change.path, change]));
+        lines.push("调整的页面：");
+        for (const page of plan.pages) {
+          lines.push(
+            `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（更新）${formatChangeStat(stats.get(page.path))}`,
+          );
+        }
+        lines.push("");
+      }
+      if (plan.delete.length > 0) {
+        lines.push("已删除的页面：");
+        lines.push(...plan.delete.map((path) => `- \`${path}\``));
+        lines.push("");
+      }
+      if (plan.pages.length === 0 && plan.delete.length === 0) {
+        lines.push("本次没有需要修改的页面。");
+      }
+      progress.content = lines.join("\n").trim();
+      this.rememberChanges(progress.content, changes);
+    } catch (error) {
+      progress.content = `全局体检失败：${errorMessage(error)}`;
+    } finally {
+      this.clearPending();
+      this.ingesting = false;
+      this.renderMessages();
+      this.scrollToBottom();
+      void this.saveSessions();
+    }
+  }
+
+  /** 删除是破坏性操作，应用前统一确认一次 */
+  private confirmLintDelete(paths: string[]): Promise<boolean> {
+    const preview = paths.slice(0, 12).map((path) => `• ${path}`).join("\n");
+    const extra = paths.length > 12 ? `\n…等 ${paths.length} 个` : "";
+    return new Promise((resolve) => {
+      new ConfirmModal(
+        this.app,
+        "确认删除页面",
+        `AI 计划删除以下 ${paths.length} 个页面：\n\n${preview}${extra}\n\n删除后无法从 Wiki 恢复。`,
+        () => resolve(true),
+        () => resolve(false),
+      ).open();
+    });
   }
 
   private async runQuery(session: ChatSession, question: string): Promise<void> {

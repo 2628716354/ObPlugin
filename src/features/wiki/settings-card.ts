@@ -13,7 +13,7 @@ export function wikiSettingsCard(): string {
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">LLM 对话</span>
       </div>
-      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。Wiki 斜杠命令：/ingest、/query、/lint、/help、/init。</div>
+      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。Wiki 斜杠命令：/ingest、/query、/lint、/init。</div>
     </div>
 
     <div class="obplugin-field obplugin-field--row">

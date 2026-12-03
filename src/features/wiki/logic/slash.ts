@@ -1,11 +1,11 @@
 /**
  * 对话面板的 Wiki 斜杠命令解析。
  *
- * `/ingest [笔记]`、`/query 问题`、`/lint`、`/help`、`/init`；
+ * `/ingest [笔记]`、`/query 问题`、`/lint`、`/init`；
  * 不认识或没有 `/` 开头时返回 null，按普通对话处理。
  */
 
-export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "help";
+export type WikiCommandName = "init" | "ingest" | "query" | "lint";
 
 export interface ParsedSlashCommand {
   name: WikiCommandName;
@@ -18,7 +18,7 @@ export interface SlashCommandInfo {
   description: string;
 }
 
-const COMMANDS: WikiCommandName[] = ["ingest", "query", "lint", "help", "init"];
+const COMMANDS: WikiCommandName[] = ["ingest", "query", "lint", "init"];
 
 export function parseSlashCommand(input: string): ParsedSlashCommand | null {
   const text = input.trim();
@@ -47,12 +47,7 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
   {
     name: "lint",
     usage: "/lint",
-    description: "检查断链、缺标题、重复标题、空页面与标签问题",
-  },
-  {
-    name: "help",
-    usage: "/help",
-    description: "显示本帮助",
+    description: "全局体检：检查断链、空页、重复、标签，并由 AI 做整体结构整理",
   },
   {
     name: "init",
@@ -60,9 +55,3 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
     description: "初始化 Wiki 目录（默认 raw / wiki / drafts / legacy + index.md + log.md，目录可在设置中调整）",
   },
 ];
-
-export const SLASH_HELP = [
-  "可用命令：",
-  "",
-  ...SLASH_COMMANDS.map((command) => `- \`${command.usage}\` ${command.description}`),
-].join("\n");
