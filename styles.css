@@ -817,6 +817,13 @@
 }
 
 
+.obplugin-chat-msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2-2);
+}
+
 .obplugin-chat-msg-actions {
   display: flex;
   gap: var(--size-2-2);
@@ -840,30 +847,32 @@
   color: var(--text-normal);
 }
 
-/* ingest 结果里的「查看改动」图标：定位到列表圆点左侧 */
+/* ingest 结果里的页面行：去掉圆点，图标与页面、行数在同一行 */
 .obplugin-chat-diff-list {
-  padding-inline-start: 3.4em !important;
+  list-style: none;
+  padding-inline-start: 1.4em !important;
 }
 
 .obplugin-chat-diff-item {
-  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px;
 }
 
 .obplugin-chat-diff-btn {
-  position: absolute;
-  left: -3.2em;
-  top: 0.1em;
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 1.4em;
-  height: 1.4em;
+  width: 1.35em;
+  height: 1.35em;
+  margin: 0.15em 0 0;
   padding: 0;
-  margin: 0;
   border: none;
   background: transparent;
-  color: var(--text-faint);
   box-shadow: none;
+  color: var(--text-faint);
   cursor: pointer;
 }
 
@@ -883,40 +892,9 @@
   width: min(920px, 92vw);
 }
 
-.obplugin-diff-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: var(--size-4-2);
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-diff-tab {
-  padding: 4px 10px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.obplugin-diff-tab:hover {
-  color: var(--text-normal);
-}
-
-.obplugin-diff-tab.is-active {
-  color: var(--text-normal);
-  border-bottom-color: var(--interactive-accent);
-}
-
 .obplugin-diff-body {
   max-height: 65vh;
   overflow: auto;
-}
-
-.obplugin-diff-markdown {
-  padding-right: var(--size-4-2);
 }
 
 .obplugin-diff-pre {

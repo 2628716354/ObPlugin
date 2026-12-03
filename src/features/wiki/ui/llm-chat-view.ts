@@ -25,6 +25,7 @@ import {
 import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
+import { diffLines, diffStat } from "../llm/diff";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
@@ -142,6 +143,13 @@ interface IngestChange {
   path: string;
   before: string;
   after: string;
+  added: number;
+  removed: number;
+}
+
+function changeOf(path: string, before: string, after: string): IngestChange {
+  const stat = diffStat(diffLines(before, after));
+  return { path, before, after, added: stat.added, removed: stat.removed };
 }
 
 export class LlmChatView extends ItemView {
@@ -719,7 +727,8 @@ export class LlmChatView extends ItemView {
 
   private renderMessage(container: HTMLElement, message: ChatMessage, index: number): void {
     const row = container.createDiv({ cls: `obplugin-chat-msg obplugin-chat-msg--${message.role}` });
-    row.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
+    const head = row.createDiv({ cls: "obplugin-chat-msg-head" });
+    head.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
 
     const content = row.createDiv({ cls: "obplugin-chat-content" });
     if (message.role === "assistant" && message.content) {
@@ -734,17 +743,30 @@ export class LlmChatView extends ItemView {
       content.setText(message.content);
     }
 
-    if (
-      message.role === "assistant" &&
-      message.content &&
-      !this.streaming &&
-      message.kind !== "ingest"
-    ) {
-      const actions = row.createDiv({ cls: "obplugin-chat-msg-actions" });
-      this.createMessageButton(actions, "复制", () => void this.copy(message.content));
-      this.createMessageButton(actions, "插入", () => this.insert(message.content));
-      this.createMessageButton(actions, "重新生成", () => void this.regenerate(index));
+    if (message.role === "user") {
+      const session = this.store.active();
+      const reply = session?.messages[index + 1];
+      if (
+        reply &&
+        reply.role === "assistant" &&
+        reply.content &&
+        !this.streaming &&
+        !this.isIngestMessage(reply)
+      ) {
+        const actions = head.createDiv({ cls: "obplugin-chat-msg-actions" });
+        this.createMessageButton(actions, "复制", () => void this.copy(reply.content));
+        this.createMessageButton(actions, "插入", () => this.insert(reply.content));
+        this.createMessageButton(actions, "重新生成", () => void this.regenerate(index + 1));
+      }
     }
+  }
+
+  /** 判断是否 ingest 结果消息（旧消息没有 kind，用内容前缀兜底） */
+  private isIngestMessage(message: ChatMessage): boolean {
+    if (message.kind === "ingest") return true;
+    if (this.ingestChanges.has(message.content)) return true;
+    if (this.ingestHistory.some((item) => item.message === message.content)) return true;
+    return /^(批量整理完成：|已写入 \d+ 个 Wiki 页面)/.test(message.content);
   }
 
   /** 自定义视图里的内部链接不会自动跳转，显式绑定到主窗口打开 */
@@ -799,7 +821,7 @@ export class LlmChatView extends ItemView {
       button.type = "button";
       button.className = "obplugin-chat-diff-btn";
       setTooltip(button, "查看本次改动");
-      setIcon(button, "diff");
+      setIcon(button, "git-compare");
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -1358,10 +1380,11 @@ export class LlmChatView extends ItemView {
       await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面，归档 ${target}`);
 
       const heading = summary ? `${summary}\n\n` : "";
+      const stats = new Map(changes.map((change) => [change.path, change]));
       progress.content = `${heading}已写入 ${pages.length} 个 Wiki 页面，源笔记已移到 \`${target}\`：\n\n${pages
         .map(
           (page) =>
-            `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）`,
+            `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）${formatChangeStat(stats.get(page.path))}`,
         )
         .join("\n")}`;
       this.rememberChanges(progress.content, changes);
@@ -1422,11 +1445,9 @@ export class LlmChatView extends ItemView {
 
     // 记录每个页面的改前 / 改后内容，供「查看改动」使用
     const beforeByPath = new Map(existingPages.map((page) => [page.path, page.content]));
-    const changes: IngestChange[] = finalPages.map((page) => ({
-      path: page.path,
-      before: beforeByPath.get(page.path) ?? "",
-      after: page.content,
-    }));
+    const changes: IngestChange[] = finalPages.map((page) =>
+      changeOf(page.path, beforeByPath.get(page.path) ?? "", page.content),
+    );
 
     // 标记实际是新建还是更新，供界面列出本次改动
     const existingPaths = new Set(existingPages.map((page) => page.path));
@@ -1514,12 +1535,8 @@ export class LlmChatView extends ItemView {
     ];
 
     const changes: IngestChange[] = [
-      ...diff.created.map((path) => ({ path, before: "", after: after[path] ?? "" })),
-      ...diff.updated.map((path) => ({
-        path,
-        before: before[path] ?? "",
-        after: after[path] ?? "",
-      })),
+      ...diff.created.map((path) => changeOf(path, "", after[path] ?? "")),
+      ...diff.updated.map((path) => changeOf(path, before[path] ?? "", after[path] ?? "")),
     ];
 
     let summary = stripAgentNoise(answer).trim();
@@ -1635,13 +1652,14 @@ export class LlmChatView extends ItemView {
     await this.wiki.appendLog("ingest", `批量完成：成功 ${ok} 篇，失败 ${failures.length} 篇`);
 
     const lines = [`批量整理完成：成功 ${ok} 篇，失败 ${failures.length} 篇。`];
+    const stats = new Map(allChanges.map((change) => [change.path, change]));
     if (changed.length > 0) {
       lines.push("", "新增 / 修改的页面：");
       for (const item of changed) {
         lines.push(`- \`${item.note}\``);
         for (const page of item.pages) {
           lines.push(
-            `  - [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）`,
+            `  - [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（${pageChangeLabel(page)}）${formatChangeStat(stats.get(page.path))}`,
           );
         }
       }
@@ -2219,6 +2237,11 @@ function snapshotOf(pages: { path: string; content: string }[]): Record<string, 
 /** 界面上的改动标记：create 为新建，其余（update / append）都算更新 */
 function pageChangeLabel(page: IngestPage): string {
   return page.action === "create" ? "新建" : "更新";
+}
+
+/** 回复卡片里展示每个页面的增删行数，用行内代码保持紧凑 */
+function formatChangeStat(change?: { added: number; removed: number }): string {
+  return change ? ` \`+${change.added} / -${change.removed}\`` : "";
 }
 
 function makeIngestId(): string {

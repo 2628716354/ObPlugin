@@ -4,7 +4,7 @@
  * - 二次确认（删除会话）
  * - 笔记选择（附加 @ 上下文）
  */
-import { App, Component, MarkdownRenderer, Modal, SuggestModal, TFile } from "obsidian";
+import { App, Modal, SuggestModal, TFile } from "obsidian";
 import { diffLines, diffStat, type DiffHunk } from "../llm/diff";
 
 /** 单行文本输入弹窗 */
@@ -81,73 +81,31 @@ export class ConfirmModal extends Modal {
   }
 }
 
-/** 只读差异弹窗：可切换「改后 / 改前（Markdown 渲染）」与「差异（逐行高亮）」 */
+/** 只读差异弹窗：逐行高亮「改前 / 改后」 */
 export class DiffModal extends Modal {
   private readonly hunks: DiffHunk[];
-  private readonly component = new Component();
-  private bodyEl: HTMLElement | null = null;
-  private readonly tabs: { id: string; el: HTMLButtonElement }[] = [];
 
   constructor(
     app: App,
     private readonly heading: string,
-    private readonly before: string,
-    private readonly after: string,
+    before: string,
+    after: string,
   ) {
     super(app);
     this.hunks = diffLines(before, after);
   }
 
   onOpen(): void {
-    this.component.load();
     this.modalEl.addClass("obplugin-diff-modal");
     const stat = diffStat(this.hunks);
     this.titleEl.setText(`${this.heading}（+${stat.added} / -${stat.removed}）`);
 
-    const tabBar = this.contentEl.createDiv({ cls: "obplugin-diff-tabs" });
-    this.bodyEl = this.contentEl.createDiv({ cls: "obplugin-diff-body" });
-
-    const hasBefore = this.before.trim().length > 0;
-    const tabs: { id: string; label: string; render: () => void }[] = [
-      { id: "after", label: "改后", render: () => this.renderMarkdown(this.after) },
-    ];
-    if (hasBefore) {
-      tabs.push({ id: "before", label: "改前", render: () => this.renderMarkdown(this.before) });
+    const body = this.contentEl.createDiv({ cls: "obplugin-diff-body" });
+    if (this.hunks.length === 0) {
+      body.createDiv({ cls: "obplugin-diff-hunk", text: "（内容无变化）" });
+      return;
     }
-    if (this.hunks.length > 0) {
-      tabs.push({ id: "diff", label: "差异", render: () => this.renderDiff() });
-    }
-
-    for (const tab of tabs) {
-      const button = tabBar.createEl("button", {
-        cls: "obplugin-diff-tab",
-        text: tab.label,
-      });
-      button.addEventListener("click", () => this.activate(tab));
-      this.tabs.push({ id: tab.id, el: button });
-    }
-
-    // 新建页面没有「改前」，直接看渲染后的正文；更新时默认看差异
-    const initial = hasBefore && this.hunks.length > 0 ? tabs.find((tab) => tab.id === "diff") : tabs[0];
-    this.activate(initial ?? tabs[0]);
-  }
-
-  private activate(tab: { id: string; render: () => void }): void {
-    for (const item of this.tabs) item.el.classList.toggle("is-active", item.id === tab.id);
-    tab.render();
-  }
-
-  private renderMarkdown(text: string): void {
-    if (!this.bodyEl) return;
-    this.bodyEl.empty();
-    const pane = this.bodyEl.createDiv({ cls: "markdown-rendered obplugin-diff-markdown" });
-    void MarkdownRenderer.render(this.app, text || "（空）", pane, "", this.component);
-  }
-
-  private renderDiff(): void {
-    if (!this.bodyEl) return;
-    this.bodyEl.empty();
-    const pre = this.bodyEl.createDiv({ cls: "obplugin-diff-pre" });
+    const pre = body.createDiv({ cls: "obplugin-diff-pre" });
     for (const hunk of this.hunks) {
       pre.createDiv({
         cls: "obplugin-diff-hunk",
@@ -165,9 +123,7 @@ export class DiffModal extends Modal {
   }
 
   onClose(): void {
-    this.bodyEl?.empty();
     this.contentEl.empty();
-    this.component.unload();
   }
 }
 
