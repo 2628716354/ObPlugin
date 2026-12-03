@@ -44,7 +44,6 @@ export class WikiService {
   constructor(
     private readonly app: App,
     private readonly getRoot: () => string,
-    private readonly getDirs: () => readonly string[] = () => Object.values(WIKI_DIRS),
   ) {}
 
   root(): string {
@@ -62,7 +61,7 @@ export class WikiService {
   }
 
   async ensure(): Promise<WikiInitResult> {
-    return initWiki(this.io(), this.root(), Date.now(), this.getDirs());
+    return initWiki(this.io(), this.root(), Date.now(), Object.values(WIKI_DIRS));
   }
 
   /** `<wikiRoot>/raw` 下所有 Markdown 素材（含子目录），按路径排序 */

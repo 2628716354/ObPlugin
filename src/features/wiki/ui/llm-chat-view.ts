@@ -35,7 +35,7 @@ import {
   renderArchiveNote,
 } from "../logic/archive";
 import { parseIngestResponse, validateIngestPages, type IngestPage } from "../logic/ingest";
-import { isUnder, joinVaultPath, wikiDir } from "../logic/paths";
+import { WIKI_DIRS, isUnder, joinVaultPath, wikiDir } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
 import { normalizeTag, renderTagReport } from "../logic/tags";
 import {
@@ -143,11 +143,7 @@ export class LlmChatView extends ItemView {
   constructor(leaf: WorkspaceLeaf, plugin: FeatureHost) {
     super(leaf);
     this.plugin = plugin;
-    this.wiki = new WikiService(
-      plugin.app,
-      () => plugin.settings.llm.wikiRoot,
-      () => plugin.settings.llm.wikiDirs,
-    );
+    this.wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
   }
 
   getViewType(): string {
@@ -931,7 +927,7 @@ export class LlmChatView extends ItemView {
             "Wiki 已初始化。",
             "",
             `- 根目录：\`${this.wiki.root()}\``,
-            `- 子目录：${this.plugin.settings.llm.wikiDirs.join(" / ")}`,
+            `- 子目录：${Object.values(WIKI_DIRS).join(" / ")}`,
             `- 新建：${result.created.length} 项`,
             `- 已存在跳过：${result.skipped.length} 项`,
             "",

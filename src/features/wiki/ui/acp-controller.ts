@@ -49,11 +49,7 @@ export class AcpController {
   constructor(private readonly options: AcpControllerOptions) {
     this.basePath = resolveBasePath(options.app);
     this.audit = new AuditLog((line) => this.appendAudit(line));
-    this.wiki = new WikiService(
-      options.app,
-      () => options.plugin.settings.llm.wikiRoot,
-      () => options.plugin.settings.llm.wikiDirs,
-    );
+    this.wiki = new WikiService(options.app, () => options.plugin.settings.llm.wikiRoot);
   }
 
   async ensure(): Promise<{ client: AcpClient; sessionId: string }> {

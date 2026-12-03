@@ -23,8 +23,7 @@ import {
   uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
-import { normalizeWikiDirs, type ConflictMode } from "./config";
-import { buildTemplate } from "./template";
+import type { ConflictMode } from "./config";import { buildTemplate } from "./template";
 
 /** 功能清单中的一项 */
 interface FeatureItem {
@@ -78,8 +77,6 @@ interface SettingsState {
   writePolicy: PolicyMode;
   terminalPolicy: PolicyMode;
   wikiRoot: string;
-  /** Wiki 子目录，每行一个（输入框绑定） */
-  wikiDirsText: string;
   /** ingest 时自动打标签 */
   tagsEnabled: boolean;
   /** 每页最多标签数（数字输入框绑定值可能是字符串） */
@@ -128,7 +125,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
   private readonly features: FeatureModule[];
   /** 点击齿轮菜单外部时收起浮层 */
-  private outsideHandler: ((event: MouseEvent) => void) | null = null;
+  private outsideHandler: ((event: PointerEvent) => void) | null = null;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
@@ -149,8 +146,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
       })),
     );
 
-    const closeMenus = (event: MouseEvent): void => {
-      const target = event.target as HTMLElement | null;
+    const closeMenus = (event: PointerEvent): void => {
+      const target = event.target as Node | null;
       if (!target) return;
       root
         .querySelectorAll<HTMLDetailsElement>(".obplugin-feature-menu-wrap[open]")
@@ -158,7 +155,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
           if (!menu.contains(target)) menu.open = false;
         });
     };
-    document.addEventListener("mousedown", closeMenus);
+    // 捕获阶段监听，避免 Obsidian 自己的点击处理阻断冒泡导致浮层关不掉
+    document.addEventListener("pointerdown", closeMenus, true);
     this.outsideHandler = closeMenus;
 
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
@@ -168,7 +166,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
   hide(): void {
     if (this.outsideHandler) {
-      document.removeEventListener("mousedown", this.outsideHandler);
+      document.removeEventListener("pointerdown", this.outsideHandler, true);
       this.outsideHandler = null;
     }
     Alpine.destroyTree(this.containerEl);
@@ -228,7 +226,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
       writePolicy: llm.writePolicy,
       terminalPolicy: llm.terminalPolicy,
       wikiRoot: llm.wikiRoot,
-      wikiDirsText: llm.wikiDirs.join("\n"),
       tagsEnabled: llm.tags.enabled,
       tagsMax: llm.tags.max,
       featureItems,
@@ -626,12 +623,10 @@ export class ObPluginSettingTab extends PluginSettingTab {
         settings.writePolicy = this.writePolicy === "allow" ? "allow" : "prompt";
         settings.terminalPolicy = this.terminalPolicy === "allow" ? "allow" : "prompt";
         settings.wikiRoot = this.wikiRoot.trim() || "AWiki";
-        settings.wikiDirs = normalizeWikiDirs(this.wikiDirsText.split(/\r?\n/));
 
         this.writePolicy = settings.writePolicy;
         this.terminalPolicy = settings.terminalPolicy;
         this.wikiRoot = settings.wikiRoot;
-        this.wikiDirsText = settings.wikiDirs.join("\n");
         await plugin.saveSettings();
         new Notice("LLM 策略已保存", 3000);
       },

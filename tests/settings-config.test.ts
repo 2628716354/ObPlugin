@@ -133,31 +133,6 @@ describe("normalizeSettings", () => {
     expect(settings.llm.acp).toEqual(DEFAULT_SETTINGS.llm.acp);
   });
 
-  it("wikiDirs 默认保留四个核心目录", () => {
-    expect(normalizeSettings(null).llm.wikiDirs).toEqual(["raw", "wiki", "drafts", "legacy"]);
-    expect(normalizeSettings({ llm: { wikiDirs: "broken" } }).llm.wikiDirs).toEqual([
-      "raw",
-      "wiki",
-      "drafts",
-      "legacy",
-    ]);
-  });
-
-  it("wikiDirs 去空、去重、拒绝越界，核心目录始终补齐", () => {
-    const settings = normalizeSettings({
-      llm: { wikiDirs: ["notes", "notes", "", "../evil", "wiki/技术", "raw"] },
-    });
-
-    expect(settings.llm.wikiDirs).toEqual([
-      "notes",
-      "wiki/技术",
-      "raw",
-      "wiki",
-      "drafts",
-      "legacy",
-    ]);
-  });
-
   it("Wiki 根目录默认 AWiki，已有配置保持原值", () => {
     expect(normalizeSettings(null).llm.wikiRoot).toBe("AWiki");
     expect(normalizeSettings({ llm: { wikiRoot: "LLM Wiki" } }).llm.wikiRoot).toBe("LLM Wiki");
