@@ -81,6 +81,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **Wiki 目录硬约束**：素材只从 `<wikiRoot>/raw` 读；`/ingest` 不带参数批量处理 raw 内所有 `.md`（含子目录），AI 页面只写 `<wikiRoot>/wiki`，系统不写 `drafts/`（留给人），归档只写 `raw/`。处理成功的源文件移到 `legacy/YYYY-MM/`（保留原文件名，重名加 `-1`），失败保留在 raw；单篇 `/ingest [[笔记]]` 也必须位于 raw 内
 - **Wiki 标签体系**（schema 10）：标签写在页面 YAML frontmatter 的 `tags` 字段，不放正文；`llm.tags = { enabled, max }` 控制 ingest 是否自动生成与每页上限（1~20，默认 5）。统一规则由 `logic/tags.ts` 负责：小写、去 `#`、空白转 `-`、只保留 Unicode 字母/数字/`_`/`-`/`/`、允许 `主题/子主题`、拒绝 `.`/`..` 段，最长 64。ingest 提示词要求模型每页 2~N 个并优先复用已有标签；写入时保留 frontmatter 其他键。`refreshIndex` 同时重建 `<wikiRoot>/tags.md`，`/tag list|rename 旧 新|remove 标签` 由 `wiki-service.rewriteTags` 批量改写并记录 `tag` 日志；检索按标签命中加权
 - **Wiki 根目录默认 `AWiki`**：只改默认值，不迁移已有 `data.json` 里的旧值（例如 `LLM Wiki`）；**留空表示 Vault 根目录**（`raw/wiki/drafts/legacy` 与索引文件直接建在库根，设置卡片会提示同名冲突）
+- **ingest 长文自动分段**：`splitIngestContent`（默认 5000 字/段，优先按 1~6 级标题、超长单节再按段落/字符硬切）逐段请求，每段提示「只输出本段页面、最多 2 页、每页 ≤1500 字」，最后 `mergeIngestPages` 按路径合并（同路径拼正文去重一级标题、标签取并集）。目的是避免整篇一次输出 JSON 被 token 上限截断；分段进度显示在状态行（`片段 i/N`）
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图
@@ -136,7 +137,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
 | `src/features/wiki/logic/log.ts` | 操作日志格式化与追加 |
-| `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝）、标签规范化；解析失败附带原文片段与截断提示 |
+| `src/features/wiki/logic/ingest.ts` | 解析 AI JSON、页面路径校验（越界/重复拒绝）、标签规范化；长文分段（`splitIngestContent`）与同路径合并（`mergeIngestPages`）；解析失败附带原文片段与截断提示 |
 | `src/features/wiki/logic/archive.ts` | 会话归档：总结提示词、归档文件名、归档笔记正文、对话记录整理 |
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复检查与报告 |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
@@ -164,5 +165,5 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 会弹 diff 并拒绝/允许/始终允许；终端命令确认生效；`llm-audit.jsonl` 有记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部
-- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 报告断链与标签问题、`/tag list|rename|remove` 能批量改写 frontmatter；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
+- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 报告断链与标签问题、`/tag list|rename|remove` 能批量改写 frontmatter；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

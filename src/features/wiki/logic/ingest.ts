@@ -45,6 +45,98 @@ function excerpt(raw: string, limit = 600): string {
   return text.length > limit ? `${text.slice(0, limit)}\n…（共 ${text.length} 字，已截断）` : text;
 }
 
+/**
+ * 长笔记分段：优先按 1~6 级标题切分，再按字符预算合并；单节仍超预算时按空行段落硬切。
+ * 目的是让每次请求只产出少量页面，避免 JSON 被输出 token 上限截断。
+ */
+export function splitIngestContent(content: string, maxChars = 5000): string[] {
+  const text = content.trim();
+  if (!text) return [""];
+  if (maxChars <= 0 || text.length <= maxChars) return [text];
+
+  const lines = text.split(/\r?\n/);
+  const sections: string[] = [];
+  let current: string[] = [];
+  for (const line of lines) {
+    if (/^#{1,6}\s/.test(line) && current.length > 0) {
+      sections.push(current.join("\n"));
+      current = [];
+    }
+    current.push(line);
+  }
+  if (current.length > 0) sections.push(current.join("\n"));
+
+  const chunks: string[] = [];
+  let buffer = "";
+  const flush = (): void => {
+    if (buffer.trim()) chunks.push(buffer.trim());
+    buffer = "";
+  };
+
+  for (const section of sections) {
+    if (section.length > maxChars) {
+      flush();
+      chunks.push(...splitLongSection(section, maxChars));
+      continue;
+    }
+    if (buffer && buffer.length + 2 + section.length > maxChars) flush();
+    buffer = buffer ? `${buffer}\n\n${section}` : section;
+  }
+  flush();
+
+  return chunks.length > 0 ? chunks : [text];
+}
+
+/** 单个小标题下的内容仍超预算时，按空行分块、再按字符硬切 */
+function splitLongSection(section: string, maxChars: number): string[] {
+  const blocks = section.split(/\n{2,}/);
+  const out: string[] = [];
+  let buffer = "";
+
+  for (const block of blocks) {
+    if (block.length > maxChars) {
+      if (buffer.trim()) out.push(buffer.trim());
+      buffer = "";
+      for (let i = 0; i < block.length; i += maxChars) {
+        out.push(block.slice(i, i + maxChars));
+      }
+      continue;
+    }
+    if (buffer && buffer.length + 2 + block.length > maxChars) {
+      out.push(buffer);
+      buffer = "";
+    }
+    buffer = buffer ? `${buffer}\n\n${block}` : block;
+  }
+  if (buffer.trim()) out.push(buffer);
+  return out;
+}
+
+/**
+ * 合并多段解析出的页面：同一路径拼接正文（去掉重复的一级标题），标签取并集。
+ */
+export function mergeIngestPages(pages: IngestPage[]): IngestPage[] {
+  const byPath = new Map<string, IngestPage>();
+
+  for (const page of pages) {
+    const existing = byPath.get(page.path);
+    if (!existing) {
+      byPath.set(page.path, { ...page, tags: [...(page.tags ?? [])] });
+      continue;
+    }
+    const body = stripLeadingHeading(page.content).trim();
+    const head = existing.content.trim();
+    existing.content = head && body ? `${head}\n\n${body}` : head || body;
+    existing.tags = Array.from(new Set([...(existing.tags ?? []), ...(page.tags ?? [])]));
+  }
+
+  return [...byPath.values()];
+}
+
+function stripLeadingHeading(content: string): string {
+  return content.replace(/^\s*#\s+.*(?:\r?\n)+/, "");
+}
+
 /** 解析 AI 输出；结构不合法时抛错，并在消息里附带原文片段与可能原因 */
 export function parseIngestResponse(raw: string): IngestResult {
   const text = stripCodeFence(raw);

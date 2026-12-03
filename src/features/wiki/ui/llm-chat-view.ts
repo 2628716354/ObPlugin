@@ -34,7 +34,13 @@ import {
   buildArchiveTranscript,
   renderArchiveNote,
 } from "../logic/archive";
-import { parseIngestResponse, validateIngestPages, type IngestPage } from "../logic/ingest";
+import {
+  mergeIngestPages,
+  parseIngestResponse,
+  splitIngestContent,
+  validateIngestPages,
+  type IngestPage,
+} from "../logic/ingest";
 import { WIKI_DIRS, isUnder, joinVaultPath, wikiDir } from "../logic/paths";
 import { selectQueryContext } from "../logic/query";
 import { normalizeTag, renderTagReport } from "../logic/tags";
@@ -1120,24 +1126,40 @@ export class LlmChatView extends ItemView {
     void this.saveSessions();
   }
 
-  /** 解析一篇素材并写入 wiki（不重建索引、不移动文件） */
+  /** 解析一篇素材并写入 wiki（不重建索引、不移动文件）；长文自动分段避免输出被截断 */
   private async ingestNote(
     note: TFile,
     options: IngestTagOptions,
     onProgress?: (status: string) => void,
   ): Promise<{ pages: IngestPage[]; summary: string }> {
     const content = await this.app.vault.cachedRead(note);
-    const answer = await this.requestText(
-      buildIngestPrompt(note.path, content, options),
-      this.currentBackendId(),
-      onProgress,
-    );
-    if (!answer.trim()) throw new Error("模型没有返回内容");
-    const parsed = parseIngestResponse(answer);
-    const pages = validateIngestPages(this.wiki.root(), parsed.pages, options.max);
+    const chunks = splitIngestContent(content);
+    const collected: IngestPage[] = [];
+    let summary = "";
+
+    for (const [index, chunk] of chunks.entries()) {
+      const part = chunks.length > 1 ? { index: index + 1, total: chunks.length } : undefined;
+      onProgress?.(part ? `整理片段 ${part.index}/${part.total}` : "正在生成 Wiki 页面");
+      const answer = await this.requestText(
+        buildIngestPrompt(note.path, chunk, options, part),
+        this.currentBackendId(),
+        onProgress,
+      );
+      if (!answer.trim()) {
+        throw new Error(
+          `模型没有返回内容${part ? `（片段 ${part.index}/${part.total}）` : ""}`,
+        );
+      }
+      const parsed = parseIngestResponse(answer);
+      collected.push(...validateIngestPages(this.wiki.root(), parsed.pages, options.max));
+      if (!summary && parsed.summary) summary = parsed.summary;
+    }
+
+    const pages = mergeIngestPages(collected);
+    if (pages.length === 0) throw new Error("AI 未返回任何页面");
     onProgress?.("正在写入 Wiki 页面");
     await this.wiki.writePages(pages, false);
-    return { pages, summary: parsed.summary };
+    return { pages, summary };
   }
 
   /** 读取设置里的标签配置 */
@@ -1767,6 +1789,7 @@ function buildIngestPrompt(
   notePath: string,
   content: string,
   options: IngestTagOptions,
+  part?: { index: number; total: number },
 ): string {
   const structure = options.enabled
     ? '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","tags":["标签1","标签2"],"content":"Markdown 正文"}]}'
@@ -1776,6 +1799,12 @@ function buildIngestPrompt(
         options.existingTags.length > 0 ? options.existingTags.slice(0, 40).join("、") : "（暂无）"
       }。`
     : "6. 不要生成标签，tags 固定为空数组。";
+
+  const scope = part
+    ? [
+        `7. 本次只处理笔记的第 ${part.index}/${part.total} 段：只输出这一段涉及的页面，不要复述其他段落；最多 2 个页面，每页正文不超过 1500 字。`,
+      ]
+    : [];
 
   return [
     "你正在整理一个 Obsidian 知识库的 LLM Wiki。请把下面的笔记拆解成结构化的 Wiki 页面。",
@@ -1787,8 +1816,9 @@ function buildIngestPrompt(
     "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
     "5. 页面之间用 [[主题/页面|页面标题]] 互相链接，便于建立知识网络。",
     tagRule,
+    ...scope,
     "",
-    `笔记路径：${notePath}`,
+    `笔记路径：${notePath}${part ? `（第 ${part.index}/${part.total} 段）` : ""}`,
     "",
     "笔记内容：",
     content,
