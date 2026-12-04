@@ -36,7 +36,14 @@ ${n?'Expression: "'+n+`"
           </summary>
           <span class="obplugin-feature-backdrop" aria-hidden="true"></span>
           <div class="obplugin-feature-menu">
-            <div class="obplugin-feature-menu-title">\u529F\u80FD\u7BA1\u7406</div>
+            <div class="obplugin-feature-menu-title">
+              \u529F\u80FD\u7BA1\u7406
+              <span
+                class="obplugin-help obplugin-help--inline"
+                data-tip="\u505C\u7528\u540E\u9690\u85CF\u8BBE\u7F6E\u5361\u7247\uFF0C\u5E76\u79FB\u9664\u5BF9\u5E94\u547D\u4EE4\u4E0E\u9762\u677F\u5165\u53E3\u3002"
+                >?</span
+              >
+            </div>
             <template x-for="item in featureItems" x-bind:key="item.id">
               <label class="obplugin-feature-row">
                 <span class="obplugin-feature-name" x-text="item.name"></span>
@@ -50,7 +57,6 @@ ${n?'Expression: "'+n+`"
                 </span>
               </label>
             </template>
-            <div class="obplugin-feature-menu-note">\u505C\u7528\u540E\u9690\u85CF\u8BBE\u7F6E\u5361\u7247\uFF0C\u5E76\u79FB\u9664\u5BF9\u5E94\u547D\u4EE4\u4E0E\u9762\u677F\u5165\u53E3\u3002</div>
           </div>
         </details>
       </div>

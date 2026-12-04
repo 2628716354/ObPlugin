@@ -33,7 +33,14 @@ function heroCard(): string {
           </summary>
           <span class="obplugin-feature-backdrop" aria-hidden="true"></span>
           <div class="obplugin-feature-menu">
-            <div class="obplugin-feature-menu-title">功能管理</div>
+            <div class="obplugin-feature-menu-title">
+              功能管理
+              <span
+                class="obplugin-help obplugin-help--inline"
+                data-tip="停用后隐藏设置卡片，并移除对应命令与面板入口。"
+                >?</span
+              >
+            </div>
             <template x-for="item in featureItems" x-bind:key="item.id">
               <label class="obplugin-feature-row">
                 <span class="obplugin-feature-name" x-text="item.name"></span>
@@ -47,7 +54,6 @@ function heroCard(): string {
                 </span>
               </label>
             </template>
-            <div class="obplugin-feature-menu-note">停用后隐藏设置卡片，并移除对应命令与面板入口。</div>
           </div>
         </details>
       </div>
