@@ -88,11 +88,6 @@ export type AcpPermissionOutcome =
   | { outcome: "selected"; optionId: string }
   | { outcome: "cancelled" };
 
-export interface AcpPromptParams {
-  sessionId: string;
-  prompt: AcpContentBlock[];
-}
-
 /** 终端命令宿主；具体执行由桌面端实现，客户端只做协议转发 */
 export interface AcpTerminalHost {
   create(options: {

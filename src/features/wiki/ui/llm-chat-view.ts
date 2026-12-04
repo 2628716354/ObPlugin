@@ -25,7 +25,17 @@ import {
 import { buildContext, estimateTokens } from "../llm/context";
 import { isPreset, type LLMPreset } from "../llm/presets";
 import { createProvider } from "../llm/provider";
-import { diffLines, diffStat } from "../llm/diff";
+import {
+  changeOf,
+  errorMessage,
+  formatChangeStat,
+  formatTokenCount,
+  makeIngestId,
+  pageChangeLabel,
+  snapshotOf,
+  stripAgentNoise,
+  type IngestChange,
+} from "./chat-utils";
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
@@ -37,6 +47,8 @@ import {
 } from "../logic/archive";
 import {
   buildAgentIngestPrompt,
+  buildIngestPrompt,
+  type IngestTagOptions,
   diffPageSnapshots,
   mergeIngestPages,
   parseIngestResponse,
@@ -87,28 +99,6 @@ const ROLE_LABELS: Record<ChatRole, string> = {
   assistant: "助手",
 };
 
-function formatTokenCount(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}m`;
-  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
-}
-
-/**
- * 过滤 agent 附带的上游计费/兼容性提示（例如 Claude Code 经 DeepSeek 网关时的
- * auto mode classifier 告警）。这些提示不影响功能，但会混在回复里。
- */
-function stripAgentNoise(text: string): string {
-  if (!text.includes("Warning") && !text.includes("classifier")) return text;
-  const paragraphs = text.split(/\n{2,}/);
-  const kept = paragraphs.filter((paragraph) => {
-    if (/Warning:/.test(paragraph) && /Claude Code/i.test(paragraph)) return false;
-    if (/classifier requests/i.test(paragraph)) return false;
-    if (/ask your gateway to implement/i.test(paragraph)) return false;
-    if (/auto-mode-classifier-billing/i.test(paragraph)) return false;
-    return true;
-  });
-  return kept.join("\n\n").trim();
-}
-
 /** 最近一次回复的统计数据，按会话各存一份 */
 interface SessionStats {
   speed: number | null;
@@ -117,14 +107,6 @@ interface SessionStats {
   cacheSupported: boolean;
   /** 本次回复总耗时（毫秒），ACP 无法统计缓存时用于展示 */
   durationMs?: number;
-}
-
-/** ingest 时的打标签配置 */
-interface IngestTagOptions {
-  enabled: boolean;
-  max: number;
-  /** 已有标签，提示模型优先复用 */
-  existingTags: string[];
 }
 
 /** 一次 ingest 的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
@@ -138,23 +120,11 @@ interface PendingIngestSnapshot {
   before: Record<string, string>;
 }
 
-/** 单个页面在 ingest 前后的内容，用于「查看改动」 */
-interface IngestChange {
-  path: string;
-  before: string;
-  after: string;
-  added: number;
-  removed: number;
-}
-
-function changeOf(path: string, before: string, after: string): IngestChange {
-  const stat = diffStat(diffLines(before, after));
-  return { path, before, after, added: stat.added, removed: stat.removed };
-}
-
 export class LlmChatView extends ItemView {
   private readonly plugin: FeatureHost;
   private store = new SessionStore();
+  /** 会话落盘串行队列：十余处调用点不能并发写同一个 llm-sessions.json */
+  private sessionWriteQueue: Promise<void> = Promise.resolve();
   private attached: TFile[] = [];
   private streaming = false;
   private abortController: AbortController | null = null;
@@ -245,6 +215,11 @@ export class LlmChatView extends ItemView {
   async onClose(): Promise<void> {
     this.abortController?.abort();
     this.clearPending();
+    // 面板中途关闭时流式节流定时器可能仍在排队，必须清掉
+    if (this.streamTimer !== null) {
+      window.clearTimeout(this.streamTimer);
+      this.streamTimer = null;
+    }
     for (const controller of this.acpControllers.values()) controller.close();
     this.acpControllers.clear();
     this.acp = null;
@@ -1182,6 +1157,7 @@ export class LlmChatView extends ItemView {
         }
       }
     } catch (error) {
+      this.acpControllers.get(runtimeId)?.close();
       this.acpControllers.delete(runtimeId);
       this.acp = null;
       throw error;
@@ -2004,6 +1980,7 @@ export class LlmChatView extends ItemView {
         this.applyAcpUpdate(assistant, update);
       }
     } catch (error) {
+      this.acpControllers.get(runtimeId)?.close();
       this.acpControllers.delete(runtimeId);
       this.acp = null;
       if (!this.stopped) {
@@ -2014,7 +1991,8 @@ export class LlmChatView extends ItemView {
     } finally {
       this.clearPending();
       if (this.stopped) {
-        this.acpControllers.delete(runtimeId);
+        this.acpControllers.get(runtimeId)?.close();
+      this.acpControllers.delete(runtimeId);
         this.acp = null;
       }
       this.finishStream(assistant, "（ACP 未返回内容）");
@@ -2277,83 +2255,19 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  private async saveSessions(): Promise<void> {
-    try {
-      const adapter = this.app.vault.adapter;
-      await adapter.write(this.sessionsPath(), JSON.stringify(this.store.toSnapshot()));
-    } catch (error) {
-      console.warn("[obplugin] 保存 LLM 会话失败", error);
-    }
+  /** 串行写入，失败通过 Notice 告知用户；队列内部吞掉错误，void 调用不会产生未处理拒绝 */
+  private saveSessions(): Promise<void> {
+    const snapshot = JSON.stringify(this.store.toSnapshot());
+    this.sessionWriteQueue = this.sessionWriteQueue.then(async () => {
+      try {
+        await this.app.vault.adapter.write(this.sessionsPath(), snapshot);
+      } catch (error) {
+        console.warn("[obplugin] 保存 LLM 会话失败", error);
+        new Notice(`保存会话失败：${errorMessage(error)}`);
+      }
+    });
+    return this.sessionWriteQueue;
   }
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
-/** 页面列表转路径 → 内容快照 */
-function snapshotOf(pages: { path: string; content: string }[]): Record<string, string> {
-  const map: Record<string, string> = {};
-  for (const page of pages) map[page.path] = page.content;
-  return map;
-}
-
-/** 界面上的改动标记：create 为新建，其余（update / append）都算更新 */
-function pageChangeLabel(page: IngestPage): string {
-  return page.action === "create" ? "新建" : "更新";
-}
-
-/** 回复卡片里展示每个页面的增删行数，用行内代码保持紧凑 */
-function formatChangeStat(change?: { added: number; removed: number }): string {
-  return change ? ` \`+${change.added} / -${change.removed}\`` : "";
-}
-
-function makeIngestId(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** /ingest 的任务提示：要求模型只输出约定结构的 JSON */
-function buildIngestPrompt(
-  notePath: string,
-  content: string,
-  options: IngestTagOptions,
-  part?: { index: number; total: number },
-  catalog: string[] = [],
-): string {
-  const structure = options.enabled
-    ? '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","action":"create|update|append","tags":["标签1","标签2"],"content":"Markdown 正文"}]}'
-    : '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","action":"create|update|append","tags":[],"content":"Markdown 正文"}]}';
-  const tagRule = options.enabled
-    ? `7. tags 每页 2~${options.max} 个，简短、小写、不带 #，可用 主题/子主题；优先复用已有标签：${
-        options.existingTags.length > 0 ? options.existingTags.slice(0, 40).join("、") : "（暂无）"
-      }。`
-    : "7. 不要生成标签，tags 固定为空数组。";
-
-  const scope = part
-    ? [
-        `8. 本次只处理笔记的第 ${part.index}/${part.total} 段：只输出这一段涉及的页面，不要复述其他段落；最多 2 个页面，每页正文不超过 1500 字。`,
-      ]
-    : [];
-
-  return [
-    "你正在整理一个 Obsidian 知识库的 LLM Wiki。请把下面的笔记拆解成结构化的 Wiki 页面。",
-    "",
-    "输出要求（必须严格遵守）：",
-    "1. 只输出一个 JSON 对象，不要输出解释文字或 Markdown 代码块以外的内容；",
-    structure,
-    "3. 每个页面都必须有以 \"# \" 开头的一级标题，正文使用 Markdown；",
-    "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
-    "5. 页面之间用 [[主题/页面|页面标题]] 互相链接，便于建立知识网络。",
-    "6. action 三选一：create=新页面；update=已有页面且返回合并后的完整正文；append=已有页面且只返回要追加的新内容。已有页面优先 update/append，不要重复创建。",
-    tagRule,
-    ...scope,
-    "",
-    "已有 Wiki 页面（路径 | 标题 | 标签）：",
-    ...(catalog.length > 0 ? catalog : ["- （Wiki 中还没有页面）"]),
-    "",
-    `笔记路径：${notePath}${part ? `（第 ${part.index}/${part.total} 段）` : ""}`,
-    "",
-    "笔记内容：",
-    content,
-  ].join("\n");
-}

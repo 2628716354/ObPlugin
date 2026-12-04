@@ -9,7 +9,7 @@
  * 全部操作都是 best-effort：失败不会打断 ingest，只是回滚不可用。
  */
 import { App } from "obsidian";
-import { getNodeRequire } from "../llm/acp/transport";
+import { getNodeRequire } from "../../../core/node";
 import { normalizeVaultPath } from "../logic/paths";
 
 const LAST_INGEST_FILE = "last-ingest.json";

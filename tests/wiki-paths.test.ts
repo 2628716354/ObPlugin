@@ -21,6 +21,9 @@ describe("Wiki 路径", () => {
     expect(isUnder("LLM Wiki", "LLM Wiki/wiki/a.md")).toBe(true);
     expect(isUnder("LLM Wiki", "LLM Wiki2/wiki/a.md")).toBe(false);
     expect(isUnder("", "any/path.md")).toBe(true);
+    // 字符串前缀判断挡不住 ..：normalizeVaultPath 会保留它
+    expect(isUnder("AWiki/wiki", "AWiki/wiki/../../vault.md")).toBe(false);
+    expect(isUnder("AWiki/wiki", "AWiki\\wiki\\..\\..\\vault.md")).toBe(false);
   });
 
   it("检测越界段", () => {

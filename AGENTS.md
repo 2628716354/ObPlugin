@@ -50,12 +50,15 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **双传输**：ACP 走 `src/features/wiki/llm/acp/`；CLI stream-json 解析在 `src/features/wiki/llm/cli/stream.ts`（供后续 Codex/Gemini/Qwen）。对话层只应依赖统一的启动配置，不要把传输细节写回 UI
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具只需在 `src/features/<功能>/settings-card.ts` 导出卡片并实现 `FeatureModule`，`settings/template.ts` 的 `buildTemplate()` 会自动包上启用状态；hero 名称后的齿轮浮层列出全部功能与开关，停用后整张卡片隐藏
 - **功能启停**：`disabledFeatures: string[]`（schema 11）记录停用 id，不在列表即启用，新增功能默认开启；`main.setFeatureEnabled(id, enabled)` 保存后立即注册/`dispose()`，无需重载插件。Obsidian 的 `registerView` 无法注销，视图只在首次启用时注册一次，停用时移除命令/功能区图标并 detach 已打开的面板
-- 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX/PDF 只实现 `Renderer`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把 docx 的限制写进公共解析层
+- 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX / PDF / EPUB 只实现 `Renderer`；PDF/EPUB 共用 `render/html.ts`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`、`EPUB_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把后端限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
 - 列表：共享层只产出语义标记 `ListItemMarker`（kind / level / start / index / listId），**不要在共享层拼 `•` / `1.` 文本**。DOCX 走 Word 真编号（`src/features/export/docx/list.ts`，靠 `instance` 区分相邻列表），PDF 用 `ul` / `ol`；任务列表两边都用 ☑/☐ 前缀（Word 无对应编号格式）
 - 样式一律用 Obsidian 主题变量，选择器限定 `.obplugin-root`；不要引入 Tailwind 或会重置全局样式的 CSS
 - **设置面板不迁移 `getSettingDefinitions()`**（`@since 1.13.0`）：用它要把 `minAppVersion` 提到 1.13、直接拒绝 1.7~1.12 用户，且原生控件不支持现有卡片布局。除非用户明确要求，不要重做设置 UI
-- **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：拿不到 Node 就抛「仅桌面端支持 / 可用」的明确错误，不要裸 `require("fs")` 在移动端直接崩（见 `src/core/save.ts`、`src/features/export/pdf/export.ts`）
+- **桌面端专有 API 一律走 `getNodeRequire()` 守卫**：统一从 `src/core/node.ts` 导入，不要在各模块重写；拿不到 Node 就抛「仅桌面端支持 / 可用」，不要裸 `require("fs")` 在移动端直接崩
+- **落盘必须区分「文件不存在」与「读取失败」**：读失败要抛错而不是当空内容覆盖（`log.md` / `todo.md` 曾被静默清空）；会话写入走串行队列且失败要提示用户
+- **ACP 写入与运行时解压必须校验路径**：代理写文件拒绝含 `..` 的目标；压缩包条目名经 `isSafeArchiveEntry()` 校验，防 Zip Slip 写到 Vault
+- **共用实现只留一份**：PDF / EPUB 的 HTML 渲染走 `features/export/render/html.ts`（只注入图片 src 与 class），LLM 数值夹紧走 `core/settings/llm-fields.ts`（空串不算 0），运行时实现按 `runtime/{node,detect,install,launch}.ts` 分层、`runtime.ts` 仅作门面 re-export
 - `tsconfig` 开了 `strict` + `noEmit`，`include` 同时覆盖 `src` 与 `tests`；改完必须 `npm run build` + `npm test` 通过
 - **测试链固定为 `vitest@^3.2.7` + `vite@^6`**：本机默认 Node 22.20（nvm 管理，可切回 18/20），CI 用 Node 20。`vite` 必须显式写进 devDependencies 钉 `^6`，否则 npm 会把 vitest 的 vite 依赖解析到 7，在 Node 18 下 `npm test` 直接 `ERR_REQUIRE_ESM` 启动失败；钉 vite 6 可让测试在 Node 18/20/22 都能跑。vitest 4 要求 Node ≥20，vitest 5 要求 ≥22.12 且拉 vite 8 + esbuild 0.28（与构建链 `esbuild ^0.24` 冲突）。升级 vitest 前先确认所有环境 Node ≥20，并同步 CI `node-version`，再重跑构建与全部测试
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
@@ -100,11 +103,13 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
 | `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、点击外部收起齿轮浮层） |
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
+| `src/core/node.ts` | 唯一的 `getNodeRequire()` 与桌面端 Node 能力守卫 |
+| `src/core/settings/llm-fields.ts` | LLM 数值夹紧（主面板与高级弹窗共用，空串保持原值） |
 | `src/features/export/index.ts` | 注册 DOCX/PDF/EPUB 三个导出命令与统一导出流水线（`runExport`，差异参数注入） |
 | `src/features/export/settings-card.ts` | 「导出」设置卡片（默认目录、同名文件处理） |
 | `src/features/export/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |
 | `src/features/export/images/` | 图片链接解析（全库兜底按文件名索引，一次导出只扫一遍）、格式与尺寸识别（png/jpg/gif/bmp/webp/svg） |
-| `src/features/export/render/` | **共享遍历层**：`types` 节点类型与小工具（HTML→文本、`%%注释%%` 剥离、`==高亮==` 切分，行内格式含 `highlight`）、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口；任务列表 / 脚注 / 引用式链接 / 高亮分派集中在此，脚注定义文末统一渲染 |
+| `src/features/export/render/` | **共享遍历层**：`types` 节点类型与小工具（HTML→文本、`%%注释%%` 剥离、`==高亮==` 切分，行内格式含 `highlight`）、`image` 图片解析、`walk` 块/行内遍历 + `Renderer` 接口、`html` PDF/EPUB 共用的 HTML 渲染器；任务列表 / 脚注 / 引用式链接 / 高亮分派集中在此，脚注定义文末统一渲染 |
 | `src/features/export/docx/builder.ts` | DOCX 后端（实现 `Renderer`；标题写 `outlineLevel` 供 Word 导航窗格） |
 | `src/features/export/docx/list.ts` | Word 真列表编号：有序/无序各一套 `numbering` 定义（0~8 级）；`listNumbering()` 把 `ListItemMarker` 映射成段落编号，`start≠1` 时内联单独定义 |
 | `src/features/export/pdf/render.ts` | PDF 后端（实现 `Renderer` → 打印 HTML，图片转 data URI，回传 `missing` 列表） |
@@ -119,7 +124,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
-| `src/features/wiki/runtime/runtime.ts` | 运行时安装/检测/卸载/启动：Claude 独立二进制与 dsh（优先官方桌面客户端内置 dsh.cmd → 系统 PATH → 便携 Node + npm）、`buildAgentLaunch`、`testRuntime`、打开安装目录 |
+| `src/features/wiki/runtime/` | 运行时管理：`node` Node 抽象 / 路径助手 / 解压校验，`detect` 三来源状态检测（官方 dsh.cmd → 系统 PATH → 自装），`install` 下载与镜像回退 / npm 安装 / 卸载，`launch` 启动参数与握手测试；`runtime.ts` 只 re-export 保持旧 import 路径 |
 | `src/features/wiki/llm/cli/stream.ts` | CLI stream-json 解析（JSONL 拆行、Claude/Codex 文本提取），供后续非 ACP 运行时 |
 | `src/features/wiki/llm/presets.ts` | 服务商预设（默认 DeepSeek `deepseek-flash`）与旧配置推断 |
 | `src/features/wiki/llm/health.ts` | 设置面板「保存并测试」的最小连接测试 |
@@ -154,6 +159,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |
 | `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动） |
+| `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记），不依赖 obsidian，可单测 |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
@@ -163,13 +169,13 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter）、保存路径工具；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter）、保存路径工具、纯函数（LLM 数值夹紧/对话工具/直连 ingest 提示词）、Zip Slip 条目校验；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写）、保存路径工具、LLM 数值夹紧、对话纯函数与直连 ingest 提示词、压缩包路径校验；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留；`/ingest` 结果里的 `[[Wiki 页面]]` 可点击并在主窗口打开
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 与终端命令直接执行、不再弹窗；`llm-audit.jsonl` 有写入与命令记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部

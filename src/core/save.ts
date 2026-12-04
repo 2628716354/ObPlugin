@@ -6,17 +6,10 @@
  * DOCX / PDF 共用同一套对话框与写入逻辑，差异只剩文件名后缀与对话框文案。
  */
 import { App, Notice, normalizePath } from "obsidian";
+import { getNodeRequire } from "./node";
 
 interface ElectronDialog {
   showSaveDialogSync?: (window: unknown, options: Record<string, unknown>) => string | undefined;
-}
-
-type NodeRequire = (id: string) => any;
-
-/** 取 Electron 渲染进程可用的 Node require（Obsidian 桌面端注入在 window 上） */
-function getNodeRequire(): NodeRequire | null {
-  const customWindow = window as unknown as { require?: NodeRequire };
-  return typeof customWindow.require === "function" ? customWindow.require : null;
 }
 
 /**

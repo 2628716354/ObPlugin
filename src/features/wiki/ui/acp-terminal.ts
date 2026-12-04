@@ -5,7 +5,7 @@
  * 拿不到 Node 环境时由调用方不注入终端能力。
  */
 import type { AcpTerminalHost } from "../llm/acp/types";
-import { getNodeRequire } from "../llm/acp/transport";
+import { getNodeRequire } from "../../../core/node";
 
 export interface TerminalRequest {
   command: string;
@@ -75,6 +75,12 @@ export function createTerminalHost(
           state.exitCode = code ?? undefined;
           state.signal = signal ?? undefined;
           resolve({ exitCode: state.exitCode, signal: state.signal });
+        });
+        // 命令不存在 / 无执行权限走 error 事件；不监听会抛未捕获异常且 waitForExit 永不结束
+        child.on("error", (error: Error) => {
+          append(Buffer.from(`\n命令启动失败：${error.message}\n`));
+          state.exitCode = -1;
+          resolve({ exitCode: -1, signal: undefined });
         });
       });
 

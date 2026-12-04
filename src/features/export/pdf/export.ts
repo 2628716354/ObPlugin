@@ -4,6 +4,7 @@
  * 书签大纲由 Chromium 按 h1~h6 原生生成（Obsidian 1.15 / Chromium 150 支持）。
  * 不弹系统打印对话框，也不影响当前 Obsidian 窗口。
  */
+import { getNodeRequire } from "../../../core/node";
 import type { Root } from "mdast";
 import { renderHtml } from "./render";
 import type { ImageResolver } from "../images/resolve";
@@ -16,13 +17,6 @@ export interface RenderPdfResult {
 
 /** 加载本地 HTML 的超时（毫秒）：兜底防止 loadFile 挂起 */
 const LOAD_TIMEOUT_MS = 15000;
-
-type NodeRequire = (id: string) => any;
-
-function getNodeRequire(): NodeRequire | null {
-  const customWindow = window as unknown as { require?: NodeRequire };
-  return typeof customWindow.require === "function" ? customWindow.require : null;
-}
 
 /** Obsidian 预加载脚本会把 remote 挂到 electron 模块上，新版则来自 @electron/remote */
 function getElectronRemote(): any | null {
@@ -112,32 +106,44 @@ function loadFileWithTimeout(win: any, htmlPath: string): Promise<void> {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(new Error(`加载 HTML 超时（${LOAD_TIMEOUT_MS}ms）`));
     }, LOAD_TIMEOUT_MS);
 
-    win.webContents.once(
-      "did-fail-load",
-      (_event: unknown, code: number, description: string, _url: string, isMainFrame: boolean) => {
-        // 只处理主框架失败；子资源失败（极少数情况）不应让整次导出失败
-        if (isMainFrame === false) return;
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        reject(new Error(`加载 HTML 失败：${description}（${code}）`));
-      },
-    );
+    const cleanup = (): void => {
+      clearTimeout(timer);
+      // once 监听在成功/超时路径不会被移除，会跟着 win 一起滞留；这里统一摘掉
+      if (typeof win.webContents.removeListener === "function") {
+        win.webContents.removeListener("did-fail-load", onFail);
+      }
+    };
+    const onFail = (
+      _event: unknown,
+      code: number,
+      description: string,
+      _url: string,
+      isMainFrame: boolean,
+    ): void => {
+      // 只处理主框架失败；子资源失败（极少数情况）不应让整次导出失败
+      if (isMainFrame === false) return;
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(`加载 HTML 失败：${description}（${code}）`));
+    };
+    win.webContents.on("did-fail-load", onFail);
 
     win.loadFile(htmlPath).then(
       () => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        cleanup();
         resolve();
       },
       (error: unknown) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        cleanup();
         reject(error instanceof Error ? error : new Error(String(error)));
       },
     );

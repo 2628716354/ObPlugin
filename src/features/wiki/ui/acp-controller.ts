@@ -18,7 +18,7 @@ import type {
   AcpPlanEntry,
   AcpSessionUpdate,
 } from "../llm/acp/types";
-import { getNodeRequire } from "../llm/acp/transport";
+import { getNodeRequire } from "../../../core/node";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat } from "../llm/diff";
 import { hasParentSegment, isUnder, normalizeVaultPath } from "../logic/paths";
@@ -85,24 +85,30 @@ export class AcpController {
       terminal: this.createTerminal(),
     };
 
-    const client = await AcpClient.start({
-      launch,
-      cwd: this.basePath,
-      host,
-      onStderr: (text) => {
-        for (const line of text.split(/\r?\n/)) {
-          if (line.trim()) this.stderrTail.push(line.trim());
-        }
-        if (this.stderrTail.length > 20) this.stderrTail.splice(0, this.stderrTail.length - 20);
-        console.warn("[obplugin] ACP:", text.trim());
-      },
-    });
-    const sessionId = await client.newSession(this.basePath);
-
-    this.client = client;
-    this.sessionId = sessionId;
-    await this.audit.record({ type: "session", sessionId, detail: "ACP 会话已建立" });
-    return { client, sessionId };
+    let client: AcpClient | null = null;
+    try {
+      client = await AcpClient.start({
+        launch,
+        cwd: this.basePath,
+        host,
+        onStderr: (text) => {
+          for (const line of text.split(/\r?\n/)) {
+            if (line.trim()) this.stderrTail.push(line.trim());
+          }
+          if (this.stderrTail.length > 20) this.stderrTail.splice(0, this.stderrTail.length - 20);
+          console.warn("[obplugin] ACP:", text.trim());
+        },
+      });
+      const sessionId = await client.newSession(this.basePath);
+      this.client = client;
+      this.sessionId = sessionId;
+      await this.audit.record({ type: "session", sessionId, detail: "ACP 会话已建立" });
+      return { client, sessionId };
+    } catch (error) {
+      // 握手或建会话失败时 client 尚未赋给 this.client，必须显式关闭子进程
+      client?.close();
+      throw this.withStderr(error);
+    }
   }
 
   async *prompt(text: string): AsyncGenerator<AcpSessionUpdate, void, void> {
@@ -190,7 +196,14 @@ export class AcpController {
   }
 
   private async handleWrite(path: string, content: string): Promise<void> {
+    // 代理写文件默认直接执行，但 .. 越界必须拒绝（含 Vault 内相对路径）
+    if (hasParentSegment(path)) {
+      throw new Error(`拒绝写入含 .. 的路径：${path}`);
+    }
     const vaultPath = this.toVaultPath(path);
+    if (vaultPath !== null && hasParentSegment(vaultPath)) {
+      throw new Error(`拒绝写入 Vault 外路径：${vaultPath}`);
+    }
     const autoAllowed = this.isAutoWriteAllowed(vaultPath);
 
     let previous = "";

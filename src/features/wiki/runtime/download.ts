@@ -1,7 +1,7 @@
 /**
  * 运行时下载器：Node https 分块下载，支持重定向、镜像回退、进度与取消。
  */
-import { getNodeRequire } from "../llm/acp/transport";
+import { getNodeRequire } from "../../../core/node";
 
 export interface DownloadProgress {
   loaded: number;
@@ -57,6 +57,8 @@ export async function downloadFromMirrors(
       return url;
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
+      // 用户取消不是镜像故障，立即停止，不要继续空转后续源
+      if (options.signal?.aborted) throw lastError;
       try {
         fs.unlinkSync(dest);
       } catch {
@@ -79,6 +81,16 @@ function downloadOne(
       reject(new Error("已取消下载"));
       return;
     }
+
+    // 所有失败路径共用 settle：移除 abort 监听，避免取消/超时后监听残留
+    let settled = false;
+    let cleanupAbort: (() => void) | undefined;
+    const fail = (error: Error): void => {
+      if (settled) return;
+      settled = true;
+      cleanupAbort?.();
+      reject(error);
+    };
 
     const client = (url.startsWith("https:") ? require("https") : require("http")) as NodeHttpModule;
     const fs = require("fs") as {
@@ -127,8 +139,9 @@ function downloadOne(
           } catch {
             /* 忽略清理失败 */
           }
-          reject(new Error("已取消下载"));
+          fail(new Error("已取消下载"));
         };
+        cleanupAbort = () => options.signal?.removeEventListener("abort", onAbort);
         options.signal?.addEventListener("abort", onAbort, { once: true });
 
         response.on("data", (...args) => {
@@ -136,16 +149,12 @@ function downloadOne(
           loaded += chunk.length;
           options.onProgress?.({ loaded, total });
         });
-        response.on("error", (...args) => {
-          options.signal?.removeEventListener("abort", onAbort);
-          reject(args[0] as Error);
-        });
-        output.on("error", (...args) => {
-          options.signal?.removeEventListener("abort", onAbort);
-          reject(args[0] as Error);
-        });
+        response.on("error", (...args) => fail(args[0] as Error));
+        output.on("error", (...args) => fail(args[0] as Error));
         output.on("finish", () => {
-          options.signal?.removeEventListener("abort", onAbort);
+          if (settled) return;
+          settled = true;
+          cleanupAbort?.();
           output.close(() => resolve());
         });
 
@@ -153,9 +162,10 @@ function downloadOne(
       },
     );
 
-    request.on("error", (...args) => {
-      reject(args[0] as Error);
+    request.on("error", (...args) => fail(args[0] as Error));
+    request.setTimeout(60_000, () => {
+      request.destroy(new Error("下载超时"));
+      fail(new Error("下载超时"));
     });
-    request.setTimeout(60_000, () => request.destroy(new Error("下载超时")));
   });
 }

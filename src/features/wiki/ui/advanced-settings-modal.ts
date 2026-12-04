@@ -6,6 +6,7 @@
  */
 import { App, Modal, Notice } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
+import { clampLlmNumbers } from "../../../core/settings/llm-fields";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
 export class AdvancedSettingsModal extends Modal {
@@ -106,18 +107,11 @@ export class AdvancedSettingsModal extends Modal {
     if (!llm.keys[llm.preset]) llm.keys[llm.preset] = previousKey;
     api.apiKey = llm.keys[llm.preset];
 
-    const temperature = Number(values.temperature);
-    if (Number.isFinite(temperature)) {
-      llm.temperature = Math.min(2, Math.max(0, temperature));
-    }
-    const maxTokens = Number(values.maxTokens);
-    if (Number.isFinite(maxTokens)) {
-      llm.maxTokens = Math.min(131072, Math.max(1, Math.round(maxTokens)));
-    }
-    const budget = Number(values.budget);
-    if (Number.isFinite(budget)) {
-      llm.contextTokenBudget = Math.min(1000000, Math.max(1000, Math.round(budget)));
-    }
+    clampLlmNumbers(llm, {
+      temperature: values.temperature,
+      maxTokens: values.maxTokens,
+      contextTokenBudget: values.budget,
+    });
     llm.systemPrompt = values.systemPrompt;
 
     await this.plugin.saveSettings();

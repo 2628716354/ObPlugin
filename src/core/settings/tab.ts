@@ -23,7 +23,9 @@ import {
   uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
-import type { ConflictMode } from "./config";import { buildTemplate } from "./template";
+import type { ConflictMode } from "./config";
+import { clampLlmNumbers } from "./llm-fields";
+import { buildTemplate } from "./template";
 
 /** 功能清单中的一项 */
 interface FeatureItem {
@@ -128,6 +130,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
   private escapeHandler: ((event: Event) => void) | null = null;
   /** 窗口失焦（切到其它应用）时收起浮层 */
   private blurHandler: (() => void) | null = null;
+  private clickHandler: ((event: Event) => void) | null = null;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
@@ -173,10 +176,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
     const closeOnBlur = (): void => closeAll();
 
     // 兜底：浮层自带透明背板，点击背板直接收起，不依赖事件传播顺序
-    root.addEventListener("click", (event) => {
+    const onClick = (event: Event): void => {
       const target = event.target as HTMLElement | null;
       if (target?.classList.contains("obplugin-feature-backdrop")) closeAll();
-    });
+    };
+    root.addEventListener("click", onClick);
+    this.clickHandler = onClick;
 
     // 用 window 捕获阶段：比 document 更早，Obsidian 自己的事件处理挡不住
     window.addEventListener("pointerdown", closeMenus, true);
@@ -203,6 +208,10 @@ export class ObPluginSettingTab extends PluginSettingTab {
     if (this.blurHandler) {
       window.removeEventListener("blur", this.blurHandler);
       this.blurHandler = null;
+    }
+    if (this.clickHandler) {
+      this.containerEl.removeEventListener("click", this.clickHandler);
+      this.clickHandler = null;
     }
     Alpine.destroyTree(this.containerEl);
   }
@@ -408,18 +417,11 @@ export class ObPluginSettingTab extends PluginSettingTab {
         // 密钥按服务商独立保存，切换预设时各显各的
         settings.keys[this.llmPreset] = api.apiKey;
 
-        const temperature = Number(this.llmTemperature);
-        if (Number.isFinite(temperature)) {
-          settings.temperature = Math.min(2, Math.max(0, temperature));
-        }
-        const maxTokens = Number(this.llmMaxTokens);
-        if (Number.isFinite(maxTokens)) {
-          settings.maxTokens = Math.min(131072, Math.max(1, Math.round(maxTokens)));
-        }
-        const budget = Number(this.llmContextBudget);
-        if (Number.isFinite(budget)) {
-          settings.contextTokenBudget = Math.min(1000000, Math.max(1000, Math.round(budget)));
-        }
+        clampLlmNumbers(settings, {
+          temperature: this.llmTemperature,
+          maxTokens: this.llmMaxTokens,
+          contextTokenBudget: this.llmContextBudget,
+        });
         settings.systemPrompt = this.llmSystemPrompt;
 
         // 把夹紧后的值回写输入框，避免显示与落盘不一致

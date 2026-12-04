@@ -301,3 +301,57 @@ export function buildAgentIngestPrompt(options: AgentIngestPromptOptions): strin
     ...(catalog.length > 0 ? catalog : ["- （Wiki 中还没有页面）"]),
   ].join("\n");
 }
+
+/** ingest 时的打标签配置 */
+export interface IngestTagOptions {
+  enabled: boolean;
+  max: number;
+  /** 已有标签，提示模型优先复用 */
+  existingTags: string[];
+}
+
+/** 直连 API 的 /ingest 任务提示：要求模型只输出约定结构的 JSON */
+export function buildIngestPrompt(
+  notePath: string,
+  content: string,
+  options: IngestTagOptions,
+  part?: { index: number; total: number },
+  catalog: string[] = [],
+): string {
+  const structure = options.enabled
+    ? '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","action":"create|update|append","tags":["标签1","标签2"],"content":"Markdown 正文"}]}'
+    : '2. 结构：{"summary":"一句话总结","pages":[{"path":"主题/页面.md","title":"页面标题","action":"create|update|append","tags":[],"content":"Markdown 正文"}]}';
+  const tagRule = options.enabled
+    ? `7. tags 每页 2~${options.max} 个，简短、小写、不带 #，可用 主题/子主题；优先复用已有标签：${
+        options.existingTags.length > 0 ? options.existingTags.slice(0, 40).join("、") : "（暂无）"
+      }。`
+    : "7. 不要生成标签，tags 固定为空数组。";
+
+  const scope = part
+    ? [
+        `8. 本次只处理笔记的第 ${part.index}/${part.total} 段：只输出这一段涉及的页面，不要复述其他段落；最多 2 个页面，每页正文不超过 1500 字。`,
+      ]
+    : [];
+
+  return [
+    "你正在整理一个 Obsidian 知识库的 LLM Wiki。请把下面的笔记拆解成结构化的 Wiki 页面。",
+    "",
+    "输出要求（必须严格遵守）：",
+    "1. 只输出一个 JSON 对象，不要输出解释文字或 Markdown 代码块以外的内容；",
+    structure,
+    '3. 每个页面都必须有以 "# " 开头的一级标题，正文使用 Markdown；',
+    "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
+    "5. 页面之间用 [[主题/页面|页面标题]] 互相链接，便于建立知识网络。",
+    "6. action 三选一：create=新页面；update=已有页面且返回合并后的完整正文；append=已有页面且只返回要追加的新内容。已有页面优先 update/append，不要重复创建。",
+    tagRule,
+    ...scope,
+    "",
+    "已有 Wiki 页面（路径 | 标题 | 标签）：",
+    ...(catalog.length > 0 ? catalog : ["- （Wiki 中还没有页面）"]),
+    "",
+    `笔记路径：${notePath}${part ? `（第 ${part.index}/${part.total} 段）` : ""}`,
+    "",
+    "笔记内容：",
+    content,
+  ].join("\n");
+}

@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { clampLlmNumbers } from "../src/core/settings/llm-fields";
+import { buildIngestPrompt } from "../src/features/wiki/logic/ingest";
+import {
+  changeOf,
+  errorMessage,
+  formatChangeStat,
+  formatTokenCount,
+  makeIngestId,
+  pageChangeLabel,
+  snapshotOf,
+  stripAgentNoise,
+} from "../src/features/wiki/ui/chat-utils";
+
+describe("LLM 数值夹紧（主面板与高级弹窗共用）", () => {
+  it("越界值夹紧到范围", () => {
+    const target = { temperature: 0.7, maxTokens: 4096, contextTokenBudget: 1000000 };
+    clampLlmNumbers(target, { temperature: "5", maxTokens: "999999", contextTokenBudget: "10" });
+    expect(target).toEqual({ temperature: 2, maxTokens: 131072, contextTokenBudget: 1000 });
+  });
+
+  it("非数字保持原值，maxTokens 取整", () => {
+    const target = { temperature: 0.7, maxTokens: 4096, contextTokenBudget: 8000 };
+    clampLlmNumbers(target, {
+      temperature: "abc",
+      maxTokens: "1234.7",
+      contextTokenBudget: "",
+    });
+    expect(target).toEqual({ temperature: 0.7, maxTokens: 1235, contextTokenBudget: 8000 });
+  });
+});
+
+describe("对话视图纯函数", () => {
+  it("令牌数缩写", () => {
+    expect(formatTokenCount(1500)).toBe("1.5k");
+    expect(formatTokenCount(2_400_000)).toBe("2.4m");
+    expect(formatTokenCount(42)).toBe("42");
+  });
+
+  it("过滤上游噪声但保留正常段落", () => {
+    const noisy = "正常回答\n\nWarning: Claude Code auto-mode-classifier-billing ...\n\n结论";
+    expect(stripAgentNoise(noisy)).toBe("正常回答\n\n结论");
+    expect(stripAgentNoise("普通文本")).toBe("普通文本");
+  });
+
+  it("diff 统计与页面快照", () => {
+    const change = changeOf("wiki/a.md", "旧\n保留", "旧\n新\n保留");
+    expect(change.path).toBe("wiki/a.md");
+    expect(change.added).toBe(1);
+    expect(change.removed).toBe(0);
+    expect(snapshotOf([{ path: "a", content: "1" }])).toEqual({ a: "1" });
+  });
+
+  it("改动标记与 id", () => {
+    expect(pageChangeLabel({ action: "create" } as never)).toBe("新建");
+    expect(pageChangeLabel({ action: "append" } as never)).toBe("更新");
+    expect(formatChangeStat({ added: 2, removed: 1 })).toBe(" `+2 / -1`");
+    expect(makeIngestId()).toMatch(/^[0-9a-z]+$/);
+    expect(errorMessage(new Error("boom"))).toBe("boom");
+  });
+});
+
+describe("直连 ingest 提示词", () => {
+  const options = { enabled: true, max: 5, existingTags: ["主题", "历史"] };
+
+  it("带标签时输出标签规则与已有标签", () => {
+    const prompt = buildIngestPrompt("raw/笔记.md", "笔记正文", options, undefined, ["wiki/a.md | 标题 | 主题"]);
+    expect(prompt).toContain("tags 每页 2~5 个");
+    expect(prompt).toContain("主题、历史");
+    expect(prompt).toContain("wiki/a.md | 标题 | 主题");
+    expect(prompt).toContain("笔记正文");
+  });
+
+  it("关闭标签与分段场景", () => {
+    const prompt = buildIngestPrompt(
+      "raw/长文.md",
+      "片段正文",
+      { ...options, enabled: false },
+      { index: 2, total: 4 },
+    );
+    expect(prompt).toContain("不要生成标签");
+    expect(prompt).toContain("第 2/4 段");
+    expect(prompt).toContain("最多 2 个页面");
+  });
+});

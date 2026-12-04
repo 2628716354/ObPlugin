@@ -54,14 +54,23 @@ export default class ObPluginPlugin extends Plugin {
     const feature = this.features.find((item) => item.id === id);
     if (!feature) return;
 
-    const disabled = new Set(this.settings.disabledFeatures);
+    const previous = this.settings.disabledFeatures;
+    const disabled = new Set(previous);
     if (enabled) disabled.delete(id);
     else disabled.add(id);
     this.settings.disabledFeatures = [...disabled];
-    await this.saveSettings();
 
-    if (enabled) this.registerFeature(feature);
-    else this.unregisterFeature(feature);
+    // 先让运行时生效再落盘：注册失败或保存失败时回滚内存与注册，避免「磁盘已启用但功能没生效」
+    try {
+      if (enabled) this.registerFeature(feature);
+      else this.unregisterFeature(feature);
+      await this.saveSettings();
+    } catch (error) {
+      this.settings.disabledFeatures = previous;
+      if (enabled) this.unregisterFeature(feature);
+      else this.registerFeature(feature);
+      throw error;
+    }
   }
 
   private registerFeature(feature: FeatureModule): void {

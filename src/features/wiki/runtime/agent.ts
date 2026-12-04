@@ -8,7 +8,6 @@
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import { parseEnv } from "../llm/acp/launch";
 
-export const ACP_AGENT_ID = "claude-code";
 export const ACP_RUNTIME_VERSION = "0.114.0";
 export const ACP_RUNTIME_TAG = `v${ACP_RUNTIME_VERSION}`;
 const RELEASE_BASE = `https://github.com/agentclientprotocol/claude-agent-acp/releases/download/${ACP_RUNTIME_TAG}`;

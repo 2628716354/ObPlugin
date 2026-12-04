@@ -180,12 +180,9 @@ export class WikiService {
   async appendLog(kind: WikiLogKind, message: string): Promise<void> {
     const path = joinVaultPath(this.root(), WIKI_LOG_FILE);
     let existing: string | null = null;
-    try {
-      if (await this.app.vault.adapter.exists(path)) {
-        existing = await this.app.vault.adapter.read(path);
-      }
-    } catch {
-      existing = null;
+    // 只有「文件不存在」才允许新建；读失败若当作空文件，会用新表头覆盖全部历史
+    if (await this.app.vault.adapter.exists(path)) {
+      existing = await this.app.vault.adapter.read(path);
     }
     const content = appendLogContent(existing, formatLogEntry(kind, message, Date.now()));
     await this.ensureParent(path);
@@ -194,13 +191,9 @@ export class WikiService {
 
   async readTodo(): Promise<string | null> {
     const path = joinVaultPath(this.root(), WIKI_TODO_FILE);
-    try {
-      return (await this.app.vault.adapter.exists(path))
-        ? await this.app.vault.adapter.read(path)
-        : null;
-    } catch {
-      return null;
-    }
+    if (!(await this.app.vault.adapter.exists(path))) return null;
+    // 读失败不能返回 null：调用方会把 todo.md 当空文件覆盖，抹掉用户手写的「## 手动待办」
+    return await this.app.vault.adapter.read(path);
   }
 
   async writeTodo(content: string): Promise<void> {

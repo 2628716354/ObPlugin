@@ -16,12 +16,6 @@ export const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: str
   anthropic: { baseUrl: "https://api.anthropic.com", model: "claude-sonnet-4-5" },
 };
 
-/** 设置面板展示用名称 */
-export const PROVIDER_LABELS: Record<ProviderId, string> = {
-  openai: "OpenAI 兼容",
-  anthropic: "Anthropic",
-};
-
 export type ChatRole = "system" | "user" | "assistant";
 
 /** 一条对话消息；content 为纯文本 / Markdown，不做多模态 */

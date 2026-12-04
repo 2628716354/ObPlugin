@@ -7,15 +7,10 @@
 import type { Root } from "mdast";
 import type { ImageMeta } from "../images/meta";
 import type { ImageResolver } from "../images/resolve";
+import { createHtmlRenderer } from "../render/html";
 import type { ResolvedInlineImage } from "../render/image";
-import { escapeHtml, htmlToText, type InlineFormat } from "../render/types";
-import {
-  walkRoot,
-  type MissingImageReport,
-  type Renderer,
-  type TableRowModel,
-  type WalkContext,
-} from "../render/walk";
+import { htmlToText } from "../render/types";
+import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
 
 /**
  * EPUB 核心媒体类型只包含 PNG / JPEG / GIF / SVG。
@@ -93,44 +88,20 @@ export async function renderEpubChapter(
     return `../${fileName}`;
   };
 
-  const renderer: Renderer<string, string> = {
-    /* ---------- 行内 ---------- */
-    text: (value, format) => wrapText(value, format),
-    inlineCode: (value) => `<code>${escapeHtml(value)}</code>`,
-    lineBreak: () => "<br />",
-    image: (image) => renderImage(image, imageSrc),
-    missing: (label) => `<span class="epub-missing">${escapeHtml(label)}</span>`,
-
-    /* ---------- 块级 ---------- */
-    heading: (depth, inline) => {
+  const renderer = createHtmlRenderer({
+    imageSrc,
+    missingClass: "epub-missing",
+    underlineClass: "epub-underline",
+    centerClass: "epub-center",
+    // EPUB 标题要带锚点 id，并顺手登记目录（标签取纯文本）
+    heading: (depth, content) => {
       headingSeq += 1;
       const id = `${options.idPrefix}-h${headingSeq}`;
-      const html = `<h${depth} id="${id}">${inline.join("")}</h${depth}>`;
-      // 目录标题取纯文本（去掉标签、还原实体）
+      const html = `<h${depth} id="${id}">${content}</h${depth}>`;
       headings.push({ depth, label: htmlToText(html), id });
-      return [html];
+      return html;
     },
-    paragraph: (inline, opts) => [
-      opts.onlyImage ? `<p class="epub-center">${inline.join("")}</p>` : `<p>${inline.join("")}</p>`,
-    ],
-    code: (value) => [`<pre><code>${escapeHtml(value)}</code></pre>`],
-    thematicBreak: () => ["<hr />"],
-    blockquote: (children) => [`<blockquote>${children.join("\n")}</blockquote>`],
-    list: (items, meta) => {
-      const tag = meta.ordered ? "ol" : "ul";
-      const start = meta.ordered && meta.start !== 1 ? ` start="${meta.start}"` : "";
-      const body = items
-        .map((item) => {
-          // 编号由 ol/ul 负责；任务列表补 ☑/☐
-          const checkbox = item.checked === undefined ? "" : item.checked ? "☑ " : "☐ ";
-          return `<li>${checkbox}${item.blocks.join("\n")}</li>`;
-        })
-        .join("\n");
-      return [`<${tag}${start}>${body}</${tag}>`];
-    },
-    table: (rows) => [renderTable(rows)],
-    fallbackText: (text) => [`<p>${escapeHtml(text)}</p>`],
-  };
+  });
 
   const ctx: WalkContext = {
     resolver,
@@ -148,34 +119,3 @@ export async function renderEpubChapter(
   };
 }
 
-function renderTable(rows: TableRowModel<string>[]): string {
-  const html = rows
-    .map((row) => {
-      const tag = row.header ? "th" : "td";
-      const cells = row.cells.map((inline) => `<${tag}>${inline.join("")}</${tag}>`).join("");
-      return `<tr>${cells}</tr>`;
-    })
-    .join("");
-  return `<table>${html}</table>`;
-}
-
-function renderImage(image: ResolvedInlineImage, src: (image: ResolvedInlineImage) => string): string {
-  const { ref } = image;
-  // wiki 语法 |300 / |300x200 的显式尺寸落到 width/height 属性，其余交给 CSS max-width
-  const size =
-    ref.width || ref.height
-      ? `${ref.width ? ` width="${ref.width}"` : ""}${ref.height ? ` height="${ref.height}"` : ""}`
-      : "";
-  return `<img src="${src(image)}"${size} alt="${escapeHtml(ref.displayName)}" />`;
-}
-
-function wrapText(text: string, format: InlineFormat): string {
-  if (!text) return "";
-  let out = escapeHtml(text);
-  if (format.highlight) out = `<mark>${out}</mark>`;
-  if (format.underline) out = `<span class="epub-underline">${out}</span>`;
-  if (format.strike) out = `<s>${out}</s>`;
-  if (format.italics) out = `<em>${out}</em>`;
-  if (format.bold) out = `<strong>${out}</strong>`;
-  return out;
-}

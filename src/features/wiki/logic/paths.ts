@@ -33,6 +33,8 @@ export function joinVaultPath(...parts: string[]): string {
 
 /** path 是否位于 root 下（root 为空表示整个 Vault） */
 export function isUnder(root: string, path: string): boolean {
+  // normalizeVaultPath 会保留 .. 段，字符串前缀判断会把 "wiki/../../x" 误认为在 wiki 下
+  if (hasParentSegment(path)) return false;
   const base = normalizeVaultPath(root);
   const target = normalizeVaultPath(path);
   if (!base) return true;

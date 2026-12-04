@@ -5,19 +5,12 @@
  * - `createSpawnChannel` 是桌面端实现，通过 Node 的 child_process 启动代理进程；
  * - 拿不到 Node 环境时抛明确错误，由 UI 提示「仅桌面端支持」。
  */
+import { getNodeRequire } from "../../../../core/node";
 import {
   JSON_RPC_ERRORS,
   type JsonRpcErrorShape,
   type JsonRpcId,
 } from "./types";
-
-export type NodeRequire = (id: string) => any;
-
-/** 取 Electron 渲染进程可用的 Node require（Obsidian 桌面端注入在 window 上） */
-export function getNodeRequire(): NodeRequire | null {
-  const globalObject = globalThis as unknown as { require?: NodeRequire };
-  return typeof globalObject.require === "function" ? globalObject.require : null;
-}
 
 /** 面向行的双向通道：实现方负责编码/解码与进程生命周期 */
 export interface RpcChannel {
@@ -292,6 +285,12 @@ export function createSpawnChannel(options: SpawnChannelOptions): RpcChannel {
     const text = chunk.toString("utf8");
     for (const handler of stderrHandlers) handler(text);
   });
+  const fail = (error: Error): void => {
+    if (closed) return;
+    closed = true;
+    for (const handler of closeHandlers) handler(error);
+  };
+
   child.on("close", (code: unknown) => {
     if (closed) return;
     closed = true;
@@ -304,6 +303,10 @@ export function createSpawnChannel(options: SpawnChannelOptions): RpcChannel {
     for (const handler of closeHandlers) {
       handler(code === 0 || code === null ? undefined : new Error(`ACP 代理进程退出（code ${code}）`));
     }
+  });
+  // spawn 的 ENOENT 等错误走 error 事件而非 close；没有监听会变成未捕获异常，请求只能挂到超时
+  child.on("error", (error: unknown) => {
+    fail(error instanceof Error ? error : new Error(`ACP 代理启动失败：${String(error)}`));
   });
 
   return {

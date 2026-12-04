@@ -5,16 +5,11 @@
  * 不读写文件；打印成 PDF 见 pdf/export.ts。
  */
 import type { Root } from "mdast";
-import type { ImageResolver } from "../images/resolve";
 import type { ResolvedInlineImage } from "../render/image";
-import { escapeHtml, type InlineFormat } from "../render/types";
-import {
-  walkRoot,
-  type MissingImageReport,
-  type Renderer,
-  type TableRowModel,
-  type WalkContext,
-} from "../render/walk";
+import { createHtmlRenderer } from "../render/html";
+import { escapeHtml } from "../render/types";
+import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
+import type { ImageResolver } from "../images/resolve";
 
 export interface RenderHtmlResult {
   html: string;
@@ -32,7 +27,13 @@ export async function renderHtml(
     // Chromium 能渲染全部已识别格式（含 WebP/SVG），不做能力过滤
     onMissing: (report) => missing.push(report),
   };
-  const blocks = await walkRoot<string, string>(root, ctx, createPdfRenderer());
+  const renderer = createHtmlRenderer({
+    imageSrc: dataUri,
+    missingClass: "pdf-missing",
+    underlineClass: "pdf-underline",
+    centerClass: "pdf-center",
+  });
+  const blocks = await walkRoot<string, string>(root, ctx, renderer);
 
   const html = [
     "<!doctype html>",
@@ -47,76 +48,13 @@ export async function renderHtml(
   return { html, missing };
 }
 
-/* ============================ Renderer 实现 ============================ */
+/* ============================ 图片地址 ============================ */
 
-function createPdfRenderer(): Renderer<string, string> {
-  return {
-    /* ---------- 行内 ---------- */
-    text: (value, format) => wrapText(value, format),
-    inlineCode: (value) => `<code>${escapeHtml(value)}</code>`,
-    lineBreak: () => "<br />",
-    image: (image) => renderImage(image),
-    missing: (label) => `<span class="pdf-missing">${escapeHtml(label)}</span>`,
-
-    /* ---------- 块级 ---------- */
-    heading: (depth, inline) => [`<h${depth}>${inline.join("")}</h${depth}>`],
-    paragraph: (inline, options) => [
-      options.onlyImage
-        ? `<p class="pdf-center">${inline.join("")}</p>`
-        : `<p>${inline.join("")}</p>`,
-    ],
-    code: (value) => [`<pre><code>${escapeHtml(value)}</code></pre>`],
-    thematicBreak: () => ["<hr />"],
-    blockquote: (children) => [`<blockquote>${children.join("\n")}</blockquote>`],
-    list: (items, meta) => {
-      const tag = meta.ordered ? "ol" : "ul";
-      const start = meta.ordered && meta.start !== 1 ? ` start="${meta.start}"` : "";
-      const body = items
-        .map((item) => {
-          // 编号由 ul/ol 负责，任务列表的复选框需在此补 ☑/☐
-          const checkbox = item.checked === undefined ? "" : item.checked ? "☑ " : "☐ ";
-          return `<li>${checkbox}${item.blocks.join("\n")}</li>`;
-        })
-        .join("\n");
-      return [`<${tag}${start}>${body}</${tag}>`];
-    },
-    table: (rows) => [renderTable(rows)],
-    fallbackText: (text) => [`<p>${escapeHtml(text)}</p>`],
-  };
-}
-
-function renderTable(rows: TableRowModel<string>[]): string {
-  const html = rows
-    .map((row) => {
-      const tag = row.header ? "th" : "td";
-      const cells = row.cells.map((inline) => `<${tag}>${inline.join("")}</${tag}>`).join("");
-      return `<tr>${cells}</tr>`;
-    })
-    .join("");
-  return `<table>${html}</table>`;
-}
-
-function wrapText(text: string, format: InlineFormat): string {
-  if (!text) return "";
-  let out = escapeHtml(text);
-  if (format.highlight) out = `<mark>${out}</mark>`;
-  if (format.underline) out = `<span class="pdf-underline">${out}</span>`;
-  if (format.strike) out = `<s>${out}</s>`;
-  if (format.italics) out = `<em>${out}</em>`;
-  if (format.bold) out = `<strong>${out}</strong>`;
-  return out;
-}
-
-function renderImage(image: ResolvedInlineImage): string {
-  const { ref, meta, bytes } = image;
-  const fmt = String(meta.format);
+/** PDF 把图片内嵌成 data URI（Chromium 能渲染全部已识别格式，含 WebP/SVG） */
+function dataUri(image: ResolvedInlineImage): string {
+  const fmt = String(image.meta.format);
   const mime = fmt === "svg" ? "svg+xml" : fmt === "jpg" ? "jpeg" : fmt;
-  const base64 = Buffer.from(bytes).toString("base64");
-  const size = ref.width || ref.height
-    ? `${ref.width ? ` width="${ref.width}"` : ""}${ref.height ? ` height="${ref.height}"` : ""}`
-    : "";
-
-  return `<img src="data:image/${mime};base64,${base64}"${size} alt="${escapeHtml(ref.displayName)}" />`;
+  return `data:image/${mime};base64,${Buffer.from(image.bytes).toString("base64")}`;
 }
 
 /* ============================ 样式 ============================ */
