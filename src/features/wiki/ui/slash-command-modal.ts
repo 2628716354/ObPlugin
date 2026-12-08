@@ -48,6 +48,21 @@ export class SlashCommandModal extends Modal {
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
     this.buildRows(normalizeSlashCommandPrefs(this.plugin.settings.llm.slashCommands));
 
+    // 整块弹窗都声明「可放置」：否则鼠标移到行间隙或拖拽行自身时，
+    // 浏览器会因 dragover 没被取消而显示禁止图标
+    const allowDrop = (event: DragEvent): void => {
+      if (!this.dragging) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    };
+    this.modalEl.addEventListener("dragenter", allowDrop);
+    this.modalEl.addEventListener("dragover", allowDrop);
+    this.modalEl.addEventListener("drop", (event) => {
+      if (!this.dragging) return;
+      event.preventDefault();
+      this.endDrag();
+    });
+
     const quick = root.createDiv({ cls: "obplugin-slash-pref-actions" });
     quick.createEl("button", { text: "全部显示" }).addEventListener("click", () => {
       for (const row of this.rows) this.setVisible(row, true);
