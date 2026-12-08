@@ -172,6 +172,8 @@ export class LlmChatView extends ItemView {
 
   private sessionSelect: HTMLSelectElement | null = null;
   private messagesEl: HTMLElement | null = null;
+  /** 用户是否停在消息底部；否时流式输出不再抢占滚动条 */
+  private pinnedToBottom = true;
   private composerEl: HTMLTextAreaElement | null = null;
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
@@ -283,6 +285,9 @@ export class LlmChatView extends ItemView {
     this.createIconButton(toolbarActions, "trash-2", "删除会话", () => this.deleteSession(), true);
 
     this.messagesEl = root.createDiv({ cls: "obplugin-chat-messages" });
+    this.messagesEl.addEventListener("scroll", () => {
+      this.pinnedToBottom = this.isNearBottom();
+    });
 
     const composer = root.createDiv({ cls: "obplugin-chat-composer" });
     const card = composer.createDiv({ cls: "obplugin-chat-composer-card" });
@@ -366,6 +371,8 @@ export class LlmChatView extends ItemView {
   // ---------- 渲染 ----------
 
   private renderAll(): void {
+    // 整视图重绘都是用户主动操作（发送、切会话、开流），此时回到最新
+    this.pinnedToBottom = true;
     this.renderSessionOptions();
     this.renderBackendOptions();
     this.renderMessages();
@@ -964,8 +971,15 @@ export class LlmChatView extends ItemView {
     this.sendButton.toggleClass("obplugin-chat-stop", this.streaming);
   }
 
+  private isNearBottom(): boolean {
+    const el = this.messagesEl;
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= 80;
+  }
+
+  /** 只有用户本来就停在底部时才跟随新内容；否则让他自由查看旧消息 */
   private scrollToBottom(): void {
-    if (!this.messagesEl) return;
+    if (!this.messagesEl || !this.pinnedToBottom) return;
     this.messagesEl.scrollTop = this.messagesEl.scrollHeight;
   }
 
