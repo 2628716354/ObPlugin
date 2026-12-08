@@ -152,13 +152,36 @@ function parseRepoSlug(url) {
   return { owner: match[1], repo: match[2] };
 }
 
+/** 从 `git ls-remote --heads` 输出中取指定分支的 SHA，取不到返回空串 */
+function parseRemoteHead(stdout, ref) {
+  const line = (stdout || "")
+    .split("\n")
+    .map((item) => item.trim())
+    .find((item) => item.endsWith(`\t${ref}`) || item.endsWith(` ${ref}`));
+  return line ? line.split(/\s+/)[0] : "";
+}
+
+/** maybeAncestor 是否为 descendant 的祖先（对象必须已在本地） */
+function isAncestor(maybeAncestor, descendant) {
+  const result = spawnSync("git", ["merge-base", "--is-ancestor", maybeAncestor, descendant], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  return result.status === 0;
+}
+
 /**
- * 发布前预检双远端可达（带超时）。
+ * 发布前预检双远端可达（带超时），并确认远端 main 没有领先本地。
  * 先在本地就把「网络 / 代理 / 仓库地址」问题暴露出来，避免推完 Gitee 才发现 GitHub 不通，
  * 留下版本号已升、双仓库不一致的半成品状态。
+ *
+ * 同时拦住「远端已有新提交」的情况：多个会话 / 多台机器共同开发时，
+ * 远端可能已被别人推到更高版本。若不提前检查，脚本会先升版本号再被 push 拒绝，
+ * 本地留下一个已升版本但没发出去的半成品（还会误建本地 tag）。
  */
 function checkRemotes() {
   ensureGithubRemote();
+  const headSha = capture("git", ["rev-parse", "HEAD"]);
 
   for (const [remote, label] of [
     [GITEE_REMOTE, "Gitee（origin）"],
@@ -187,6 +210,43 @@ function checkRemotes() {
       );
     }
     log(`${label} 可达`);
+
+    const remoteMain = parseRemoteHead(result.stdout, "refs/heads/main");
+    if (!remoteMain) {
+      log(`${label} 尚无 main 分支，跳过领先检查`);
+      continue;
+    }
+    if (remoteMain === headSha) {
+      log(`${label} 与本地一致`);
+      continue;
+    }
+
+    // 远端 SHA 的对象本地未必有，先取回来才能判断祖先关系
+    const fetched = spawnSync("git", ["fetch", "--quiet", remote, "refs/heads/main"], {
+      cwd: projectRoot,
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    if (fetched.status !== 0) {
+      log(`警告：无法从 ${label} 取回 main（跳过领先检查）`);
+      continue;
+    }
+
+    if (isAncestor(remoteMain, headSha)) {
+      log(`${label} 落后本地，可正常快进推送`);
+      continue;
+    }
+    if (isAncestor(headSha, remoteMain)) {
+      fail(
+        `${label} 领先本地：远端已有新提交（${remoteMain.slice(0, 7)}），直接发版会被拒绝。\n` +
+          `请先同步再发版：\n  git pull --rebase ${remote} main\n` +
+          "若是其他会话刚发布过，合并后要保留对方功能、重新构建 main.js，再按新版本号发版（不要回退版本号）。",
+      );
+    }
+    fail(
+      `${label} 与本地已分叉（远端 ${remoteMain.slice(0, 7)}）。\n` +
+        `请先 git fetch ${remote} 并把本地改动 rebase 到 ${remote}/main 之上，解决冲突后重新构建，再发版。`,
+    );
   }
 }
 

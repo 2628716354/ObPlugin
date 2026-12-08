@@ -24,7 +24,9 @@ npm run release -- --bump major            # 发版：不兼容变更
 npm run release -- --no-bump               # 重发当前版本（补传附件）
 ```
 
-`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。
+`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。
+
+- **发版前必须确认远端没有领先**：多个会话 / 多台机器可能同时开发同一个仓库。脚本预检会 `git fetch` 并比较远端 main 与本地 HEAD，远端领先或有分叉时**在升版本号之前就失败**（否则会留下「版本已升、tag 已建、push 被拒」的半成品）。手动开发时也要先 `git fetch --all` 再动手，避免重复实现别人已发布的功能
 
 - `styles.css` 是**手写源文件**，`npm run build` 只产出 `main.js`；两者都必须进 git（Release 附件依赖仓库根文件）
 - Release 附件用「`.uploading` 暂存名上传 → 删旧 → 重命名」的准原子流程，避免上传失败留下缺 `main.js` 的 Release；重命名失败会自动直接补传
