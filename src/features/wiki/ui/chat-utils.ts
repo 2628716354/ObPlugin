@@ -66,22 +66,26 @@ export function makeIngestId(): string {
 }
 
 /**
- * 消息时间标签：当天只显示 `HH:mm`，本年内更早显示 `MM-DD HH:mm`，跨年带年份。
- * 这样长会话里能看出每条消息是什么时候产生的，又不会占太多横向空间。
+ * 消息时间标签：始终 `YYYY-MM-DD HH:mm`。
+ * 会话可能跨天、跨机器同步，只显示时分容易误读时间顺序，所以一律带年月日。
  */
-export function formatMessageTime(at: number, now = Date.now()): string {
+export function formatMessageTime(at: number): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return "";
   const pad = (value: number): string => String(value).padStart(2, "0");
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  const today = new Date(now);
-  const sameDay =
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate();
-  if (sameDay) return time;
-  const day = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return date.getFullYear() === today.getFullYear()
-    ? `${day} ${time}`
-    : `${date.getFullYear()}-${day} ${time}`;
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** 用户中断斜杠指令（lint / ingest / explore）时抛出的哨兵错误 */
+export class TaskCancelledError extends Error {
+  constructor(message = "已取消执行") {
+    super(message);
+    this.name = "TaskCancelledError";
+  }
+}
+
+/** 区分「用户取消」与「执行失败」，避免取消也被当成红色报错 */
+export function isTaskCancelled(error: unknown): boolean {
+  return error instanceof TaskCancelledError;
 }

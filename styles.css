@@ -914,6 +914,7 @@
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   opacity: 0.75;
 }
 
@@ -942,6 +943,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* 完整时间戳（YYYY-MM-DD HH:mm）比原来的时分更长，窄侧栏下允许操作按钮换行 */
+  flex-wrap: wrap;
   gap: var(--size-2-2);
 }
 

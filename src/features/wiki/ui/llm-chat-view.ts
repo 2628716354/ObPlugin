@@ -40,10 +40,12 @@ import {
   formatChangeStat,
   formatMessageTime,
   formatTokenCount,
+  isTaskCancelled,
   makeIngestId,
   pageChangeLabel,
   snapshotOf,
   stripAgentNoise,
+  TaskCancelledError,
   type IngestChange,
 } from "./chat-utils";
 import { SessionStore, type ChatSession } from "../llm/sessions";
@@ -189,6 +191,10 @@ export class LlmChatView extends ItemView {
   private archiving = false;
   /** 批量/单篇 ingest 进行中，避免并发请求或重复触发 */
   private ingesting = false;
+  /** 斜杠指令的取消信号：置位后任务在检查点退出，不再写盘 */
+  private taskAbort: AbortController | null = null;
+  /** 已发出取消、还在收尾（禁用按钮，避免重复点击） */
+  private cancelling = false;
   /** Vault 不是 Git 仓库的提示只弹一次，避免每次打扰 */
   private gitHintShown = false;
   /** 消息内容 → 本次 ingest 各页面改动（仅内存，重开面板后不再提供） */
@@ -248,6 +254,8 @@ export class LlmChatView extends ItemView {
 
   async onClose(): Promise<void> {
     this.abortController?.abort();
+    // 斜杠指令也随面板关闭中断，避免后台继续写 Wiki
+    this.taskAbort?.abort();
     this.clearPending();
     // 面板中途关闭时流式节流定时器可能仍在排队，必须清掉
     if (this.streamTimer !== null) {
@@ -351,6 +359,7 @@ export class LlmChatView extends ItemView {
     this.sendButton.setAttribute("aria-label", "发送");
     this.sendButton.addEventListener("click", () => {
       if (this.streaming) this.stop();
+      else if (this.ingesting) this.cancelTask();
       else void this.send();
     });
   }
@@ -972,10 +981,12 @@ export class LlmChatView extends ItemView {
 
   private updateSendButton(): void {
     if (!this.sendButton) return;
+    const stoppable = this.streaming || this.ingesting;
     this.sendButton.empty();
-    setIcon(this.sendButton, this.streaming ? "square" : "arrow-up");
-    this.sendButton.setAttribute("aria-label", this.streaming ? "停止" : "发送");
-    this.sendButton.toggleClass("obplugin-chat-stop", this.streaming);
+    setIcon(this.sendButton, stoppable ? "square" : "arrow-up");
+    this.sendButton.setAttribute("aria-label", stoppable ? "停止" : "发送");
+    this.sendButton.toggleClass("obplugin-chat-stop", stoppable);
+    this.sendButton.disabled = this.cancelling;
   }
 
   private isNearBottom(): boolean {
@@ -995,7 +1006,7 @@ export class LlmChatView extends ItemView {
   private async send(): Promise<void> {
     if (this.streaming || !this.composerEl) return;
     if (this.ingesting) {
-      new Notice("正在整理素材，请稍候", 2500);
+      new Notice("正在执行 Wiki 指令，可点击右侧停止按钮中断", 2500);
       return;
     }
     const text = this.composerEl.value.trim();
@@ -1165,10 +1176,12 @@ export class LlmChatView extends ItemView {
     const llm = this.plugin.settings.llm;
     const backend = parseBackendId(backendId);
     if (!backend) throw new Error("当前会话的后端无效，请重新选择");
+    // 用于「执行中被停止」：HTTP 请求可 abort，ACP 走循环检查
+    const signal = this.taskAbort?.signal;
 
     let text = "";
     if (backend.kind === "acp") {
-      text = await this.collectAcpSummary(backend.id, prompt, onProgress);
+      text = await this.collectAcpSummary(backend.id, prompt, onProgress, signal);
     } else {
       const preset = isPreset(backend.id) ? backend.id : llm.preset;
       const api = resolveApiBackend(llm, preset);
@@ -1176,20 +1189,27 @@ export class LlmChatView extends ItemView {
         throw new Error(`请先在设置面板为「${backendLabel(backendId)}」配置 API Key`);
       }
       onProgress?.("正在生成内容");
-      for await (const event of createProvider(api.provider).stream({
-        messages: [
-          { role: "system", content: llm.systemPrompt },
-          { role: "user", content: prompt },
-        ],
-        model: api.api.model.trim(),
-        apiKey: api.key,
-        baseUrl: api.api.baseUrl.trim(),
-        temperature: 0.3,
-        // 批量任务可显式放宽；普通对话仍沿用原来的 4096 上限
-        maxTokens: maxTokens ?? Math.min(llm.maxTokens, 4096),
-      })) {
-        if (event.type === "text") text += event.text;
-        else if (event.type === "error") throw new Error(event.message);
+      try {
+        for await (const event of createProvider(api.provider).stream({
+          messages: [
+            { role: "system", content: llm.systemPrompt },
+            { role: "user", content: prompt },
+          ],
+          model: api.api.model.trim(),
+          apiKey: api.key,
+          baseUrl: api.api.baseUrl.trim(),
+          temperature: 0.3,
+          // 批量任务可显式放宽；普通对话仍沿用原来的 4096 上限
+          maxTokens: maxTokens ?? Math.min(llm.maxTokens, 4096),
+          signal,
+        })) {
+          if (event.type === "text") text += event.text;
+          else if (event.type === "error") throw new Error(event.message);
+        }
+      } catch (error) {
+        // 主动 abort 会以 AbortError 结束，统一换成「取消」语义
+        if (signal?.aborted) throw new TaskCancelledError();
+        throw error;
       }
     }
 
@@ -1200,6 +1220,7 @@ export class LlmChatView extends ItemView {
     runtimeId: string,
     prompt: string,
     onProgress?: (status: string) => void,
+    signal?: AbortSignal,
   ): Promise<string> {
     let controller = this.acpControllers.get(runtimeId);
     if (!controller) {
@@ -1211,6 +1232,7 @@ export class LlmChatView extends ItemView {
     onProgress?.("正在启动 ACP 代理");
     try {
       for await (const update of controller.prompt(prompt)) {
+        if (signal?.aborted) throw new TaskCancelledError();
         if (update.sessionUpdate === "agent_message_chunk") {
           const content = update.content as { type?: unknown; text?: unknown } | undefined;
           if (content && content.type === "text" && typeof content.text === "string") {
@@ -1231,8 +1253,11 @@ export class LlmChatView extends ItemView {
       this.acpControllers.get(runtimeId)?.close();
       this.acpControllers.delete(runtimeId);
       this.acp = null;
+      // 连接被主动关闭 / 停止时提示「取消」而不是报错
+      if (signal?.aborted) throw new TaskCancelledError();
       throw error;
     }
+    if (signal?.aborted) throw new TaskCancelledError();
     return text;
   }
 
@@ -1306,10 +1331,10 @@ export class LlmChatView extends ItemView {
 
   private async runIngest(session: ChatSession, arg: string): Promise<void> {
     if (this.ingesting) {
-      new Notice("正在整理素材，请稍候", 2500);
+      new Notice("正在整理素材，可点击停止按钮中断", 2500);
       return;
     }
-    this.ingesting = true;
+    this.beginTask();
     let snapshot: PendingWikiSnapshot | null = null;
     let message: ChatMessage | null = null;
     try {
@@ -1326,10 +1351,17 @@ export class LlmChatView extends ItemView {
         }
       }
       message = await this.ingestCore(session, arg);
+    } catch (error) {
+      // ingestCore 内部已处理常规失败；这里兜底取消与意外异常
+      if (isTaskCancelled(error)) {
+        this.finishLocal(session, "已停止整理。已写入的页面保留在 Wiki，未处理的素材仍在 raw。", "ingest");
+      } else {
+        new Notice(`整理失败：${errorMessage(error)}`, 8000);
+      }
     } finally {
       // 等历史记录落盘后再重绘，保证「查看改动」按钮立即出现
       await this.finishWikiSnapshot(snapshot, message?.content ?? "");
-      this.ingesting = false;
+      this.endTask();
     }
     if (message) {
       this.renderMessages();
@@ -1446,7 +1478,9 @@ export class LlmChatView extends ItemView {
         .join("\n")}`;
       this.rememberChanges(progress.content, changes);
     } catch (error) {
-      progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
+      progress.content = isTaskCancelled(error)
+        ? "已停止整理，未写入任何页面，源笔记仍留在 raw。"
+        : `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
     } finally {
       this.clearPending();
     }
@@ -1674,6 +1708,7 @@ export class LlmChatView extends ItemView {
     // 批量时把前面页面生成的标签带给后续页面，鼓励复用而不是造新词
     const options = this.tagOptions();
     const knownTags = new Set(await this.wiki.listTags());
+    let cancelled = false;
 
     for (const [index, note] of notes.entries()) {
       progress.content = `正在整理 ${index + 1}/${notes.length}：${note.path}`;
@@ -1700,15 +1735,29 @@ export class LlmChatView extends ItemView {
         );
         ok += 1;
       } catch (error) {
+        // 用户停止：不再记成失败，剩余素材留在 raw
+        if (isTaskCancelled(error)) {
+          cancelled = true;
+          break;
+        }
         failures.push({ path: note.path, message: errorMessage(error) });
       }
     }
     this.clearPending();
 
     await this.wiki.refreshIndex();
-    await this.wiki.appendLog("ingest", `批量完成：成功 ${ok} 篇，失败 ${failures.length} 篇`);
+    await this.wiki.appendLog(
+      "ingest",
+      `批量${cancelled ? "已停止" : "完成"}：成功 ${ok} 篇，失败 ${failures.length} 篇`,
+    );
 
-    const lines = [`批量整理完成：成功 ${ok} 篇，失败 ${failures.length} 篇。`];
+    const lines = [
+      `批量整理${cancelled ? "已停止" : "完成"}：成功 ${ok} 篇，失败 ${failures.length} 篇。`,
+    ];
+    if (cancelled) {
+      const rest = notes.length - ok - failures.length;
+      lines.push(`剩余 ${Math.max(rest, 0)} 篇仍在 raw，可再次运行 \`/ingest\` 继续。`);
+    }
     const stats = new Map(allChanges.map((change) => [change.path, change]));
     if (changed.length > 0) {
       lines.push("", "新增 / 修改的页面：");
@@ -1746,17 +1795,17 @@ export class LlmChatView extends ItemView {
   /** `/explore [主题]`：生成短篇写入 drafts，并在对话里挂上右键闭环入口 */
   private async runExplore(session: ChatSession, arg: string): Promise<void> {
     if (this.streaming || this.ingesting) {
-      new Notice("正在处理其他任务，请稍候", 2500);
+      new Notice("正在处理其他任务，可点击停止按钮中断", 2500);
       return;
     }
-    this.ingesting = true;
+    this.beginTask();
     const progress = this.store.append(session.id, {
       role: "assistant",
       content: "正在构思短篇…",
       kind: "explore",
     });
     if (!progress) {
-      this.ingesting = false;
+      this.endTask();
       return;
     }
     this.renderMessages();
@@ -1771,6 +1820,7 @@ export class LlmChatView extends ItemView {
         this.currentBackendId(),
         (status) => this.setPending(status),
       );
+      this.assertActive();
       if (!raw.trim()) throw new Error("模型没有返回短篇内容");
 
       const essay = parseExploreEssay(raw, topic);
@@ -1793,11 +1843,15 @@ export class LlmChatView extends ItemView {
       new Notice(`短篇已写入 ${path}`, 5000);
       await this.openWikiLink(path);
     } catch (error) {
-      progress.content = `生成短篇失败：${errorMessage(error)}`;
-      new Notice(`生成短篇失败：${errorMessage(error)}`, 8000);
+      progress.content = isTaskCancelled(error)
+        ? "已停止生成短篇，未写入 drafts。"
+        : `生成短篇失败：${errorMessage(error)}`;
+      if (!isTaskCancelled(error)) {
+        new Notice(`生成短篇失败：${errorMessage(error)}`, 8000);
+      }
     } finally {
       this.clearPending();
-      this.ingesting = false;
+      this.endTask();
       this.renderMessages();
       this.scrollToBottom();
       void this.saveSessions();
@@ -1895,7 +1949,7 @@ export class LlmChatView extends ItemView {
     const body = await this.readExploreBody(meta.path);
     if (body === null) return;
 
-    this.ingesting = true;
+    this.beginTask();
     try {
       this.store.append(session.id, {
         role: "user",
@@ -1913,7 +1967,7 @@ export class LlmChatView extends ItemView {
       });
       void this.saveSessions();
     } finally {
-      this.ingesting = false;
+      this.endTask();
       this.renderMessages();
     }
   }
@@ -1925,7 +1979,7 @@ export class LlmChatView extends ItemView {
     const body = await this.readExploreBody(meta.path);
     if (body === null) return;
 
-    this.ingesting = true;
+    this.beginTask();
     let questions: string[] = [];
     try {
       this.store.append(session.id, {
@@ -1935,7 +1989,7 @@ export class LlmChatView extends ItemView {
       const raw = await this.runScoped(session, buildGrillPrompt(meta.title, body));
       questions = parseQuestions(raw);
     } finally {
-      this.ingesting = false;
+      this.endTask();
       this.renderMessages();
     }
     if (questions.length === 0) {
@@ -1976,7 +2030,7 @@ export class LlmChatView extends ItemView {
       question,
       answer: answers[index],
     }));
-    this.ingesting = true;
+    this.beginTask();
     try {
       this.store.append(session.id, {
         role: "user",
@@ -2000,7 +2054,7 @@ export class LlmChatView extends ItemView {
       });
       void this.saveSessions();
     } finally {
-      this.ingesting = false;
+      this.endTask();
       this.renderMessages();
     }
   }
@@ -2028,19 +2082,19 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认，前后记录快照） */
+  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认，前后记录快照，可中途停止） */
   private async runLint(session: ChatSession): Promise<void> {
     if (this.ingesting) {
-      new Notice("正在处理 Wiki 任务，请稍候", 2500);
+      new Notice("正在处理 Wiki 任务，可点击停止按钮中断", 2500);
       return;
     }
-    this.ingesting = true;
+    this.beginTask();
     const progress = this.store.append(session.id, {
       role: "assistant",
       content: "正在全局检查 Wiki…",
     });
     if (!progress) {
-      this.ingesting = false;
+      this.endTask();
       return;
     }
     this.renderMessages();
@@ -2057,11 +2111,14 @@ export class LlmChatView extends ItemView {
         progress.content = report;
         return;
       }
+      this.assertActive();
       snapshot = await this.beginWikiSnapshot("全局体检", snapshotOf(loaded));
 
+      this.assertActive();
       const cleaned = await this.wiki.cleanAuthorLinks(loaded);
       cleanedPaths = cleaned.changed;
       const { issues, report, pages } = await this.wiki.lint(cleaned.pages);
+      this.assertActive();
 
       let index = "";
       try {
@@ -2095,6 +2152,7 @@ export class LlmChatView extends ItemView {
         (status) => this.setPending(status),
         maxTokens,
       );
+      this.assertActive();
       const plan = parseLintPlan(
         text,
         this.wiki.root(),
@@ -2106,6 +2164,8 @@ export class LlmChatView extends ItemView {
         progress.content = `${plan.summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
         return;
       }
+      // 确认框期间也可能被停止：不要再写任何文件
+      this.assertActive();
 
       const beforeByPath = new Map(pages.map((page) => [page.path, page.content]));
       // author 等属性里的 [[wiki 链接]] 会生成关系图谱孤立节点：
@@ -2179,12 +2239,19 @@ export class LlmChatView extends ItemView {
       progress.content = lines.join("\n").trim();
       this.rememberChanges(progress.content, changes);
     } catch (error) {
-      progress.content = `全局体检失败：${errorMessage(error)}`;
+      if (isTaskCancelled(error)) {
+        progress.content =
+          cleanedPaths.length > 0
+            ? `已停止全局体检：已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（快照已记录，可回滚），未应用 AI 的改动。`
+            : "已停止全局体检，未应用任何改动。";
+      } else {
+        progress.content = `全局体检失败：${errorMessage(error)}`;
+      }
     } finally {
       // 等快照记录落盘后再重绘，保证「查看改动」按钮立即出现
       await this.finishWikiSnapshot(snapshot, progress.content);
       this.clearPending();
-      this.ingesting = false;
+      this.endTask();
       this.renderMessages();
       this.scrollToBottom();
       void this.saveSessions();
@@ -2506,6 +2573,44 @@ export class LlmChatView extends ItemView {
     for (const controller of this.acpControllers.values()) controller.close();
     this.acpControllers.clear();
     this.acp = null;
+  }
+
+  /** 进入斜杠指令：占用执行锁并准备取消信号 */
+  private beginTask(): void {
+    this.taskAbort = new AbortController();
+    this.cancelling = false;
+    this.ingesting = true;
+    this.updateSendButton();
+  }
+
+  /** 斜杠指令收尾：释放执行锁与取消信号 */
+  private endTask(): void {
+    this.taskAbort = null;
+    this.ingesting = false;
+    this.cancelling = false;
+    this.updateSendButton();
+  }
+
+  /** 任务被用户取消时抛哨兵错误，让各处 catch 能区分「取消」与「失败」 */
+  private assertActive(): void {
+    if (this.taskAbort?.signal.aborted) throw new TaskCancelledError();
+  }
+
+  /**
+   * 指令执行中按停止：先中断模型请求，再让任务在下一个检查点退出。
+   * 已经写入磁盘的部分由执行前快照兜底，可回滚。
+   */
+  private cancelTask(): void {
+    // 只处理真正的斜杠指令；流式问答由 stop() 负责
+    if (!this.ingesting || this.cancelling || !this.taskAbort) return;
+    this.cancelling = true;
+    this.taskAbort?.abort();
+    // ACP：先请代理停当前会话，再关连接（关连接会 reject 挂起请求，循环随即结束）
+    for (const controller of this.acpControllers.values()) controller.stop();
+    this.acpControllers.clear();
+    this.acp = null;
+    this.updateSendButton();
+    this.setPending("正在取消…");
   }
 
   /** 把附加笔记与用户文本里 @[[笔记]] 引用的内容拼成上下文字符串 */

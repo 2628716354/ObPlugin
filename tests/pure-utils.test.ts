@@ -7,31 +7,34 @@ import {
   formatChangeStat,
   formatMessageTime,
   formatTokenCount,
+  isTaskCancelled,
   makeIngestId,
   pageChangeLabel,
   snapshotOf,
   stripAgentNoise,
+  TaskCancelledError,
 } from "../src/features/wiki/ui/chat-utils";
 
 describe("消息时间标签", () => {
-  const now = new Date(2026, 11, 8, 21, 30).getTime();
-
-  it("当天只显示时分", () => {
-    expect(formatMessageTime(new Date(2026, 11, 8, 9, 5).getTime(), now)).toBe("09:05");
+  it("始终带年月日与时分", () => {
+    expect(formatMessageTime(new Date(2026, 11, 8, 9, 5).getTime())).toBe("2026-12-08 09:05");
   });
 
-  it("同年更早的日期带月日", () => {
-    expect(formatMessageTime(new Date(2026, 11, 6, 8, 7).getTime(), now)).toBe("12-06 08:07");
-  });
-
-  it("跨年带年份", () => {
-    expect(formatMessageTime(new Date(2025, 0, 2, 23, 59).getTime(), now)).toBe(
-      "2025-01-02 23:59",
-    );
+  it("补零到两位", () => {
+    expect(formatMessageTime(new Date(2026, 0, 2, 3, 4).getTime())).toBe("2026-01-02 03:04");
   });
 
   it("非法时间返回空串", () => {
-    expect(formatMessageTime(Number.NaN, now)).toBe("");
+    expect(formatMessageTime(Number.NaN)).toBe("");
+  });
+});
+
+describe("任务取消判定", () => {
+  it("只认哨兵错误，普通错误不算取消", () => {
+    expect(isTaskCancelled(new TaskCancelledError())).toBe(true);
+    expect(isTaskCancelled(new Error("已取消执行"))).toBe(false);
+    expect(isTaskCancelled("已取消执行")).toBe(false);
+    expect(isTaskCancelled(null)).toBe(false);
   });
 });
 
