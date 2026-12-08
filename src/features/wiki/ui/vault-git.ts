@@ -36,6 +36,12 @@ export interface IngestSnapshotRecord {
   created: string[];
   updated: string[];
   deleted: string[];
+  /**
+   * ingest 期间 raw → legacy 的归档移动（可选，旧记录没有）。
+   * raw/legacy 不进 Git 快照（否则每次都要把整个归档目录加进提交），
+   * 回滚时按这份清单把素材搬回 raw，避免「页面回滚了、素材却留在 legacy」。
+   */
+  moved?: { from: string; to: string }[];
 }
 
 interface ChildProcessModule {

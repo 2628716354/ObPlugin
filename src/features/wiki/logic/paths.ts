@@ -118,7 +118,9 @@ export function legacyArchivePath(root: string, sourcePath: string, at: number):
 
 /**
  * ingest 快照需要提交 / 回滚的路径：
- * 页面目录 + 索引、标签、日志、待办。不含 raw / legacy，避免把素材移动也纳入回滚。
+ * 页面目录 + 索引、标签、日志、待办。不含 raw / legacy：
+ * 素材移动不进 Git（否则每次都要把整个归档目录加进提交），
+ * 而是记在快照记录的 `moved` 里，回滚时直接搬回 raw。
  */
 export function wikiSnapshotPaths(root: string): string[] {
   return [
@@ -128,4 +130,16 @@ export function wikiSnapshotPaths(root: string): string[] {
     wikiFile(root, WIKI_LOG_FILE),
     wikiFile(root, WIKI_TODO_FILE),
   ];
+}
+
+/**
+ * 回滚时要搬回 raw 的归档移动：legacy 里还在、raw 里还没有。
+ * raw 已存在同名文件时跳过，避免覆盖用户回滚前又放进去的素材。
+ */
+export function selectMovesBack(
+  moved: { from: string; to: string }[],
+  existing: Iterable<string>,
+): { from: string; to: string }[] {
+  const has = new Set(existing);
+  return moved.filter((item) => has.has(item.to) && !has.has(item.from));
 }

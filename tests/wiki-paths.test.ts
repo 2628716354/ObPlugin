@@ -6,6 +6,7 @@ import {
   joinVaultPath,
   normalizeVaultPath,
   normalizeWikiPagePath,
+  selectMovesBack,
   slugifyTitle,
   titleFromPath,
   wikiDir,
@@ -58,5 +59,30 @@ describe("Wiki 路径", () => {
     expect(titleFromPath("LLM Wiki/wiki/主题/页.md")).toBe("页");
     expect(slugifyTitle("Hello World: 你好/世界")).toBe("Hello-World-你好-世界");
     expect(slugifyTitle("   ")).toBe("untitled");
+  });
+});
+
+describe("回滚时搬回 raw", () => {
+  const moves = [
+    { from: "LLM Wiki/raw/甲.md", to: "LLM Wiki/legacy/2026-12/甲.md" },
+    { from: "LLM Wiki/raw/乙.md", to: "LLM Wiki/legacy/2026-12/乙.md" },
+    { from: "LLM Wiki/raw/丙.md", to: "LLM Wiki/legacy/2026-12/丙.md" },
+  ];
+
+  it("只搬 legacy 还在、raw 已空的那篇", () => {
+    const picked = selectMovesBack(moves, [
+      // 甲：正常归档，应搬回
+      "LLM Wiki/legacy/2026-12/甲.md",
+      // 乙：用户回滚前又放了一份到 raw，不能覆盖
+      "LLM Wiki/legacy/2026-12/乙.md",
+      "LLM Wiki/raw/乙.md",
+      // 丙：legacy 那份已被删掉，没什么可搬
+      "LLM Wiki/raw/丙.md",
+    ]);
+    expect(picked).toEqual([moves[0]]);
+  });
+
+  it("没有移动记录时是空数组", () => {
+    expect(selectMovesBack([], ["任意.md"])).toEqual([]);
   });
 });

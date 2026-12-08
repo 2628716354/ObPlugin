@@ -152,6 +152,8 @@ interface PendingWikiSnapshot {
   label: string;
   preHash: string;
   before: Record<string, string>;
+  /** 本次指令里 raw → legacy 的归档移动，回滚时据此搬回原处 */
+  moved: { from: string; to: string }[];
 }
 
 export class LlmChatView extends ItemView {
@@ -1350,7 +1352,7 @@ export class LlmChatView extends ItemView {
           );
         }
       }
-      message = await this.ingestCore(session, arg);
+      message = await this.ingestCore(session, arg, snapshot);
     } catch (error) {
       // ingestCore 内部已处理常规失败；这里兜底取消与意外异常
       if (isTaskCancelled(error)) {
@@ -1383,7 +1385,7 @@ export class LlmChatView extends ItemView {
       const paths = wikiSnapshotPaths(this.wiki.root());
       const preHash = git.commitPaths(paths, `obplugin: 操作前快照（${label}）`);
       if (!preHash) return null;
-      return { id: makeIngestId(), git, base, paths, label, preHash, before };
+      return { id: makeIngestId(), git, base, paths, label, preHash, before, moved: [] };
     } catch (error) {
       console.warn("[obplugin] 创建 Wiki 快照失败", error);
       return null;
@@ -1416,6 +1418,9 @@ export class LlmChatView extends ItemView {
         created: diff.created,
         updated: diff.updated,
         deleted: diff.deleted,
+        // raw/legacy 不在 Git 快照路径里（避免把整个归档目录加进提交），
+        // 单独记下归档移动，回滚时把这些素材搬回 raw
+        moved: pending.moved,
       };
       await writeLastIngest(this.app, this.plugin.manifest.id, record);
       this.ingestHistory = await appendIngestHistory(this.app, this.plugin.manifest.id, record);
@@ -1425,9 +1430,13 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  private async ingestCore(session: ChatSession, arg: string): Promise<ChatMessage | null> {
+  private async ingestCore(
+    session: ChatSession,
+    arg: string,
+    snapshot: PendingWikiSnapshot | null = null,
+  ): Promise<ChatMessage | null> {
     if (!arg.trim()) {
-      return this.ingestRawBatch(session);
+      return this.ingestRawBatch(session, snapshot);
     }
 
     const rawBase = wikiDir(this.wiki.root(), "raw");
@@ -1465,6 +1474,8 @@ export class LlmChatView extends ItemView {
         (status) => this.setPending(status),
       );
       const target = await this.wiki.moveToLegacy(note);
+      // 记下归档移动，回滚时能把素材搬回 raw（否则页面回滚了、素材留在 legacy）
+      snapshot?.moved.push({ from: note.path, to: target });
       await this.wiki.refreshIndex();
       await this.wiki.appendLog("ingest", `${note.path} → ${pages.length} 个页面，归档 ${target}`);
 
@@ -1478,9 +1489,14 @@ export class LlmChatView extends ItemView {
         .join("\n")}`;
       this.rememberChanges(progress.content, changes);
     } catch (error) {
-      progress.content = isTaskCancelled(error)
-        ? "已停止整理，未写入任何页面，源笔记仍留在 raw。"
-        : `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
+      if (isTaskCancelled(error)) {
+        const byAgent = parseBackendId(this.currentBackendId())?.kind === "acp";
+        progress.content = byAgent
+          ? "已停止整理。ACP 代理是边写边改的，可能已写入部分页面（索引已重建）；源笔记仍在 raw，可再次运行 `/ingest` 补齐。"
+          : "已停止整理，未写入任何页面，源笔记仍留在 raw。";
+      } else {
+        progress.content = `整理失败：${errorMessage(error)}\n\n如果 AI 输出不是合法 JSON，可重新运行 /ingest。源笔记仍留在 raw。`;
+      }
     } finally {
       this.clearPending();
     }
@@ -1588,6 +1604,11 @@ export class LlmChatView extends ItemView {
         }),
         onProgress,
       );
+    } catch (error) {
+      // 代理是边想边写的：被停止/失败时可能已经写了部分页面，
+      // 必须重建索引，否则 index.md 与实际文件不一致
+      await this.wiki.refreshIndex();
+      throw error;
     } finally {
       controller.clearWritePrefixes();
     }
@@ -1680,7 +1701,10 @@ export class LlmChatView extends ItemView {
   }
 
   /** 批量整理 raw：成功写入 wiki 并移到 legacy，失败保留在 raw */
-  private async ingestRawBatch(session: ChatSession): Promise<ChatMessage | null> {
+  private async ingestRawBatch(
+    session: ChatSession,
+    snapshot: PendingWikiSnapshot | null = null,
+  ): Promise<ChatMessage | null> {
     await this.wiki.ensure();
     const notes = this.wiki.listRawNotes();
     if (notes.length === 0) {
@@ -1727,6 +1751,7 @@ export class LlmChatView extends ItemView {
           for (const tag of page.tags ?? []) knownTags.add(tag);
         }
         const target = await this.wiki.moveToLegacy(note);
+        snapshot?.moved.push({ from: note.path, to: target });
         archived.push(target);
         changed.push({ note: note.path, pages });
         await this.wiki.appendLog(
@@ -1756,7 +1781,9 @@ export class LlmChatView extends ItemView {
     ];
     if (cancelled) {
       const rest = notes.length - ok - failures.length;
-      lines.push(`剩余 ${Math.max(rest, 0)} 篇仍在 raw，可再次运行 \`/ingest\` 继续。`);
+      lines.push(
+        `剩余 ${Math.max(rest, 0)} 篇仍在 raw，可再次运行 \`/ingest\` 继续；要整体撤销已处理的部分，执行命令「回滚最近一次 Wiki 指令」。`,
+      );
     }
     const stats = new Map(allChanges.map((change) => [change.path, change]));
     if (changed.length > 0) {
@@ -2240,9 +2267,10 @@ export class LlmChatView extends ItemView {
       this.rememberChanges(progress.content, changes);
     } catch (error) {
       if (isTaskCancelled(error)) {
+        // 取消不自动回退：已处理完的页面是完整的，保留更省事；要整体撤销有专门命令
         progress.content =
           cleanedPaths.length > 0
-            ? `已停止全局体检：已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（快照已记录，可回滚），未应用 AI 的改动。`
+            ? `已停止全局体检：AI 的改动未应用；已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（属于修复，保留不撤销）。`
             : "已停止全局体检，未应用任何改动。";
       } else {
         progress.content = `全局体检失败：${errorMessage(error)}`;

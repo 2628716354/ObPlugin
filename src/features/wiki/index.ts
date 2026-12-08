@@ -5,6 +5,7 @@
  */
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
+import { selectMovesBack } from "./logic/paths";
 import { LlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
 import { VaultGit, readLastIngest, resolveBasePath } from "./ui/vault-git";
 import { WikiService } from "./ui/wiki-service";
@@ -13,7 +14,35 @@ import { wikiSettingsCard } from "./settings-card";
 /** Obsidian 无法注销已注册的视图，全生命周期只注册一次 */
 let viewRegistered = false;
 
-/** 回滚最近一次 Wiki 指令（ingest / lint / init）：恢复 Wiki 路径，并删除当时新建的页面（仅桌面端 + Git 仓库） */
+/**
+ * 把快照里记录「已被归档到 legacy」的素材搬回 raw。
+ * 只处理本次指令自己移动过的文件，raw 里已有同名文件时跳过（不动用户的东西）。
+ */
+async function restoreArchivedNotes(
+  plugin: FeatureHost,
+  moved: { from: string; to: string }[],
+): Promise<number> {
+  if (moved.length === 0) return 0;
+  const adapter = plugin.app.vault.adapter;
+  const existing = new Set<string>();
+  for (const item of moved) {
+    if (await adapter.exists(item.to)) existing.add(item.to);
+    if (await adapter.exists(item.from)) existing.add(item.from);
+  }
+
+  let count = 0;
+  for (const item of selectMovesBack(moved, existing)) {
+    try {
+      await adapter.rename(item.to, item.from);
+      count += 1;
+    } catch (error) {
+      console.warn("[obplugin] 回滚时移回素材失败", item, error);
+    }
+  }
+  return count;
+}
+
+/** 回滚最近一次 Wiki 指令（ingest / lint / init）：恢复 Wiki 路径、删除新建页面、把已归档素材搬回 raw（仅桌面端 + Git 仓库） */
 async function rollbackLastWikiChange(plugin: FeatureHost): Promise<void> {
   const record = await readLastIngest(plugin.app, plugin.manifest.id);
   if (!record) {
@@ -30,8 +59,11 @@ async function rollbackLastWikiChange(plugin: FeatureHost): Promise<void> {
     // 恢复页面后重建索引，避免旧 tags.md 指向已回滚的页面
     const wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
     await wiki.refreshIndex();
+    // 页面回滚了但素材还在 legacy 的话，用户会以为「笔记不见了」——按记录搬回 raw
+    const movedBack = await restoreArchivedNotes(plugin, record.moved ?? []);
+    const tail = movedBack > 0 ? ` 已把 ${movedBack} 篇素材移回 raw。` : "";
     new Notice(
-      `已回滚最近一次 Wiki 指令（${record.label}）：恢复 ${restored} 个路径，删除 ${removed} 个新建页面。`,
+      `已回滚最近一次 Wiki 指令（${record.label}）：恢复 ${restored} 个路径，删除 ${removed} 个新建页面。${tail}`,
       10000,
     );
   } catch (error) {
