@@ -18,12 +18,32 @@ export const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: str
 
 export type ChatRole = "system" | "user" | "assistant";
 
+/** /explore 的一轮提问或拷打，复盘时写回短篇 */
+export interface ExploreRound {
+  kind: "ask" | "grill";
+  at: number;
+  questions: string[];
+  answers: string[];
+  ai: string;
+}
+
+/** 挂在探索短篇消息上的元数据；随会话落盘，重开面板后右键菜单仍可用 */
+export interface ExploreMeta {
+  /** 短篇在 Vault 中的完整路径（位于 wikiRoot/drafts 下） */
+  path: string;
+  title: string;
+  rounds: ExploreRound[];
+  /** 已写回短篇的轮次数，避免重复追加 */
+  written: number;
+}
+
 /** 一条对话消息；content 为纯文本 / Markdown，不做多模态 */
 export interface ChatMessage {
   role: ChatRole;
   content: string;
-  /** ingest 结果等本地工具消息：不展示复制 / 插入 / 重新生成 */
-  kind?: "ingest";
+  /** ingest / explore 等本地工具消息：不展示复制 / 插入 / 重新生成 */
+  kind?: "ingest" | "explore";
+  explore?: ExploreMeta;
 }
 
 /** 一次请求的 token 用量；具体字段由各协议尽量填充 */

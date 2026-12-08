@@ -4,6 +4,7 @@
  * 持久化交给调用方（对话视图写到插件目录的 llm-sessions.json），
  * 这样单测不需要文件系统，也能自由替换时钟与 id 生成器。
  */
+import { cloneExploreMeta, normalizeExploreMeta } from "../logic/explore";
 import type { ChatMessage, ChatRole } from "./types";
 
 export interface ChatSession {
@@ -38,7 +39,10 @@ function isRole(value: unknown): value is ChatRole {
 function cloneSession(session: ChatSession): ChatSession {
   return {
     ...session,
-    messages: session.messages.map((message) => ({ ...message })),
+    messages: session.messages.map((message) => ({
+      ...message,
+      ...(message.explore ? { explore: cloneExploreMeta(message.explore) } : {}),
+    })),
     ...(session.forkFrom ? { forkFrom: { ...session.forkFrom } } : {}),
   };
 }
@@ -69,8 +73,13 @@ function normalizeSession(value: unknown): ChatSession | null {
             typeof (item as Record<string, unknown>).content === "string",
         )
         .map((item) => {
+          const data = item as Record<string, unknown>;
           const message: ChatMessage = { role: item.role, content: item.content };
-          if ((item as Record<string, unknown>).kind === "ingest") message.kind = "ingest";
+          if (data.kind === "ingest" || data.kind === "explore") message.kind = data.kind;
+          if (message.kind === "explore") {
+            const meta = normalizeExploreMeta(data.explore);
+            if (meta) message.explore = meta;
+          }
           return message;
         })
     : [];
@@ -238,6 +247,7 @@ export class SessionStore {
       role: message.role,
       content: message.content,
       ...(message.kind ? { kind: message.kind } : {}),
+      ...(message.explore ? { explore: cloneExploreMeta(message.explore) } : {}),
     };
     session.messages.push(stored);
     session.updatedAt = this.now();

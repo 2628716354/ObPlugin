@@ -1,0 +1,274 @@
+/**
+ * `/explore` 探索短篇的纯逻辑：提示词、正文解析、问答解析、复盘渲染与元数据校验。
+ *
+ * 这里不依赖 obsidian / DOM，单测可直接跑；Vault 读写在 ui/wiki-service.ts。
+ * 闭环：生成短篇 → ask 提问 → grill me 拷打 → 把问答复盘追加回短篇。
+ */
+import type { ExploreMeta, ExploreRound } from "../llm/types";
+import { hasParentSegment, slugifyTitle } from "./paths";
+
+/** 复盘段落的锚点：追加前先剥掉旧段落，避免重复写回时堆出多个标题 */
+export const EXPLORE_REVIEW_MARKER = "<!-- obplugin:explore-review -->";
+/** 每轮提问 / 拷打的上限 */
+export const MAX_EXPLORE_QUESTIONS = 3;
+
+/** 短篇正文送进提示词的最大字符数，避免长文挤占预算 */
+const ESSAY_MAX_CHARS = 8000;
+
+export interface ExploreEssay {
+  /** 一级标题（已去掉 Markdown 的 `# `） */
+  title: string;
+  /** 去掉一级标题后的正文 */
+  body: string;
+}
+
+export interface ExplorePromptOptions {
+  /** 用户指定主题；空串表示随机 */
+  topic: string;
+  /** 已写过的短篇标题，随机选题时用于避重 */
+  avoidTitles: string[];
+  at: number;
+}
+
+export interface ExploreQA {
+  question: string;
+  answer: string;
+}
+
+function formatDateTime(at: number): string {
+  const date = new Date(at);
+  const pad = (value: number): string => value.toString().padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
+/** 模型有时会把整篇裹进 ```markdown 代码块，这里只剥最外层 */
+function unwrapCodeFence(raw: string): string {
+  const text = raw.trim();
+  const match = text.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i);
+  return match ? match[1].trim() : text;
+}
+
+/** 正文截断，保证提示词不会因短篇过长而失焦 */
+function clipBody(body: string): string {
+  return body.length > ESSAY_MAX_CHARS
+    ? `${body.slice(0, ESSAY_MAX_CHARS)}\n\n…（正文已截断）`
+    : body;
+}
+
+export function buildExplorePrompt(options: ExplorePromptOptions): string {
+  const topic = options.topic.trim();
+  const lines = [
+    "你是一位擅长把复杂事物讲清楚的科普作者。请为一位好奇的读者写一篇中文探索短篇。",
+    "",
+    topic
+      ? `主题：${topic}`
+      : "主题：请你自己随机挑一个具体、有趣且值得了解的主题。可以从科学、历史、技术、生活、心理、经济、艺术中任选，避免过于宽泛；这是一次随机探索，尽量选读者平时不太会主动去查的东西。",
+    "",
+    "写作要求：",
+    "- 通俗易懂，像给聪明的中学生讲明白一件事；先讲清它是什么，再讲清它为什么值得知道。",
+    "- 必须有知识含量：至少给出一个关键概念、一个具体例子或一个让人意外的细节，不要只说正确的废话。",
+    "- 400~800 字，结构清楚；最多再使用一个二级标题，不要罗列参考文献。",
+    "- 只输出 Markdown 正文。第一行必须是 `# 标题`，随后直接开始正文；不要输出前言、解释、字数统计或代码围栏。",
+  ];
+
+  const avoid = options.avoidTitles.map((title) => title.trim()).filter(Boolean).slice(0, 20);
+  if (avoid.length > 0) {
+    lines.push("", `已经有这些短篇，请换一个不同的角度或主题：${avoid.join("、")}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * 从模型输出里取标题与正文。没有 `# 标题` 时用主题兜底，
+ * 保证即使模型格式跑偏也能生成一篇可读的短篇，而不是直接失败。
+ */
+export function parseExploreEssay(raw: string, fallbackTopic: string): ExploreEssay {
+  const text = unwrapCodeFence(raw);
+  const heading = text.match(/^\s*#\s+(.+?)\s*$/m);
+  if (!heading) {
+    return {
+      title: fallbackTopic.trim() ? `探索：${fallbackTopic.trim()}` : "随机探索",
+      body: text,
+    };
+  }
+  const title = heading[1].replace(/\*\*|`/g, "").trim().slice(0, 100) || "随机探索";
+  const at = heading.index ?? 0;
+  const body = `${text.slice(0, at)}${text.slice(at + heading[0].length)}`.trim();
+  return { title, body };
+}
+
+export function renderExploreNote(essay: ExploreEssay, topic: string, at: number): string {
+  const source = topic.trim() || "随机探索";
+  return [
+    `# ${essay.title}`,
+    "",
+    `> 探索主题：${source} ｜ 生成于 ${formatDateTime(at)}`,
+    "",
+    essay.body.trim(),
+    "",
+  ].join("\n");
+}
+
+/** 短篇文件名：日期 + 时间 + 标题 slug，便于按时间排序且不会撞主题 */
+export function exploreDraftFileName(title: string, at: number): string {
+  const date = new Date(at);
+  const pad = (value: number): string => value.toString().padStart(2, "0");
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(
+    date.getHours(),
+  )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  return `${stamp}-${slugifyTitle(title, "探索")}.md`;
+}
+
+export function buildAskPrompt(title: string, body: string, questions: string[]): string {
+  return [
+    "你是一位耐心的老师。下面是一篇短篇和读者读完后的疑问，请逐一解答。",
+    "",
+    "要求：按题号分别回答，最多 3 条；语言通俗，必要时举一个生活中的例子；",
+    "问题超出短文范围时明确说明并作简短补充；不要寒暄，也不要复述整篇短文。",
+    "",
+    `【短篇】${title}`,
+    "",
+    clipBody(body),
+    "",
+    "【读者的疑问】",
+    ...questions.map((question, index) => `${index + 1}. ${question}`),
+  ].join("\n");
+}
+
+export function buildGrillPrompt(title: string, body: string): string {
+  return [
+    "你是一位严格的考官。根据下面的短篇，出不超过 3 道题，检查读者是否真的理解了。",
+    "",
+    "要求：题目要抓关键概念和容易误解的地方，不要问文中直接照抄的定义；",
+    "不要给出答案或提示；每题一行，用 `1. ` `2. ` `3. ` 编号，只输出题目本身。",
+    "",
+    `【短篇】${title}`,
+    "",
+    clipBody(body),
+  ].join("\n");
+}
+
+export function buildGrillEvaluatePrompt(
+  title: string,
+  body: string,
+  qa: ExploreQA[],
+): string {
+  return [
+    "你是一位严格的考官。请根据短篇逐题点评读者的作答。",
+    "",
+    "要求：最多 3 条，按题号；每条先给「通过 / 有遗漏 / 未掌握」的判断，再用一句话指出具体遗漏或纠正误解；",
+    "最后用不超过 30 字给出总体建议；不要把标准答案整段抄出来。",
+    "",
+    `【短篇】${title}`,
+    "",
+    clipBody(body),
+    "",
+    "【作答】",
+    ...qa.map(
+      (item, index) => `${index + 1}. 问：${item.question}\n   答：${item.answer || "（未作答）"}`,
+    ),
+  ].join("\n");
+}
+
+/**
+ * 把用户输入的一行一个问题 / 模型返回的编号题目规整成最多 3 条。
+ * 兼容 `-`、`1.`、`1、`、`1)`、`问题：` 与加粗前缀。
+ */
+export function parseQuestions(raw: string, limit = MAX_EXPLORE_QUESTIONS): string[] {
+  const result: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const question = line
+      .trim()
+      .replace(/^(?:[-*+]\s+|\d+[.、)]\s*)/, "")
+      .replace(/^\*\*[^*]{1,12}\*\*[：:]\s*/, "")
+      .replace(/^\*\*|\*\*$/g, "")
+      .trim();
+    if (!question) continue;
+    result.push(question);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+/** 复盘段落（幂等：每次按完整轮次重建） */
+export function renderExploreReview(rounds: ExploreRound[]): string {
+  const lines = [EXPLORE_REVIEW_MARKER, "", "## 学与问（探索闭环）", ""];
+  for (const [index, round] of rounds.entries()) {
+    const label = round.kind === "ask" ? "提问" : "拷打";
+    lines.push(`### 第 ${index + 1} 轮 · ${label}`, "");
+    for (const question of round.questions) lines.push(`- 问：${question}`);
+    if (round.answers.length > 0) {
+      lines.push("", "**我的作答**", "");
+      round.answers.forEach((answer, i) => {
+        lines.push(`${i + 1}. ${answer || "（未作答）"}`);
+      });
+    }
+    if (round.ai.trim()) {
+      lines.push("", `**AI ${round.kind === "ask" ? "解答" : "点评"}**`, "", round.ai.trim());
+    }
+    lines.push("");
+  }
+  return lines.join("\n").trimEnd();
+}
+
+/** 剥掉旧的复盘段落，只保留短篇原文 */
+export function stripExploreReview(content: string): string {
+  const index = content.lastIndexOf(EXPLORE_REVIEW_MARKER);
+  return (index >= 0 ? content.slice(0, index) : content).trimEnd();
+}
+
+/** 把全量问答复盘写回短篇；重复调用不会产生重复段落 */
+export function appendExploreReview(content: string, rounds: ExploreRound[]): string {
+  const base = stripExploreReview(content);
+  if (rounds.length === 0) return `${base}\n`;
+  return `${base}\n\n${renderExploreReview(rounds)}\n`;
+}
+
+/** 反序列化会话时校验 explore 元数据，坏数据直接丢掉而不是让右键菜单崩掉 */
+export function normalizeExploreMeta(value: unknown): ExploreMeta | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.path !== "string" || !data.path.trim() || hasParentSegment(data.path)) return null;
+  if (typeof data.title !== "string" || !data.title.trim()) return null;
+
+  const rounds: ExploreRound[] = [];
+  if (Array.isArray(data.rounds)) {
+    for (const item of data.rounds.slice(0, 50)) {
+      if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
+      const round = item as Record<string, unknown>;
+      if (round.kind !== "ask" && round.kind !== "grill") continue;
+      rounds.push({
+        kind: round.kind,
+        at: typeof round.at === "number" && Number.isFinite(round.at) ? round.at : 0,
+        questions: toStringArray(round.questions).slice(0, MAX_EXPLORE_QUESTIONS),
+        answers: toStringArray(round.answers).slice(0, MAX_EXPLORE_QUESTIONS),
+        ai: typeof round.ai === "string" ? round.ai : "",
+      });
+    }
+  }
+  const written =
+    typeof data.written === "number" && Number.isFinite(data.written)
+      ? Math.max(0, Math.min(rounds.length, Math.round(data.written)))
+      : 0;
+  return { path: data.path, title: data.title, rounds, written };
+}
+
+/** 分支 / 追加消息时复制一份，避免新会话与原会话共享 rounds 引用 */
+export function cloneExploreMeta(meta: ExploreMeta): ExploreMeta {
+  return {
+    path: meta.path,
+    title: meta.title,
+    written: meta.written,
+    rounds: meta.rounds.map((round) => ({
+      ...round,
+      questions: [...round.questions],
+      answers: [...round.answers],
+    })),
+  };
+}
+
+function toStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}

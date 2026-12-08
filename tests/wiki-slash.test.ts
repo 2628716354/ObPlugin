@@ -13,6 +13,11 @@ describe("Wiki 斜杠命令", () => {
       arg: "[[笔记]]",
     });
     expect(parseSlashCommand("/lint")).toEqual({ name: "lint", arg: "" });
+    expect(parseSlashCommand("/explore")).toEqual({ name: "explore", arg: "" });
+    expect(parseSlashCommand("/explore 量子纠缠")).toEqual({
+      name: "explore",
+      arg: "量子纠缠",
+    });
   });
 
   it("未知命令与普通文本返回 null", () => {
@@ -26,6 +31,7 @@ describe("Wiki 斜杠命令", () => {
       "ingest",
       "query",
       "lint",
+      "explore",
       "init",
     ]);
     for (const command of SLASH_COMMANDS) {

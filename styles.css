@@ -786,6 +786,18 @@
   background-color: var(--background-primary-alt, var(--background-secondary));
 }
 
+/* /explore 短篇：左侧强调色 + 右键提示 */
+.obplugin-chat-msg--explore {
+  border-left: 2px solid var(--interactive-accent);
+  cursor: context-menu;
+}
+
+.obplugin-chat-explore-badge {
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
 .obplugin-chat-role {
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
@@ -1373,6 +1385,26 @@
   justify-content: flex-end;
   gap: var(--size-4-2);
   margin-top: var(--size-4-3);
+}
+
+/* ask / grill me 的多行输入弹窗 */
+.obplugin-chat-questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.obplugin-chat-question-label {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+.obplugin-chat-question-field textarea {
+  width: 100%;
 }
 
 .obplugin-chat-branch-hint {

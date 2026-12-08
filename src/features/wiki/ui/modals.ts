@@ -52,6 +52,66 @@ export class TextPromptModal extends Modal {
   }
 }
 
+/** 一个待填写的问题输入项 */
+export interface QuestionField {
+  label: string;
+  placeholder?: string;
+}
+
+/** ask 提问 / grill me 作答共用的多行输入弹窗 */
+export class QuestionsModal extends Modal {
+  private readonly inputs: HTMLTextAreaElement[] = [];
+
+  constructor(
+    app: App,
+    private readonly options: {
+      heading: string;
+      hint: string;
+      fields: QuestionField[];
+      submitLabel: string;
+    },
+    private readonly onSubmit: (values: string[]) => void,
+  ) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.titleEl.setText(this.options.heading);
+    this.contentEl.createDiv({
+      cls: "obplugin-chat-branch-hint",
+      text: this.options.hint,
+    });
+
+    const list = this.contentEl.createDiv({ cls: "obplugin-chat-questions" });
+    for (const field of this.options.fields) {
+      const row = list.createDiv({ cls: "obplugin-chat-question-field" });
+      row.createDiv({ cls: "obplugin-chat-question-label", text: field.label });
+      const input = row.createEl("textarea", {
+        cls: "obplugin-textarea",
+        placeholder: field.placeholder ?? "",
+      });
+      this.inputs.push(input);
+    }
+
+    const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
+    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
+    const submit = actions.createEl("button", {
+      text: this.options.submitLabel,
+      cls: "mod-cta",
+    });
+    submit.addEventListener("click", () => {
+      this.onSubmit(this.inputs.map((input) => input.value));
+      this.close();
+    });
+
+    window.setTimeout(() => this.inputs[0]?.focus(), 0);
+  }
+
+  onClose(): void {
+    this.contentEl.empty();
+  }
+}
+
 /** 二次确认弹窗 */
 export class ConfirmModal extends Modal {
   private settled = false;

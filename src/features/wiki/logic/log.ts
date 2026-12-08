@@ -4,7 +4,14 @@
 
 export const LOG_HEADER = "# LLM Wiki 操作日志\n\n> 按时间顺序追加，自动生成。\n\n";
 
-export type WikiLogKind = "init" | "ingest" | "query" | "lint" | "archive" | "error";
+export type WikiLogKind =
+  | "init"
+  | "ingest"
+  | "query"
+  | "lint"
+  | "explore"
+  | "archive"
+  | "error";
 
 export function formatLogEntry(kind: WikiLogKind, message: string, at: number): string {
   return `- ${formatTime(at)} **${kind}** ${message}`;

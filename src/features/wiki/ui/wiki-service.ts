@@ -92,6 +92,41 @@ export class WikiService {
     return path;
   }
 
+  /** `<wikiRoot>/drafts` 下短篇的标题（文件名去 .md），供 `/explore` 随机选题避重 */
+  async listDraftTitles(): Promise<string[]> {
+    const base = wikiDir(this.root(), "drafts");
+    const files = await this.listMarkdown(base, 0);
+    return files.map(titleFromPath).sort((a, b) => a.localeCompare(b, "zh-CN"));
+  }
+
+  /** 校验短篇路径必须位于 `<wikiRoot>/drafts` 且以 .md 结尾 */
+  private draftPath(raw: string): string | null {
+    const path = normalizeVaultPath(raw);
+    if (!path.toLowerCase().endsWith(".md")) return null;
+    return isUnder(wikiDir(this.root(), "drafts"), path) ? path : null;
+  }
+
+  async draftExists(path: string): Promise<boolean> {
+    const safe = this.draftPath(path);
+    if (!safe) throw new Error("短篇路径不合法，必须位于 drafts 目录下");
+    return await this.app.vault.adapter.exists(safe);
+  }
+
+  /** 文件不存在返回 null；读取失败原样抛错，避免把用户改过的内容当成空文件覆盖 */
+  async readDraft(path: string): Promise<string | null> {
+    const safe = this.draftPath(path);
+    if (!safe) throw new Error("短篇路径不合法，必须位于 drafts 目录下");
+    if (!(await this.app.vault.adapter.exists(safe))) return null;
+    return await this.app.vault.adapter.read(safe);
+  }
+
+  async writeDraft(path: string, content: string): Promise<void> {
+    const safe = this.draftPath(path);
+    if (!safe) throw new Error("短篇路径不合法，必须位于 drafts 目录下");
+    await this.ensureParent(safe);
+    await this.app.vault.adapter.write(safe, content);
+  }
+
   async listPages(): Promise<WikiPage[]> {
     const base = wikiDir(this.root(), "wiki");
     const files = await this.listMarkdown(base, 0);
