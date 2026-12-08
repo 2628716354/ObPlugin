@@ -520,6 +520,12 @@
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   background-color: var(--background-primary);
+  transition: transform 130ms ease, opacity 130ms ease;
+}
+
+/* FLIP 预览：先无动画地把行放回旧位置，下一帧再滑到新位置 */
+.obplugin-slash-pref-row.is-flipping {
+  transition: none;
 }
 
 .obplugin-slash-pref-row.is-hidden .obplugin-slash-pref-text {
@@ -528,24 +534,7 @@
 
 .obplugin-slash-pref-row.is-dragging {
   opacity: 0.5;
-}
-
-.obplugin-slash-pref-row.is-drop-before::before,
-.obplugin-slash-pref-row.is-drop-after::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  height: 2px;
-  background-color: var(--interactive-accent);
-}
-
-.obplugin-slash-pref-row.is-drop-before::before {
-  top: -4px;
-}
-
-.obplugin-slash-pref-row.is-drop-after::after {
-  bottom: -4px;
+  border-color: var(--interactive-accent);
 }
 
 .obplugin-slash-drag {

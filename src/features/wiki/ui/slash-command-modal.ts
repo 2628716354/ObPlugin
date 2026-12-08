@@ -24,9 +24,8 @@ export class SlashCommandModal extends Modal {
   private readonly rows: CommandRow[] = [];
   private listEl!: HTMLElement;
   private dragging: HTMLElement | null = null;
-  /** 上一次绘制的插入位置；位置没变就不改 DOM，减少拖拽时的闪烁 */
-  private dropTarget: HTMLElement | null = null;
-  private dropAfter = false;
+  /** 上一次预览时拖拽行落在数组中的位置；位置没变就不动 DOM */
+  private dropIndex = -1;
 
   constructor(
     app: App,
@@ -72,7 +71,7 @@ export class SlashCommandModal extends Modal {
     this.listEl.empty();
     this.rows.length = 0;
     this.dragging = null;
-    this.dropTarget = null;
+    this.dropIndex = -1;
     for (const name of prefs.order) {
       const info = SLASH_COMMANDS.find((command) => command.name === name);
       if (info) {
@@ -137,26 +136,26 @@ export class SlashCommandModal extends Modal {
       if (!this.dragging || this.dragging === row) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+
+      // 在「不含拖拽行」的列表里算出落点，直接把拖拽行移过去做实时预览
+      const others = this.rows.filter((item) => item.el !== this.dragging);
+      const target = others.findIndex((item) => item.el === row);
+      if (target < 0) return;
       const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
-      if (this.dropTarget === row && this.dropAfter === after) return;
-      this.dropTarget = row;
-      this.dropAfter = after;
-      // 先清掉其它行的指示线，避免快速移动时残留多条造成闪烁
-      this.clearDropMarkers();
-      row.toggleClass("is-drop-before", !after);
-      row.toggleClass("is-drop-after", after);
-    });
-    row.addEventListener("dragleave", (event) => {
-      // 在父子元素之间移动也会触发 dragleave，只有真正离开这一行才清标记
-      if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
-      if (this.dropTarget === row) this.dropTarget = null;
-      row.removeClass("is-drop-before", "is-drop-after");
+      const insertAt = target + (after ? 1 : 0);
+      if (insertAt === this.dropIndex) return;
+      this.dropIndex = insertAt;
+
+      const before = new Map(
+        this.rows.map((item) => [item.el, item.el.getBoundingClientRect()] as const),
+      );
+      this.listEl.insertBefore(this.dragging, others[insertAt]?.el ?? null);
+      this.syncRowsFromDom();
+      this.animateFrom(before);
     });
     row.addEventListener("drop", (event) => {
       event.preventDefault();
-      if (!this.dragging || this.dragging === row) return;
-      const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
-      this.listEl.insertBefore(this.dragging, after ? row.nextSibling : row);
+      // 顺序在 dragover 里已经预览到位，这里只收尾
       this.endDrag();
     });
   }
@@ -172,15 +171,31 @@ export class SlashCommandModal extends Modal {
     }
   }
 
-  private clearDropMarkers(): void {
-    for (const row of this.rows) row.el.removeClass("is-drop-before", "is-drop-after");
+  /** FLIP：让其它行从旧位置平滑滑到新位置，而不是瞬间跳变 */
+  private animateFrom(before: Map<HTMLElement, DOMRect>): void {
+    const moved: HTMLElement[] = [];
+    for (const row of this.rows) {
+      const previous = before.get(row.el);
+      if (!previous) continue;
+      const delta = previous.top - row.el.getBoundingClientRect().top;
+      if (Math.abs(delta) < 1) continue;
+      row.el.addClass("is-flipping");
+      row.el.style.transform = `translateY(${delta}px)`;
+      moved.push(row.el);
+    }
+    if (moved.length === 0) return;
+    requestAnimationFrame(() => {
+      for (const el of moved) {
+        el.removeClass("is-flipping");
+        el.style.transform = "";
+      }
+    });
   }
 
   private endDrag(): void {
     this.dragging?.removeClass("is-dragging");
     this.dragging = null;
-    this.dropTarget = null;
-    this.clearDropMarkers();
+    this.dropIndex = -1;
     this.syncRowsFromDom();
   }
 
@@ -201,9 +216,13 @@ export class SlashCommandModal extends Modal {
     if (index < 0) return;
     const target = index + delta;
     if (target < 0 || target >= this.rows.length) return;
+    const before = new Map(
+      this.rows.map((item) => [item.el, item.el.getBoundingClientRect()] as const),
+    );
     const sibling = this.rows[target].el;
     this.listEl.insertBefore(el, delta < 0 ? sibling : sibling.nextSibling);
     this.syncRowsFromDom();
+    this.animateFrom(before);
   }
 
   private async save(): Promise<void> {
