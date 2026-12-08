@@ -13,16 +13,16 @@ import { wikiSettingsCard } from "./settings-card";
 /** Obsidian 无法注销已注册的视图，全生命周期只注册一次 */
 let viewRegistered = false;
 
-/** 回滚最近一次 ingest：恢复 Wiki 路径，并删除当时新建的页面（仅桌面端 + Git 仓库） */
-async function rollbackLastIngest(plugin: FeatureHost): Promise<void> {
+/** 回滚最近一次 Wiki 指令（ingest / lint / init）：恢复 Wiki 路径，并删除当时新建的页面（仅桌面端 + Git 仓库） */
+async function rollbackLastWikiChange(plugin: FeatureHost): Promise<void> {
   const record = await readLastIngest(plugin.app, plugin.manifest.id);
   if (!record) {
-    new Notice("没有可回滚的 ingest 快照（需要 Vault 是 Git 仓库，且最近一次 ingest 有改动）", 8000);
+    new Notice("没有可回滚的 Wiki 快照（需要 Vault 是 Git 仓库，且最近一次指令有改动）", 8000);
     return;
   }
   const git = VaultGit.detect(record.base || resolveBasePath(plugin.app));
   if (!git) {
-    new Notice("Vault 不是 Git 仓库，无法回滚 ingest", 8000);
+    new Notice("Vault 不是 Git 仓库，无法回滚 Wiki 指令", 8000);
     return;
   }
   try {
@@ -31,7 +31,7 @@ async function rollbackLastIngest(plugin: FeatureHost): Promise<void> {
     const wiki = new WikiService(plugin.app, () => plugin.settings.llm.wikiRoot);
     await wiki.refreshIndex();
     new Notice(
-      `已回滚最近一次 ingest：恢复 ${restored} 个路径，删除 ${removed} 个新建页面。`,
+      `已回滚最近一次 Wiki 指令（${record.label}）：恢复 ${restored} 个路径，删除 ${removed} 个新建页面。`,
       10000,
     );
   } catch (error) {
@@ -70,9 +70,10 @@ function register(plugin: FeatureHost): FeatureRegistration {
   });
   const ribbon = plugin.addRibbonIcon("message-square", "LLM 对话", () => void openLlmChat(plugin));
   const rollback = plugin.addCommand({
+    // id 保持不变，兼容用户已绑定的快捷键
     id: "rollback-last-ingest",
-    name: "回滚最近一次 ingest",
-    callback: () => void rollbackLastIngest(plugin),
+    name: "回滚最近一次 Wiki 指令",
+    callback: () => void rollbackLastWikiChange(plugin),
   });
 
   return {

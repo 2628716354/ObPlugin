@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { lintWiki } from "../src/features/wiki/logic/lint";
+import { buildLintPrompt } from "../src/features/wiki/logic/lint-agent";
+import { findFrontmatterLinks, removeFrontmatterKeys } from "../src/features/wiki/logic/tags";
+
+const clipped = [
+  "---",
+  "title: 一线大厂的Git规范",
+  'author: "[[苏三说技术]]"',
+  "source: https://juejin.cn/post/777",
+  "tags: [clippings]",
+  "---",
+  "# 一线大厂的Git规范",
+  "",
+  "正文 [[相关笔记]]。",
+].join("\n");
+
+describe("frontmatter 属性链接", () => {
+  it("识别 author 里的 wiki 链接", () => {
+    expect(findFrontmatterLinks(clipped)).toEqual([
+      { key: "author", target: "苏三说技术", raw: "[[苏三说技术]]" },
+    ]);
+  });
+
+  it("正文里的 wiki 链接不算属性链接", () => {
+    expect(findFrontmatterLinks("# T\n\n[[相关笔记]]")).toEqual([]);
+  });
+
+  it("支持 YAML 块列表与别名锚点", () => {
+    const content = ["---", "author:", '  - "[[作者A|别名]]"', "---", "# T"].join("\n");
+    expect(findFrontmatterLinks(content)).toEqual([
+      { key: "author", target: "作者A", raw: "[[作者A|别名]]" },
+    ]);
+  });
+
+  it("删除 author 属性但保留其它键与正文", () => {
+    const after = removeFrontmatterKeys(clipped, ["author"]);
+    expect(after).toContain("title: 一线大厂的Git规范");
+    expect(after).toContain("source: https://juejin.cn/post/777");
+    expect(after).toContain("tags: [clippings]");
+    expect(after).not.toContain("author");
+    expect(after).toContain("正文 [[相关笔记]]。");
+  });
+
+  it("删除后 frontmatter 为空时移除整块", () => {
+    const content = ["---", "author: [[作者]]", "---", "# T", "正文"].join("\n");
+    expect(removeFrontmatterKeys(content, ["author"])).toBe("# T\n正文");
+  });
+
+  it("没有匹配属性时原样返回", () => {
+    expect(removeFrontmatterKeys(clipped, ["creator"])).toBe(clipped);
+  });
+});
+
+describe("lint 检查属性链接", () => {
+  it("报告 author 链接", () => {
+    const issues = lintWiki([{ path: "AWiki/wiki/git.md", content: clipped }]);
+    expect(issues.some((issue) => issue.kind === "frontmatter-link" && issue.key === "author")).toBe(
+      true,
+    );
+  });
+
+  it("提示词包含全量目录与禁止属性链接的约束", () => {
+    const prompt = buildLintPrompt({
+      root: "AWiki",
+      pages: [
+        {
+          path: "AWiki/wiki/git.md",
+          title: "Git 规范",
+          tags: ["clippings"],
+          body: "# Git 规范\n\n正文",
+        },
+      ],
+      issues: [],
+      index: "",
+      maxTags: 5,
+    });
+    expect(prompt).toContain("页面目录");
+    expect(prompt).toContain("重点页面正文节选");
+    expect(prompt).toContain("frontmatter 的 author");
+  });
+
+  it("问题页优先获得正文节选", () => {
+    const prompt = buildLintPrompt({
+      root: "",
+      pages: [
+        { path: "wiki/a.md", title: "A", tags: [], body: "# A\n\n正常页面" },
+        { path: "wiki/b.md", title: "B", tags: [], body: "# B\n\n有问题的页面" },
+      ],
+      issues: [{ kind: "empty-page", path: "wiki/b.md", detail: "页面内容为空" }],
+      index: "",
+      maxTags: 5,
+    });
+    expect(prompt.indexOf("wiki/b.md")).toBeLessThan(prompt.indexOf("### wiki/a.md"));
+  });
+});

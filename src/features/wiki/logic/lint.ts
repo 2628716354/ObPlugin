@@ -3,7 +3,7 @@
  * 纯函数，输入是页面路径与内容，不读文件系统。
  */
 import { normalizeVaultPath } from "./paths";
-import { parseFrontmatterTags } from "./tags";
+import { findFrontmatterLinks, parseFrontmatterTags } from "./tags";
 
 export interface LintPage {
   path: string;
@@ -16,12 +16,15 @@ export type LintIssueKind =
   | "duplicate-title"
   | "empty-page"
   | "invalid-tag"
-  | "duplicate-tag";
+  | "duplicate-tag"
+  | "frontmatter-link";
 
 export interface LintIssue {
   kind: LintIssueKind;
   path: string;
   detail: string;
+  /** frontmatter-link：出问题的属性名 */
+  key?: string;
 }
 
 const LINK_PATTERN = /!?\[\[([^\]]+)\]\]/g;
@@ -92,6 +95,19 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
       issues.push({ kind: "duplicate-tag", path, detail: `标签重复：${tag}` });
     }
 
+    const seenLinks = new Set<string>();
+    for (const link of findFrontmatterLinks(page.content)) {
+      const id = `${link.key}:${link.target}`;
+      if (seenLinks.has(id)) continue;
+      seenLinks.add(id);
+      issues.push({
+        kind: "frontmatter-link",
+        path,
+        key: link.key,
+        detail: `属性 ${link.key} 含 wiki 链接「${link.target}」，会在关系图谱里生成孤立节点`,
+      });
+    }
+
     for (const target of linkTargets(body)) {
       // 附件/图片链接不参与页面断链检查
       if (FILE_EXTENSION.test(target) && !target.toLowerCase().endsWith(".md")) continue;
@@ -119,7 +135,7 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
 
 export function formatLintReport(issues: LintIssue[]): string {
   if (issues.length === 0) {
-    return "Wiki 体检通过：未发现断链、缺标题、重复标题、空页面或标签问题。";
+    return "Wiki 体检通过：未发现断链、缺标题、重复标题、空页面、标签或属性链接问题。";
   }
   const lines = [`Wiki 体检：共 ${issues.length} 个问题`, ""];
   for (const issue of issues) {

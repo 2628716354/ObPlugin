@@ -90,6 +90,7 @@ import {
 } from "../logic/paths";
 import { buildLintPrompt, parseLintPlan } from "../logic/lint-agent";
 import { selectQueryContext } from "../logic/query";
+import { removeFrontmatterKeys } from "../logic/tags";
 import {
   parseSlashCommand,
   visibleSlashCommands,
@@ -139,8 +140,8 @@ interface SessionStats {
   durationMs?: number;
 }
 
-/** 一次 ingest 的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
-interface PendingIngestSnapshot {
+/** 一次 Wiki 指令的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
+interface PendingWikiSnapshot {
   id: string;
   git: VaultGit;
   base: string;
@@ -187,7 +188,7 @@ export class LlmChatView extends ItemView {
   private archiving = false;
   /** 批量/单篇 ingest 进行中，避免并发请求或重复触发 */
   private ingesting = false;
-  /** Vault 不是 Git 仓库的提示只在首次 ingest 时弹一次，避免每次打扰 */
+  /** Vault 不是 Git 仓库的提示只弹一次，避免每次打扰 */
   private gitHintShown = false;
   /** 消息内容 → 本次 ingest 各页面改动（仅内存，重开面板后不再提供） */
   private ingestChanges = new Map<string, IngestChange[]>();
@@ -1153,6 +1154,7 @@ export class LlmChatView extends ItemView {
     prompt: string,
     backendId = this.currentBackendId(),
     onProgress?: (status: string) => void,
+    maxTokens?: number,
   ): Promise<string> {
     const llm = this.plugin.settings.llm;
     const backend = parseBackendId(backendId);
@@ -1177,7 +1179,8 @@ export class LlmChatView extends ItemView {
         apiKey: api.key,
         baseUrl: api.api.baseUrl.trim(),
         temperature: 0.3,
-        maxTokens: Math.min(llm.maxTokens, 4096),
+        // 批量任务可显式放宽；普通对话仍沿用原来的 4096 上限
+        maxTokens: maxTokens ?? Math.min(llm.maxTokens, 4096),
       })) {
         if (event.type === "text") text += event.text;
         else if (event.type === "error") throw new Error(event.message);
@@ -1241,24 +1244,27 @@ export class LlmChatView extends ItemView {
     this.renderAll();
 
     if (command.name === "init") {
+      let snapshot: PendingWikiSnapshot | null = null;
+      let message = "";
       try {
+        snapshot = await this.beginWikiSnapshot("初始化");
         const result = await this.wiki.ensure();
         await this.wiki.appendLog("init", `初始化完成，新建 ${result.created.length} 项`);
-        this.finishLocal(
-          session,
-          [
-            "Wiki 已初始化。",
-            "",
-            `- 根目录：\`${this.wiki.root() || "Vault 根目录"}\``,
-            `- 子目录：${Object.values(WIKI_DIRS).join(" / ")}`,
-            `- 新建：${result.created.length} 项`,
-            `- 已存在跳过：${result.skipped.length} 项`,
-            "",
-            "接下来把素材放进 raw，用 `/ingest` 批量整理，或 `/query 问题` 提问。",
-          ].join("\n"),
-        );
+        message = [
+          "Wiki 已初始化。",
+          "",
+          `- 根目录：\`${this.wiki.root() || "Vault 根目录"}\``,
+          `- 子目录：${Object.values(WIKI_DIRS).join(" / ")}`,
+          `- 新建：${result.created.length} 项`,
+          `- 已存在跳过：${result.skipped.length} 项`,
+          "",
+          "接下来把素材放进 raw，用 `/ingest` 批量整理，或 `/query 问题` 提问。",
+        ].join("\n");
       } catch (error) {
-        this.finishLocal(session, `初始化失败：${errorMessage(error)}`);
+        message = `初始化失败：${errorMessage(error)}`;
+      } finally {
+        await this.finishWikiSnapshot(snapshot, message);
+        this.finishLocal(session, message);
       }
       return;
     }
@@ -1298,17 +1304,17 @@ export class LlmChatView extends ItemView {
       return;
     }
     this.ingesting = true;
-    let snapshot: PendingIngestSnapshot | null = null;
+    let snapshot: PendingWikiSnapshot | null = null;
     let message: ChatMessage | null = null;
     try {
       await this.wiki.ensure();
-      snapshot = await this.beginIngestSnapshot(arg.trim() || "批量素材");
+      snapshot = await this.beginWikiSnapshot(arg.trim() || "批量素材");
       if (!snapshot && !this.gitHintShown) {
         const base = resolveBasePath(this.app);
         if (base && !VaultGit.detect(base)) {
           this.gitHintShown = true;
           new Notice(
-            "Vault 不是 Git 仓库，本次 ingest 不会记录回滚快照。在库根执行 git init 后即可启用。",
+            "Vault 不是 Git 仓库，本次操作不会记录回滚快照。在库根执行 git init 后即可启用。",
             8000,
           );
         }
@@ -1316,7 +1322,7 @@ export class LlmChatView extends ItemView {
       message = await this.ingestCore(session, arg);
     } finally {
       // 等历史记录落盘后再重绘，保证「查看改动」按钮立即出现
-      await this.finishIngestSnapshot(snapshot, message?.content ?? "");
+      await this.finishWikiSnapshot(snapshot, message?.content ?? "");
       this.ingesting = false;
     }
     if (message) {
@@ -1325,26 +1331,30 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  /** ingest 前：提交 wiki 相关路径并记录 hash（Vault 不是 Git 仓库时返回 null） */
-  private async beginIngestSnapshot(label: string): Promise<PendingIngestSnapshot | null> {
+  /** 指令执行前：提交 wiki 相关路径并记录 hash（Vault 不是 Git 仓库时返回 null） */
+  private async beginWikiSnapshot(
+    label: string,
+    readyBefore?: Record<string, string>,
+  ): Promise<PendingWikiSnapshot | null> {
     try {
       const base = resolveBasePath(this.app);
       const git = VaultGit.detect(base);
       if (!git) return null;
-      const before = await this.wiki.snapshotPages();
+      // 调用方已经读过页面时直接复用，避免为快照再扫一遍整个 Wiki
+      const before = readyBefore ?? (await this.wiki.snapshotPages());
       const paths = wikiSnapshotPaths(this.wiki.root());
-      const preHash = git.commitPaths(paths, `obplugin: ingest 前快照（${label}）`);
+      const preHash = git.commitPaths(paths, `obplugin: 操作前快照（${label}）`);
       if (!preHash) return null;
       return { id: makeIngestId(), git, base, paths, label, preHash, before };
     } catch (error) {
-      console.warn("[obplugin] 创建 ingest 快照失败", error);
+      console.warn("[obplugin] 创建 Wiki 快照失败", error);
       return null;
     }
   }
 
-  /** ingest 后：再次提交并写入快照记录，供回滚与「查看改动」使用 */
-  private async finishIngestSnapshot(
-    pending: PendingIngestSnapshot | null,
+  /** 指令执行后：再次提交并写入快照记录，供回滚与「查看改动」使用 */
+  private async finishWikiSnapshot(
+    pending: PendingWikiSnapshot | null,
     message: string,
   ): Promise<void> {
     if (!pending) return;
@@ -1352,7 +1362,7 @@ export class LlmChatView extends ItemView {
       const after = await this.wiki.snapshotPages();
       const diff = diffPageSnapshots(pending.before, after);
       const postHash =
-        pending.git.commitPaths(pending.paths, `obplugin: ingest 后快照（${pending.label}）`) ??
+        pending.git.commitPaths(pending.paths, `obplugin: 操作后快照（${pending.label}）`) ??
         pending.preHash;
       if (postHash === pending.preHash) return;
 
@@ -1371,9 +1381,9 @@ export class LlmChatView extends ItemView {
       };
       await writeLastIngest(this.app, this.plugin.manifest.id, record);
       this.ingestHistory = await appendIngestHistory(this.app, this.plugin.manifest.id, record);
-      new Notice("已记录 ingest 快照，可执行「回滚最近一次 ingest」撤销", 5000);
+      new Notice("已记录 Wiki 快照，可执行「回滚最近一次 Wiki 指令」撤销", 5000);
     } catch (error) {
-      console.warn("[obplugin] 保存 ingest 快照失败", error);
+      console.warn("[obplugin] 保存 Wiki 快照失败", error);
     }
   }
 
@@ -2012,7 +2022,7 @@ export class LlmChatView extends ItemView {
     }
   }
 
-  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认） */
+  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认，前后记录快照） */
   private async runLint(session: ChatSession): Promise<void> {
     if (this.ingesting) {
       new Notice("正在处理 Wiki 任务，请稍候", 2500);
@@ -2029,13 +2039,15 @@ export class LlmChatView extends ItemView {
     }
     this.renderMessages();
 
+    let snapshot: PendingWikiSnapshot | null = null;
     try {
-      const { issues, report } = await this.wiki.lint();
-      const pages = await this.wiki.listPages();
+      // 一次读盘同时完成本地检查与快照，避免重复扫描整个 Wiki
+      const { issues, report, pages } = await this.wiki.lint();
       if (pages.length === 0) {
         progress.content = report;
         return;
       }
+      snapshot = await this.beginWikiSnapshot("全局体检", snapshotOf(pages));
 
       let index = "";
       try {
@@ -2061,8 +2073,13 @@ export class LlmChatView extends ItemView {
       });
 
       this.setPending("正在进行全局体检");
-      const text = await this.requestText(prompt, this.currentBackendId(), (status) =>
-        this.setPending(status),
+      // 体检要输出完整页面内容，放宽输出上限，避免长结果被截断后反复重试
+      const maxTokens = Math.max(8192, Math.min(this.plugin.settings.llm.maxTokens, 32768));
+      const text = await this.requestText(
+        prompt,
+        this.currentBackendId(),
+        (status) => this.setPending(status),
+        maxTokens,
       );
       const plan = parseLintPlan(
         text,
@@ -2077,23 +2094,52 @@ export class LlmChatView extends ItemView {
       }
 
       const beforeByPath = new Map(pages.map((page) => [page.path, page.content]));
-      const changes = plan.pages.map((page) =>
+      // author 等属性里的 [[wiki 链接]] 会生成关系图谱孤立节点：
+      // 这是确定性修复，不依赖 AI 是否返回了该页
+      const linkPaths = new Set(
+        issues.filter((issue) => issue.kind === "frontmatter-link").map((issue) => issue.path),
+      );
+      const authorKeys = ["author", "authors", "creator"];
+      const appliedPages = plan.pages.map((page) =>
+        linkPaths.has(page.path)
+          ? { ...page, content: removeFrontmatterKeys(page.content, authorKeys) }
+          : page,
+      );
+      for (const path of linkPaths) {
+        if (appliedPages.some((page) => page.path === path)) continue;
+        const before = beforeByPath.get(path);
+        if (!before) continue;
+        const after = removeFrontmatterKeys(before, authorKeys);
+        if (after === before) continue;
+        const page = pages.find((item) => item.path === path);
+        appliedPages.push({
+          path,
+          title: page?.title ?? titleFromPath(path),
+          content: after,
+          tags: page?.tags ?? [],
+        });
+      }
+
+      const changes = appliedPages.map((page) =>
         changeOf(page.path, beforeByPath.get(page.path) ?? "", page.content),
       );
-      if (plan.pages.length > 0) await this.wiki.writePages(plan.pages, false);
+      if (appliedPages.length > 0) await this.wiki.writePages(appliedPages, false);
       if (plan.delete.length > 0) await this.wiki.deletePages(plan.delete);
-      if (plan.pages.length > 0 || plan.delete.length > 0) await this.wiki.refreshIndex();
+      if (appliedPages.length > 0 || plan.delete.length > 0) await this.wiki.refreshIndex();
       await this.wiki.appendLog(
         "lint",
-        `全局体检：更新 ${plan.pages.length} 页，删除 ${plan.delete.length} 页`,
+        `全局体检：更新 ${appliedPages.length} 页，删除 ${plan.delete.length} 页`,
       );
 
       const lines = [plan.summary || "全局体检完成。", ""];
-      lines.push(issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题等问题。", "");
-      if (plan.pages.length > 0) {
+      lines.push(
+        issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题、属性链接等问题。",
+        "",
+      );
+      if (appliedPages.length > 0) {
         const stats = new Map(changes.map((change) => [change.path, change]));
         lines.push("调整的页面：");
-        for (const page of plan.pages) {
+        for (const page of appliedPages) {
           lines.push(
             `- [[${page.path.replace(/\.md$/i, "")}|${page.title}]]（更新）${formatChangeStat(stats.get(page.path))}`,
           );
@@ -2105,7 +2151,7 @@ export class LlmChatView extends ItemView {
         lines.push(...plan.delete.map((path) => `- \`${path}\``));
         lines.push("");
       }
-      if (plan.pages.length === 0 && plan.delete.length === 0) {
+      if (appliedPages.length === 0 && plan.delete.length === 0) {
         lines.push("本次没有需要修改的页面。");
       }
       progress.content = lines.join("\n").trim();
@@ -2113,6 +2159,8 @@ export class LlmChatView extends ItemView {
     } catch (error) {
       progress.content = `全局体检失败：${errorMessage(error)}`;
     } finally {
+      // 等快照记录落盘后再重绘，保证「查看改动」按钮立即出现
+      await this.finishWikiSnapshot(snapshot, progress.content);
       this.clearPending();
       this.ingesting = false;
       this.renderMessages();

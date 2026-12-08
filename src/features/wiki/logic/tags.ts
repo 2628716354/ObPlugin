@@ -108,6 +108,73 @@ export function splitFrontmatter(content: string): FrontmatterSplit {
   return { frontmatter: match[1], body: content.slice(match[0].length) };
 }
 
+/** frontmatter 属性里的 wiki 链接：会被 Obsidian 解析成关系图谱节点 */
+export interface FrontmatterLink {
+  key: string;
+  /** 去掉别名与锚点后的目标名 */
+  target: string;
+  raw: string;
+}
+
+const FRONTMATTER_LINK_PATTERN = /!?\[\[([^\]]+)\]\]/g;
+
+/**
+ * 收集 frontmatter 属性值中的 `[[wiki 链接]]`。
+ * 这类链接（常见是 author）会在关系图谱里生成一个虚接作者的孤立节点。
+ */
+export function findFrontmatterLinks(content: string): FrontmatterLink[] {
+  const { frontmatter } = splitFrontmatter(content);
+  if (frontmatter === null) return [];
+
+  const result: FrontmatterLink[] = [];
+  let currentKey = "";
+  const scan = (value: string): void => {
+    FRONTMATTER_LINK_PATTERN.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = FRONTMATTER_LINK_PATTERN.exec(value)) !== null) {
+      const target = match[1].split("|")[0].split("#")[0].trim();
+      if (target) result.push({ key: currentKey, target, raw: match[0] });
+    }
+  };
+
+  for (const line of frontmatter.split(/\r?\n/)) {
+    const pair = line.match(/^([A-Za-z_][\w-]*)\s*:\s*(.*)$/);
+    if (pair) {
+      currentKey = pair[1];
+      scan(pair[2]);
+      continue;
+    }
+    const item = line.match(/^\s+-\s+(.*)$/);
+    if (item && currentKey) scan(item[1]);
+  }
+  return result;
+}
+
+/** 删除 frontmatter 中指定的属性（含其 YAML 块列表），保留其它键与正文 */
+export function removeFrontmatterKeys(content: string, keys: string[]): string {
+  if (keys.length === 0) return content;
+  const { frontmatter, body } = splitFrontmatter(content);
+  if (frontmatter === null) return content;
+
+  const targets = new Set(keys.map((key) => key.toLowerCase()));
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of frontmatter.split(/\r?\n/)) {
+    const pair = line.match(/^([A-Za-z_][\w-]*)\s*:/);
+    if (pair) {
+      skipping = targets.has(pair[1].toLowerCase());
+      if (!skipping) kept.push(line);
+      continue;
+    }
+    if (skipping && /^\s+-\s+/.test(line)) continue;
+    skipping = false;
+    kept.push(line);
+  }
+  while (kept.length > 0 && !kept[kept.length - 1].trim()) kept.pop();
+  if (kept.length === 0) return body;
+  return `---\n${kept.join("\n")}\n---\n${body}`;
+}
+
 /** 不合规原因；合规返回 null */
 function invalidTagReason(raw: string): string | null {
   const trimmed = raw.trim();

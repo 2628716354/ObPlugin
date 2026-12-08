@@ -206,10 +206,11 @@ export class WikiService {
     return listAllTags(await this.listPages());
   }
 
-  async lint(): Promise<{ issues: LintIssue[]; report: string }> {
+  /** 一次读盘同时完成本地检查；返回 pages 供调用方复用，避免重复扫描整个 Wiki */
+  async lint(): Promise<{ issues: LintIssue[]; report: string; pages: WikiPage[] }> {
     const pages = await this.listPages();
     const issues = lintWiki(pages.map((page) => ({ path: page.path, content: page.content })));
-    return { issues, report: formatLintReport(issues) };
+    return { issues, report: formatLintReport(issues), pages };
   }
 
   async appendLog(kind: WikiLogKind, message: string): Promise<void> {

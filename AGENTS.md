@@ -8,8 +8,7 @@
 
 - Obsidian 插件，`manifest.json` 的 `id = obplugin`，显示名 `★ ObPlugin`，`minAppVersion = 1.7.0`（PDF 书签需 Chromium 126+ / Obsidian 1.7+）
 - 双仓库：Gitee `goodzs/ObPlugin`（origin，主）、GitHub `2628716354/ObPlugin`（github，供 BRAT 安装）
-- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用、回复状态条（吞吐 / 缓存命中率 / 上下文占比）、会话归档（总结精华写入 `wikiRoot/raw/` 并新开会话）；可切换到 **ACP 代理**（仅桌面端）：读写文件、终端命令、权限确认、diff 预览、审计日志、计划同步待办）；**LLM Wiki**（对话面板内 `/ingest`（不带参数批量整理 raw，处理完移到 legacy）、`/query`、`/lint`（本地检查 + AI 全局整理）、`/explore [主题]`（写短篇到 drafts，右键消息 ask 提问 → grill me 拷打（每轮 ≤3 题）→ 写回短篇，形成吸收-验证-内化-迭代闭环）、`/init` 斜杠命令，页面/索引/标签索引/日志/待办落在 `wikiRoot`（raw/wiki/drafts/legacy 四个子目录固定），ingest 可自动生成标签写入 frontmatter；ACP 后端走代理直写（代理自己读 raw、读写 wiki 页面，不传正文要 JSON），直连保持 JSON；Vault 是 Git 仓库时 ingest 前后自动快照，支持命令回滚最近一次 ingest）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本
-- 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
+- 功能：导出当前笔记为 **DOCX**（图片内嵌、Word 真编号列表）/ **PDF**（Chromium printToPDF + h1~h6 原生书签）/ **EPUB**（递归收录 `[[笔记]]`、`![[笔记]]`、`[文字](笔记.md)` 指向的子笔记合并成一本书，图片内嵌、全标题目录）；**LLM 对话**（右侧边栏，OpenAI 兼容 / Anthropic 直连流式输出，会话管理、上下文预算、@笔记引用、回复状态条（吞吐 / 缓存命中率 / 上下文占比）、会话归档（总结精华写入 `wikiRoot/raw/` 并新开会话）；可切换到 **ACP 代理**（仅桌面端）：读写文件、终端命令、权限确认、diff 预览、审计日志、计划同步待办）；**LLM Wiki**（对话面板内 `/ingest`（不带参数批量整理 raw，处理完移到 legacy）、`/query`、`/lint`（本地检查 + AI 全局整理，自动清理 author 等属性里的 wiki 链接以免污染关系图谱）、`/explore [主题]`（写短篇到 drafts，右键消息 ask 提问 → grill me 拷打（每轮 ≤3 题）→ 写回短篇，形成吸收-验证-内化-迭代闭环）、`/init` 斜杠命令，页面/索引/标签索引/日志/待办落在 `wikiRoot`（raw/wiki/drafts/legacy 四个子目录固定），ingest 可自动生成标签写入 frontmatter；ACP 后端走代理直写（代理自己读 raw、读写 wiki 页面，不传正文要 JSON），直连保持 JSON；Vault 是 Git 仓库时 ingest / lint / init 执行前后都自动快照，支持命令回滚最近一次 Wiki 指令）；设置面板内检查更新与一键自更新（只重载本插件）；渲染层支持 GFM 任务列表 / 脚注 / 引用式链接、Obsidian 的 `==高亮==` 与 `%%注释%%`、块级 HTML 保留文字，不静默丢文本- 参考环境：Obsidian 1.15.1 / Electron 43.8.9 / Chromium 150
 
 ## 2. 开发与发版流程（核心）
 
@@ -86,12 +85,12 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **Wiki 目录硬约束**：素材只从 `<wikiRoot>/raw` 读；`/ingest` 不带参数批量处理 raw 内所有 `.md`（含子目录），AI 页面只写 `<wikiRoot>/wiki`，归档只写 `raw/`；`drafts/` 原则上留给人，**唯一例外是 `/explore`**：它把生成的短篇与问答复盘写进 drafts，其余系统流程不碰该目录。处理成功的源文件移到 `legacy/YYYY-MM/`（保留原文件名，重名加 `-1`），失败保留在 raw；单篇 `/ingest [[笔记]]` 也必须位于 raw 内
 - **`/explore` 闭环约束**：短篇只写 `<wikiRoot>/drafts/`（文件名 `日期-时间-slug.md`，随机选题时带上已有 drafts 标题避重）；ask / grill me 每轮最多 3 题，grill 由 AI 出题、用户作答后再点评；问答轮次存在 `ChatMessage.explore.rounds` 随会话落盘（重开面板右键菜单仍可用），写回时按锚点 `<!-- obplugin:explore-review -->` 剥掉旧复盘再重建整段，保证幂等；读短篇失败要提示而不是当空内容覆盖，写入前后都走 `WikiService` 的 drafts 路径校验
 - **Wiki 标签体系**（schema 10）：标签写在页面 YAML frontmatter 的 `tags` 字段，不放正文；`llm.tags = { enabled, max }` 控制 ingest 是否自动生成与每页上限（1~20，默认 5）。统一规则由 `logic/tags.ts` 负责：小写、去 `#`、空白转 `-`、只保留 Unicode 字母/数字/`_`/`-`/`/`、允许 `主题/子主题`、拒绝 `.`/`..` 段，最长 64。ingest 提示词要求模型每页 2~N 个并优先复用已有标签；写入时保留 frontmatter 其他键。`refreshIndex` 同时重建 `<wikiRoot>/tags.md`；标签只由 ingest 自动生成与 lint 检查，不提供手工改写命令；检索按标签命中加权
-- **`/lint` 是全局体检**：先跑本地断链 / 空页 / 缺标题 / 标签检查，再把页面摘要、`index.md` 与本地问题交给当前后端做全局结构分析；AI 返回 `pages`（完整正文，action 固定 update）与 `delete` 列表，路径必须在 `<wikiRoot>/wiki` 下且删除目标必须已存在；有删除时先弹清单二次确认，再写入 / 删除并重建索引。正文按每页 1500 字、总计 12 万字符截断；纯逻辑在 `logic/lint-agent.ts`，删除只在 `WikiService.deletePages`
+- **`/lint` 是全局体检**：先跑本地断链 / 空页 / 缺标题 / 标签 / **frontmatter 属性链接**检查，再把**全量页面目录（路径｜标题｜标签）+ 问题页优先的正文节选（每页 1000 字、总计 4.5 万字符）**、`index.md` 与本地问题交给当前后端做全局结构分析；输出上限放宽到至少 8192 token（普通对话仍是 `min(maxTokens, 4096)`），避免长 JSON 截断后反复重试。AI 返回 `pages`（完整正文，action 固定 update）与 `delete` 列表，路径必须在 `<wikiRoot>/wiki` 下且删除目标必须已存在；有删除时先弹清单二次确认，再写入 / 删除并重建索引。**author / authors / creator 属性里的 `[[wiki 链接]]` 是确定性修复**：本地直接删属性（不依赖 AI 是否返回该页），提示词也禁止再写入，避免关系图谱出现孤立作者节点。纯逻辑在 `logic/lint-agent.ts`，删除只在 `WikiService.deletePages`
 - **Wiki 根目录默认 `AWiki`**：只改默认值，不迁移已有 `data.json` 里的旧值（例如 `LLM Wiki`）；**留空表示 Vault 根目录**（`raw/wiki/drafts/legacy` 与索引文件直接建在库根，设置卡片会提示同名冲突）
 - **ingest 长文自动分段**：`splitIngestContent`（默认 5000 字/段，优先按 1~6 级标题、超长单节再按段落/字符硬切）逐段请求，每段提示「只输出本段页面、最多 2 页、每页 ≤1500 字」，最后 `mergeIngestPages` 按路径合并（同路径拼正文去重一级标题、标签取并集）。目的是避免整篇一次输出 JSON 被 token 上限截断；分段进度显示在状态行（`片段 i/N`）
 - **ingest 与已有 Wiki 融合**：请求前把现有页面清单（路径 | 标题 | 标签，最多 200 条）附进提示词；页面可带 `action`：`create` / `update`（返回合并后的完整正文）/ `append`（只返回新增片段）。写入前由 `applyPageActions` 处理：`update` 直接覆盖，`append` 追加到文件末尾，**路径已存在但标了 `create` 也按追加处理**，避免误删旧内容；删除 Wiki 页面不开放给模型
 - **ingest 后端分流**：直连 API 保持「分段 → JSON → 校验 → 写入」；ACP 后端改为**代理直写**——提示词（`buildAgentIngestPrompt`）只给素材路径与规则，代理自己读 raw、读 index / 已有页面并写入 `<wikiRoot>/wiki`，不再把正文塞进提示词。直写期间 `AcpController.allowWritePrefix()` 临时自动放行 `<wikiRoot>/wiki` 下的写入（含 `..` 一律拒绝，仍写审计），**不开放删除**，结束后必须 `clearWritePrefixes()`。完成后用前后页面快照（`WikiService.snapshotPages` + `diffPageSnapshots`）判断新建 / 修改，无变化按失败处理，源笔记保留在 raw；单篇与批量完成后都要在对话里列出每个页面并标注「新建 / 更新」，不能只报成功篇数
-- **Git 快照与回滚**：Vault 是 Git 仓库时，ingest 前后各提交一次快照（`wikiSnapshotPaths`：`wiki/` 与 `index/tags/log/todo.md`，不含 raw/legacy），把两个 hash 与变更清单写入 `<configDir>/plugins/obplugin/last-ingest.json`，并追加到 `ingest-history.json`（最多 30 条，带消息内容）供重启后查看 diff；命令「回滚最近一次 ingest」用 `git checkout <preHash> -- <paths>` 恢复并删除新建页面，不做 hard reset。Git 操作全部 best-effort（`ui/vault-git.ts`，`getNodeRequire()` 守卫），失败只影响回滚、不影响 ingest 本身
+- **Git 快照与回滚**：Vault 是 Git 仓库时，**所有会改动 Wiki 的指令（`/ingest` / `/lint` / `/init`）执行前后都要提交快照**，统一走 `beginWikiSnapshot` / `finishWikiSnapshot`（`wikiSnapshotPaths`：`wiki/` 与 `index/tags/log/todo.md`，不含 raw/legacy）；调用方已读过页面时把 before 快照传进去复用，不要为快照再扫一遍盘。两个 hash 与变更清单写入 `<configDir>/plugins/obplugin/last-ingest.json`，并追加到 `ingest-history.json`（最多 30 条，带消息内容）供重启后查看 diff；命令「回滚最近一次 Wiki 指令」（command id 保持 `rollback-last-ingest` 以兼容旧快捷键）用 `git checkout <preHash> -- <paths>` 恢复并删除新建页面，不做 hard reset。Git 操作全部 best-effort（`ui/vault-git.ts`，`getNodeRequire()` 守卫），失败只影响回滚、不影响指令本身；`/query` 只读，不需要快照
 - **不迁移 `getSettingDefinitions()`**（见上），ACP / Wiki 的配置仍走现有卡片 + `normalizeSettings`
 
 ## 4. 代码地图
@@ -120,9 +119,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/export/epub/package.ts` | EPUB 3 打包：mimetype / container.xml / content.opf / nav.xhtml / toc.ncx / style.css（fflate，纯函数） |
 | `src/features/export/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
-| `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / `rollback-last-ingest` 命令与功能区图标 |
-| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） |
-| `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
+| `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / 「回滚最近一次 Wiki 指令」（id 仍为 `rollback-last-ingest`）命令与功能区图标 |
+| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） || `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
 | `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认，保存到 `llm.slashCommands` |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
@@ -146,23 +144,22 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/llm/acp/client.ts` | ACP 客户端：initialize、session/new、流式 prompt、cancel、代理 → 客户端请求分发 |
 | `src/features/wiki/ui/acp-controller.ts` | ACP 与 Obsidian 接线：写文件（直接执行 + 审计）、权限弹窗、ingest 写入前缀标注、终端宿主（直接执行 + 审计）、todo 同步 |
 | `src/features/wiki/ui/acp-terminal.ts` | 桌面端终端宿主（child_process），执行前走授权回调 |
-| `src/features/wiki/ui/vault-git.ts` | ingest Git 快照：检测仓库、按路径提交、`git diff` / `git show` 取历史改动与改前改后内容、`git checkout` 回滚并删除新建页面、`last-ingest.json` / `ingest-history.json` 读写（仅桌面端） |
-| `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug、legacy 按月归档路径、ingest 快照路径 |
+| `src/features/wiki/ui/vault-git.ts` | Wiki 指令 Git 快照存储：检测仓库、按路径提交、`git diff` / `git show` 取历史改动与改前改后内容、`git checkout` 回滚并删除新建页面、`last-ingest.json` / `ingest-history.json` 读写（仅桌面端；记录结构保留 ingest 字段以兼容旧数据） |
+| `src/features/wiki/logic/paths.ts` | Wiki 路径规整、归属校验、`wiki/` 前缀处理、slug、legacy 按月归档路径、Wiki 指令快照路径 |
 | `src/features/wiki/logic/scaffold.ts` | `/init`：按配置目录（默认 raw/wiki/drafts/legacy）创建目录 + index.md + log.md（幂等） |
 | `src/features/wiki/logic/indexgen.ts` | 由页面列表生成分组索引（按目录，支持 baseDir） |
 | `src/features/wiki/logic/log.ts` | 操作日志格式化与追加 |
 | `src/features/wiki/logic/ingest.ts` | 解析 AI JSON（含 `action: create/update/append`）、页面路径校验（越界/重复拒绝）、标签规范化；长文分段（`splitIngestContent`）与同路径合并（`mergeIngestPages`）；解析失败附带原文片段与截断提示；`buildAgentIngestPrompt`（ACP 直写提示词）与 `diffPageSnapshots`（前后快照对比） |
 | `src/features/wiki/logic/archive.ts` | 会话归档：总结提示词、归档文件名、归档笔记正文、对话记录整理 |
 | `src/features/wiki/logic/explore.ts` | `/explore` 纯逻辑：选题提示词（随机时避重）、正文/问答解析（每轮 ≤3 题）、复盘段落渲染与幂等写回（锚点 `<!-- obplugin:explore-review -->`）、会话元数据校验与克隆 |
-| `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复检查与报告 |
-| `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：提示词（页面摘要按预算截断）、JSON 解析（pages / delete）、路径与删除目标校验（纯函数） |
+| `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复 / frontmatter 属性链接检查与报告 |
+| `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：提示词（全量目录 + 问题页优先的正文节选，4.5 万字符预算）、JSON 解析（pages / delete）、路径与删除目标校验（纯函数） |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
 | `src/features/wiki/logic/slash.ts` | `/ingest` `/explore` `/query` `/lint` `/init` 解析与提示（默认顺序即此序，旧默认顺序会自动迁移、用户自定义排序不动；`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序 |
-| `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、tags.md 索引（纯函数） |
+| `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、frontmatter 属性链接识别与按属性名删除（`findFrontmatterLinks` / `removeFrontmatterKeys`）、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
-| `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动）；`/explore` 生成短篇并在消息上挂右键菜单（ask / grill me / 写回短篇 / 打开短篇），问答轮次存在 `ChatMessage.explore` 随会话落盘 |
-| `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记），不依赖 obsidian，可单测 |
+| `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办；`lint()` 一次读盘返回 issues + pages，避免调用方重复扫描 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、停止/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动）；`/explore` 生成短篇并在消息上挂右键菜单（ask / grill me / 写回短篇 / 打开短篇），问答轮次存在 `ChatMessage.explore` 随会话落盘、ingest/lint/init 通用前后快照与确定性清理 author 属性链接 || `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记），不依赖 obsidian，可单测 |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 提问与 grill me 作答的多行输入）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
@@ -178,10 +175,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令与显示偏好规整/过滤/排序、会话归档、标签规范化与 frontmatter 读写、explore 选题/解析/问答上限/复盘幂等写回与会话元数据往返）、保存路径工具、LLM 数值夹紧、对话纯函数与直连 ingest 提示词、压缩包路径校验；渲染视觉与 Electron 打印仍需实机验证
-- 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
+- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、Wiki 指令快照对比与 ACP 直写提示词、快照路径、lint（含 frontmatter 属性链接）、索引分组、检索预算、日志、待办、斜杠命令与显示偏好规整/过滤/排序、会话归档、标签规范化与 frontmatter 读写、explore 选题/解析/问答上限/复盘幂等写回与会话元数据往返）、保存路径工具、LLM 数值夹紧、对话纯函数与直连 ingest 提示词、压缩包路径校验；渲染视觉与 Electron 打印仍需实机验证- 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
 - LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出（滚动到旧消息时不再被强制拉回底部，滚回底部后恢复跟随）、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留；`/ingest` 结果里的 `[[Wiki 页面]]` 可点击并在主窗口打开；`/explore` 生成短篇后自动在主窗口打开 drafts 文件、消息显示「问答 N 轮」徽标，右键 ask 输入疑问能得到逐题解答，右键 grill me 得到 ≤3 道题并作答后有点评，右键写回短篇后复盘段落出现在文件末尾且重复写回不会重复，重开面板后右键菜单仍可用；设置卡片「全局设置 → 斜杠命令 → 管理」能打开二级弹窗，拖拽左侧手柄时目标行提前让位并平滑过渡、点右侧眼睛隐藏后保存，主卡片摘要随之更新，对话输入 `/` 的补全菜单按新顺序显示且隐藏项不出现，手动输入被隐藏的命令仍可执行
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 与终端命令直接执行、不再弹窗；`llm-audit.jsonl` 有写入与命令记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部
-- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、已有页面会被 `update/append` 而不是重复创建、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 先输出本地断链/空页/标签问题，再由 AI 从整体结构出发更新页面；AI 计划删除页面时会弹出清单二次确认，确认后页面被删除并重建索引；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
-- ACP 直写 ingest 需实机验证：切到 ACP 后端后 `/ingest` 不再把笔记正文塞进提示词，状态行能看到代理读取 / 写入工具；写文件与终端命令都直接执行、不再弹窗（审计里 ingest 期间的写入标注「ingest 自动允许」）；完成后按实际文件变化列出页面，未写入任何页面时报错且源笔记留在 raw；Vault 是 Git 仓库时 ingest 前后各生成一次快照，命令「回滚最近一次 ingest」能恢复页面并删除新建页面（不做 hard reset），非 Git 仓库时 ingest 正常但无快照记录
+- Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、已有页面会被 `update/append` 而不是重复创建、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 先输出本地断链/空页/标签/属性链接问题，再由 AI 从整体结构出发更新页面，author 属性里的 `[[wiki 链接]]` 被自动删除、关系图谱不再出现孤立作者节点；AI 计划删除页面时会弹出清单二次确认，确认后页面被删除并重建索引；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
+- ACP 直写 ingest 需实机验证：切到 ACP 后端后 `/ingest` 不再把笔记正文塞进提示词，状态行能看到代理读取 / 写入工具；写文件与终端命令都直接执行、不再弹窗（审计里 ingest 期间的写入标注「ingest 自动允许」）；完成后按实际文件变化列出页面，未写入任何页面时报错且源笔记留在 raw；Vault 是 Git 仓库时 ingest / lint / init 执行前后各生成一次快照，命令「回滚最近一次 Wiki 指令」能恢复页面并删除新建页面（不做 hard reset），非 Git 仓库时指令正常执行但无快照记录
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

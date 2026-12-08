@@ -30,10 +30,11 @@ export interface LintPlan {
   delete: string[];
 }
 
-const MAX_PAGE_CHARS = 1500;
-const MAX_TOTAL_CHARS = 120_000;
+const MAX_PAGE_CHARS = 1000;
+/** 正文节选总预算：只给重点页正文，目录始终完整，避免大体量 Wiki 把提示词撑到十几万字 */
+const MAX_TOTAL_CHARS = 45_000;
 
-/** 构造全局体检提示词；页面正文按总字符预算截断，避免超出上下文 */
+/** 构造全局体检提示词：全量目录 + 问题页优先的正文节选 */
 export function buildLintPrompt(input: {
   root: string;
   pages: LintPageDigest[];
@@ -47,9 +48,22 @@ export function buildLintPrompt(input: {
       ? issues.map((issue) => `- [${issue.kind}] ${issue.path}：${issue.detail}`).join("\n")
       : "- 无";
 
+  const issueCount = new Map<string, number>();
+  for (const issue of issues) {
+    issueCount.set(issue.path, (issueCount.get(issue.path) ?? 0) + 1);
+  }
+  const ordered = [...pages].sort((a, b) => {
+    const diff = (issueCount.get(b.path) ?? 0) - (issueCount.get(a.path) ?? 0);
+    return diff !== 0 ? diff : a.path.localeCompare(b.path, "zh-CN");
+  });
+
+  const catalog = ordered
+    .map((page) => `- ${page.path}｜${page.title}｜${page.tags.join(", ") || "无标签"}`)
+    .join("\n");
+
   let budget = MAX_TOTAL_CHARS;
   const excerpts: string[] = [];
-  for (const page of pages) {
+  for (const page of ordered) {
     if (budget <= 0) break;
     const body = page.body.trim();
     const limit = Math.min(MAX_PAGE_CHARS, budget);
@@ -79,6 +93,9 @@ export function buildLintPrompt(input: {
     index.trim() || "（空）",
     "",
     `## 页面目录（根目录：${root || "Vault 根"}，共 ${pages.length} 个页面）`,
+    catalog,
+    "",
+    `## 重点页面正文节选（问题页优先，共 ${excerpts.length} 页）`,
     ...excerpts,
     "",
     "## 你的任务",
@@ -88,6 +105,8 @@ export function buildLintPrompt(input: {
     "4. 保留所有有价值的信息，宁可不改也不要丢内容；不要为了整齐而大改没有问题的页面。",
     `5. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；标签最多 ${maxTags} 个。`,
     "6. pages 里只放你实际改动的页面，action 固定为 update；delete 放要删除的页面路径。",
+    "7. frontmatter 的 author 等属性禁止写 `[[wiki 链接]]`（会在 Obsidian 关系图谱生成孤立作者节点），请直接删除这类属性，作者信息由 source 保留。",
+    "8. 只有重点页面提供了正文节选；不要凭空改写未提供正文的页面，确有需要时在 summary 里说明，留待下一轮。",
     "",
     "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
     '{"summary":"整体结论与本次调整说明","pages":[{"path":"...","title":"...","content":"完整正文（不含 frontmatter tags）","tags":["..."],"action":"update"}],"delete":["..."]}',
