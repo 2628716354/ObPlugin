@@ -38,6 +38,7 @@ import {
   changeOf,
   errorMessage,
   formatChangeStat,
+  formatMessageTime,
   formatTokenCount,
   makeIngestId,
   pageChangeLabel,
@@ -744,6 +745,11 @@ export class LlmChatView extends ItemView {
     const row = container.createDiv({ cls: `obplugin-chat-msg obplugin-chat-msg--${message.role}` });
     const head = row.createDiv({ cls: "obplugin-chat-msg-head" });
     head.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
+    // 每条消息都标出产生时间（旧会话没有 at 字段，此时不显示）
+    if (message.at) {
+      const time = formatMessageTime(message.at);
+      if (time) head.createDiv({ cls: "obplugin-chat-time", text: time });
+    }
 
     // 探索短篇：右键进入 ask / grill me / 写回短篇闭环
     if (message.kind === "explore" && message.explore) {
@@ -2040,14 +2046,22 @@ export class LlmChatView extends ItemView {
     this.renderMessages();
 
     let snapshot: PendingWikiSnapshot | null = null;
+    let cleanedPaths: string[] = [];
     try {
-      // 一次读盘同时完成本地检查与快照，避免重复扫描整个 Wiki
-      const { issues, report, pages } = await this.wiki.lint();
-      if (pages.length === 0) {
+      // 只读一次页面：
+      // - 快照要用「清理前」的内容，便于回滚
+      // - 本地检查要用「清理后」的内容，否则会重复报出已经修掉的属性链接
+      const loaded = await this.wiki.listPages();
+      if (loaded.length === 0) {
+        const { report } = await this.wiki.lint(loaded);
         progress.content = report;
         return;
       }
-      snapshot = await this.beginWikiSnapshot("全局体检", snapshotOf(pages));
+      snapshot = await this.beginWikiSnapshot("全局体检", snapshotOf(loaded));
+
+      const cleaned = await this.wiki.cleanAuthorLinks(loaded);
+      cleanedPaths = cleaned.changed;
+      const { issues, report, pages } = await this.wiki.lint(cleaned.pages);
 
       let index = "";
       try {
@@ -2136,6 +2150,14 @@ export class LlmChatView extends ItemView {
         issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题、属性链接等问题。",
         "",
       );
+      if (cleanedPaths.length > 0) {
+        lines.push(
+          `已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（关系图谱不再出现孤立作者节点）：`,
+        );
+        lines.push(...cleanedPaths.slice(0, 8).map((path) => `- \`${path}\``));
+        if (cleanedPaths.length > 8) lines.push(`- …等 ${cleanedPaths.length} 个`);
+        lines.push("");
+      }
       if (appliedPages.length > 0) {
         const stats = new Map(changes.map((change) => [change.path, change]));
         lines.push("调整的页面：");

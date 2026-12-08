@@ -64,3 +64,24 @@ export function formatChangeStat(change?: { added: number; removed: number }): s
 export function makeIngestId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
+
+/**
+ * 消息时间标签：当天只显示 `HH:mm`，本年内更早显示 `MM-DD HH:mm`，跨年带年份。
+ * 这样长会话里能看出每条消息是什么时候产生的，又不会占太多横向空间。
+ */
+export function formatMessageTime(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const today = new Date(now);
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  if (sameDay) return time;
+  const day = `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return date.getFullYear() === today.getFullYear()
+    ? `${day} ${time}`
+    : `${date.getFullYear()}-${day} ${time}`;
+}

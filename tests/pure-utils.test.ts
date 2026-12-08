@@ -5,12 +5,35 @@ import {
   changeOf,
   errorMessage,
   formatChangeStat,
+  formatMessageTime,
   formatTokenCount,
   makeIngestId,
   pageChangeLabel,
   snapshotOf,
   stripAgentNoise,
 } from "../src/features/wiki/ui/chat-utils";
+
+describe("消息时间标签", () => {
+  const now = new Date(2026, 11, 8, 21, 30).getTime();
+
+  it("当天只显示时分", () => {
+    expect(formatMessageTime(new Date(2026, 11, 8, 9, 5).getTime(), now)).toBe("09:05");
+  });
+
+  it("同年更早的日期带月日", () => {
+    expect(formatMessageTime(new Date(2026, 11, 6, 8, 7).getTime(), now)).toBe("12-06 08:07");
+  });
+
+  it("跨年带年份", () => {
+    expect(formatMessageTime(new Date(2025, 0, 2, 23, 59).getTime(), now)).toBe(
+      "2025-01-02 23:59",
+    );
+  });
+
+  it("非法时间返回空串", () => {
+    expect(formatMessageTime(Number.NaN, now)).toBe("");
+  });
+});
 
 describe("LLM 数值夹紧（主面板与高级弹窗共用）", () => {
   it("越界值夹紧到范围", () => {

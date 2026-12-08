@@ -908,6 +908,15 @@
   font-weight: var(--font-medium);
 }
 
+/* 消息时间：靠左贴住角色名，把右侧的复制/插入按钮顶到最右 */
+.obplugin-chat-time {
+  margin-right: auto;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
 .obplugin-chat-content {
   color: var(--text-normal);
   font-size: var(--font-ui-small);

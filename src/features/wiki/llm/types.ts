@@ -44,6 +44,8 @@ export interface ChatMessage {
   /** ingest / explore 等本地工具消息：不展示复制 / 插入 / 重新生成 */
   kind?: "ingest" | "explore";
   explore?: ExploreMeta;
+  /** 消息创建时间（epoch ms）；旧会话没有该字段，界面不显示时间 */
+  at?: number;
 }
 
 /** 一次请求的 token 用量；具体字段由各协议尽量填充 */

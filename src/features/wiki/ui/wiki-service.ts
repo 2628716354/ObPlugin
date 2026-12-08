@@ -26,6 +26,7 @@ import {
   parseFrontmatterTags,
   renderTagIndex,
   setTags,
+  stripAuthorLinks,
 } from "../logic/tags";
 
 export interface WikiPage {
@@ -207,10 +208,56 @@ export class WikiService {
   }
 
   /** 一次读盘同时完成本地检查；返回 pages 供调用方复用，避免重复扫描整个 Wiki */
-  async lint(): Promise<{ issues: LintIssue[]; report: string; pages: WikiPage[] }> {
-    const pages = await this.listPages();
-    const issues = lintWiki(pages.map((page) => ({ path: page.path, content: page.content })));
-    return { issues, report: formatLintReport(issues), pages };
+  async lint(pages?: WikiPage[]): Promise<{ issues: LintIssue[]; report: string; pages: WikiPage[] }> {
+    const list = pages ?? (await this.listPages());
+    const issues = lintWiki(list.map((page) => ({ path: page.path, content: page.content })));
+    return { issues, report: formatLintReport(issues), pages: list };
+  }
+
+  /**
+   * 清掉 frontmatter 里 author / authors / creator 属性中的 `[[wiki 链接]]`。
+   *
+   * 这类属性（Web Clipper 常见）会让关系图谱多出一个虚接的作者节点，
+   * 而且要清的不只是 `wiki/` 页面：`legacy/` 归档与 `raw/` 素材里的链接同样会被 Obsidian 索引。
+   * 只删「含链接」的作者属性，纯文本作者名与其它字段保持原样。
+   *
+   * 传入 pages 时复用调用方已读的 wiki 页面，返回清理后的页面对象，避免再扫一遍盘。
+   */
+  async cleanAuthorLinks(
+    pages?: WikiPage[],
+  ): Promise<{ pages: WikiPage[]; changed: string[] }> {
+    const adapter = this.app.vault.adapter;
+    const changed: string[] = [];
+    const updated: WikiPage[] = [];
+
+    for (const page of pages ?? (await this.listPages())) {
+      const content = stripAuthorLinks(page.content);
+      if (content === page.content) {
+        updated.push(page);
+        continue;
+      }
+      await adapter.write(page.path, content);
+      const parsed = parseFrontmatterTags(content);
+      changed.push(page.path);
+      updated.push({ ...page, content, body: parsed.body, tags: parsed.tags });
+    }
+
+    // 归档与素材目录不参与体检，但其中的链接一样会进关系图谱
+    for (const name of ["raw", "legacy"] as const) {
+      for (const path of await this.listMarkdown(wikiDir(this.root(), name), 0)) {
+        try {
+          const content = await adapter.read(path);
+          const after = stripAuthorLinks(content);
+          if (after === content) continue;
+          await adapter.write(path, after);
+          changed.push(path);
+        } catch (error) {
+          console.warn("[obplugin] 清理属性链接失败", path, error);
+        }
+      }
+    }
+
+    return { pages: updated, changed };
   }
 
   async appendLog(kind: WikiLogKind, message: string): Promise<void> {

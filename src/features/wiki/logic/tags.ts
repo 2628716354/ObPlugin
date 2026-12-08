@@ -49,7 +49,7 @@ export interface CollectedTags {
 }
 
 /** frontmatter 块：开头 `---`，到下一行 `---` 结束（允许空块） */
-const FRONTMATTER_PATTERN = /^---[ \t]*\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
+const FRONTMATTER_PATTERN = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
 const TAG_ITEM_PATTERN = /^\s*-\s+(.*)$/;
 const LEGAL_TAG_PATTERN = /^[\p{L}\p{N}_\-/]+$/u;
 const MAX_TAG_LENGTH = 64;
@@ -173,6 +173,28 @@ export function removeFrontmatterKeys(content: string, keys: string[]): string {
   while (kept.length > 0 && !kept[kept.length - 1].trim()) kept.pop();
   if (kept.length === 0) return body;
   return `---\n${kept.join("\n")}\n---\n${body}`;
+}
+
+/** 会污染关系图谱的属性名：Web Clipper 常把作者写成 `[[作者名]]` */
+export const AUTHOR_FRONTMATTER_KEYS = ["author", "authors", "creator"] as const;
+
+/**
+ * 去掉 frontmatter 中 author 等属性里的 `[[wiki 链接]]`（整个属性删除）。
+ * 只处理确实含链接的属性：纯文本作者名原样保留，避免误删来源信息。
+ */
+export function stripAuthorLinks(
+  content: string,
+  keys: readonly string[] = AUTHOR_FRONTMATTER_KEYS,
+): string {
+  if (!content.includes("[[")) return content;
+  const targets = new Set(keys.map((key) => key.toLowerCase()));
+  const hits = new Set(
+    findFrontmatterLinks(content)
+      .filter((link) => targets.has(link.key.toLowerCase()))
+      .map((link) => link.key),
+  );
+  if (hits.size === 0) return content;
+  return removeFrontmatterKeys(content, [...hits]);
 }
 
 /** 不合规原因；合规返回 null */

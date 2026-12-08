@@ -38,7 +38,9 @@ describe("SessionStore", () => {
     expect(store.get(first.id)?.title).toBe("新标题");
 
     store.truncate(first.id, 1);
-    expect(store.get(first.id)?.messages).toEqual([{ role: "user", content: "q1" }]);
+    expect(
+      store.get(first.id)?.messages.map(({ role, content }) => ({ role, content })),
+    ).toEqual([{ role: "user", content: "q1" }]);
 
     const second = store.create();
     store.setActive(first.id);
@@ -71,7 +73,7 @@ describe("SessionStore", () => {
     const restored = SessionStore.fromSnapshot(snapshot);
 
     expect(restored.list()).toHaveLength(1);
-    expect(restored.active()?.messages).toEqual([
+    expect(restored.active()?.messages.map(({ role, content }) => ({ role, content }))).toEqual([
       { role: "user", content: "你好" },
       { role: "assistant", content: "你好！" },
     ]);
@@ -132,5 +134,22 @@ describe("SessionStore", () => {
     expect(restored.get("a")?.backend).toBeUndefined();
     expect(restored.get("b")?.backend).toBeUndefined();
     expect(restored.get("c")?.backend).toBe("acp:claude-code");
+  });
+
+  it("追加消息时记录时间，落盘往返后保留", () => {
+    const store = createStore();
+    const session = store.create();
+    const message = store.append(session.id, { role: "user", content: "你好" });
+
+    expect(message?.at).toBeGreaterThan(0);
+    const restored = SessionStore.fromSnapshot(JSON.parse(JSON.stringify(store.toSnapshot())));
+    expect(restored.get(session.id)?.messages[0].at).toBe(message?.at);
+  });
+
+  it("旧会话没有时间字段时不补造时间", () => {
+    const restored = SessionStore.fromSnapshot({
+      sessions: [{ id: "old", messages: [{ role: "user", content: "旧消息" }] }],
+    });
+    expect(restored.get("old")?.messages[0].at).toBeUndefined();
   });
 });

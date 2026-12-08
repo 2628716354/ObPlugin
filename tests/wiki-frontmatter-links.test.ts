@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { lintWiki } from "../src/features/wiki/logic/lint";
 import { buildLintPrompt } from "../src/features/wiki/logic/lint-agent";
-import { findFrontmatterLinks, removeFrontmatterKeys } from "../src/features/wiki/logic/tags";
+import {
+  findFrontmatterLinks,
+  removeFrontmatterKeys,
+  stripAuthorLinks,
+} from "../src/features/wiki/logic/tags";
 
 const clipped = [
   "---",
@@ -49,6 +53,47 @@ describe("frontmatter 属性链接", () => {
 
   it("没有匹配属性时原样返回", () => {
     expect(removeFrontmatterKeys(clipped, ["creator"])).toBe(clipped);
+  });
+});
+
+describe("stripAuthorLinks（确定性清理）", () => {
+  it("删除 YAML 块列表形式的 author 链接", () => {
+    const content = [
+      "---",
+      'title: "WPF与WinForms自定义控件开发"',
+      'source: "https://www.cnblogs.com/chinaxz/p/23887187"',
+      "author:",
+      '  - "[[chinaxz]]"',
+      "tags:",
+      '  - "clippings"',
+      "---",
+      "# 标题",
+    ].join("\n");
+    const after = stripAuthorLinks(content);
+    expect(after).not.toContain("author");
+    expect(after).not.toContain("chinaxz]]");
+    expect(after).toContain('source: "https://www.cnblogs.com/chinaxz/p/23887187"');
+    expect(after).toContain("tags:");
+    expect(after).toContain("# 标题");
+  });
+
+  it("纯文本作者名不动", () => {
+    const content = ["---", "author: 张三", "---", "# T"].join("\n");
+    expect(stripAuthorLinks(content)).toBe(content);
+  });
+
+  it("其它属性里的链接不归它管", () => {
+    const content = ["---", 'source: "[[某笔记]]"', "---", "# T"].join("\n");
+    expect(stripAuthorLinks(content)).toBe(content);
+  });
+
+  it("没有 frontmatter 时原样返回", () => {
+    expect(stripAuthorLinks("# T\n\n[[链接]]")).toBe("# T\n\n[[链接]]");
+  });
+
+  it("清理后不再被 lint 报出属性链接", () => {
+    const issues = lintWiki([{ path: "wiki/a.md", content: stripAuthorLinks(clipped) }]);
+    expect(issues.some((issue) => issue.kind === "frontmatter-link")).toBe(false);
   });
 });
 

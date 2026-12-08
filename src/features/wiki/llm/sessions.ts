@@ -75,6 +75,9 @@ function normalizeSession(value: unknown): ChatSession | null {
         .map((item) => {
           const data = item as Record<string, unknown>;
           const message: ChatMessage = { role: item.role, content: item.content };
+          if (typeof data.at === "number" && Number.isFinite(data.at) && data.at > 0) {
+            message.at = data.at;
+          }
           if (data.kind === "ingest" || data.kind === "explore") message.kind = data.kind;
           if (message.kind === "explore") {
             const meta = normalizeExploreMeta(data.explore);
@@ -246,6 +249,7 @@ export class SessionStore {
     const stored: ChatMessage = {
       role: message.role,
       content: message.content,
+      at: message.at ?? this.now(),
       ...(message.kind ? { kind: message.kind } : {}),
       ...(message.explore ? { explore: cloneExploreMeta(message.explore) } : {}),
     };
