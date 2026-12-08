@@ -154,9 +154,9 @@ describe("normalizeSettings", () => {
     expect(fresh.llm.slashCommands.hidden).toEqual([]);
     expect(fresh.llm.slashCommands.order).toEqual([
       "ingest",
+      "explore",
       "query",
       "lint",
-      "explore",
       "init",
     ]);
 

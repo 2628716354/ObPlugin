@@ -18,7 +18,7 @@ export interface SlashCommandInfo {
   description: string;
 }
 
-const COMMANDS: WikiCommandName[] = ["ingest", "query", "lint", "explore", "init"];
+const COMMANDS: WikiCommandName[] = ["ingest", "explore", "query", "lint", "init"];
 
 export function parseSlashCommand(input: string): ParsedSlashCommand | null {
   const text = input.trim();
@@ -40,6 +40,11 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
     description: "不带参数时批量整理 raw 下所有素材；指定笔记则只整理该篇（必须在 raw 内）",
   },
   {
+    name: "explore",
+    usage: "/explore [主题]",
+    description: "写一篇通俗易懂又有知识含量的短篇存进 drafts；不带参数则随机选题",
+  },
+  {
     name: "query",
     usage: "/query 问题",
     description: "基于 Wiki 页面回答问题",
@@ -48,11 +53,6 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
     name: "lint",
     usage: "/lint",
     description: "全局体检：检查断链、空页、重复、标签，并由 AI 做整体结构整理",
-  },
-  {
-    name: "explore",
-    usage: "/explore [主题]",
-    description: "写一篇通俗易懂又有知识含量的短篇存进 drafts；不带参数则随机选题",
   },
   {
     name: "init",
@@ -81,6 +81,9 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
+/** v1.33.2 之前写进 data.json 的默认顺序；只迁移「完全等于旧默认」的配置，不覆盖用户手动排序 */
+const LEGACY_DEFAULT_ORDER: WikiCommandName[] = ["ingest", "query", "lint", "explore", "init"];
+
 /** 规整持久化数据：丢弃未知命令、去重，并把漏掉的命令按默认顺序补齐 */
 export function normalizeSlashCommandPrefs(value: unknown): SlashCommandPrefs {
   const data =
@@ -101,6 +104,9 @@ export function normalizeSlashCommandPrefs(value: unknown): SlashCommandPrefs {
   }
   for (const command of COMMANDS) {
     if (!order.includes(command)) order.push(command);
+  }
+  if (order.join(",") === LEGACY_DEFAULT_ORDER.join(",")) {
+    return { hidden, order: [...COMMANDS] };
   }
   return { hidden, order };
 }

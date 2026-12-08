@@ -36,9 +36,9 @@ describe("Wiki 斜杠命令", () => {
   it("命令元数据可用于输入提示", () => {
     expect(SLASH_COMMANDS.map((command) => command.name)).toEqual([
       "ingest",
+      "explore",
       "query",
       "lint",
-      "explore",
       "init",
     ]);
     for (const command of SLASH_COMMANDS) {
@@ -54,9 +54,9 @@ describe("斜杠命令显示偏好", () => {
     expect(prefs.hidden).toEqual([]);
     expect(visibleSlashCommands(prefs).map((command) => command.name)).toEqual([
       "ingest",
+      "explore",
       "query",
       "lint",
-      "explore",
       "init",
     ]);
     expect(slashCommandSummary(prefs)).toBe("全部显示");
@@ -84,7 +84,21 @@ describe("斜杠命令显示偏好", () => {
       order: ["init", "init", "bad", "QUERY"],
     });
     expect(prefs.hidden).toEqual(["query"]);
-    expect(prefs.order).toEqual(["init", "query", "ingest", "lint", "explore"]);
+    expect(prefs.order).toEqual(["init", "query", "ingest", "explore", "lint"]);
     expect(normalizeSlashCommandPrefs(null)).toEqual(defaultSlashCommandPrefs());
+  });
+
+  it("把从未改过顺序的旧默认配置迁到新默认，用户自定义顺序保持不变", () => {
+    const migrated = normalizeSlashCommandPrefs({
+      hidden: [],
+      order: ["ingest", "query", "lint", "explore", "init"],
+    });
+    expect(migrated.order).toEqual(["ingest", "explore", "query", "lint", "init"]);
+
+    const custom = normalizeSlashCommandPrefs({
+      hidden: [],
+      order: ["lint", "ingest", "query", "explore", "init"],
+    });
+    expect(custom.order).toEqual(["lint", "ingest", "query", "explore", "init"]);
   });
 });

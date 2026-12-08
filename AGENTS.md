@@ -157,7 +157,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复检查与报告 |
 | `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：提示词（页面摘要按预算截断）、JSON 解析（pages / delete）、路径与删除目标校验（纯函数） |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
-| `src/features/wiki/logic/slash.ts` | `/ingest` `/query` `/lint` `/explore` `/init` 解析与提示（`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序 |
+| `src/features/wiki/logic/slash.ts` | `/ingest` `/explore` `/query` `/lint` `/init` 解析与提示（默认顺序即此序，旧默认顺序会自动迁移、用户自定义排序不动；`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序 |
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |

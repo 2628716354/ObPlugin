@@ -24,6 +24,9 @@ export class SlashCommandModal extends Modal {
   private readonly rows: CommandRow[] = [];
   private listEl!: HTMLElement;
   private dragging: HTMLElement | null = null;
+  /** 上一次绘制的插入位置；位置没变就不改 DOM，减少拖拽时的闪烁 */
+  private dropTarget: HTMLElement | null = null;
+  private dropAfter = false;
 
   constructor(
     app: App,
@@ -69,6 +72,7 @@ export class SlashCommandModal extends Modal {
     this.listEl.empty();
     this.rows.length = 0;
     this.dragging = null;
+    this.dropTarget = null;
     for (const name of prefs.order) {
       const info = SLASH_COMMANDS.find((command) => command.name === name);
       if (info) {
@@ -134,10 +138,18 @@ export class SlashCommandModal extends Modal {
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
       const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+      if (this.dropTarget === row && this.dropAfter === after) return;
+      this.dropTarget = row;
+      this.dropAfter = after;
+      // 先清掉其它行的指示线，避免快速移动时残留多条造成闪烁
+      this.clearDropMarkers();
       row.toggleClass("is-drop-before", !after);
       row.toggleClass("is-drop-after", after);
     });
-    row.addEventListener("dragleave", () => {
+    row.addEventListener("dragleave", (event) => {
+      // 在父子元素之间移动也会触发 dragleave，只有真正离开这一行才清标记
+      if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+      if (this.dropTarget === row) this.dropTarget = null;
       row.removeClass("is-drop-before", "is-drop-after");
     });
     row.addEventListener("drop", (event) => {
@@ -160,10 +172,15 @@ export class SlashCommandModal extends Modal {
     }
   }
 
+  private clearDropMarkers(): void {
+    for (const row of this.rows) row.el.removeClass("is-drop-before", "is-drop-after");
+  }
+
   private endDrag(): void {
     this.dragging?.removeClass("is-dragging");
     this.dragging = null;
-    for (const row of this.rows) row.el.removeClass("is-drop-before", "is-drop-after");
+    this.dropTarget = null;
+    this.clearDropMarkers();
     this.syncRowsFromDom();
   }
 
