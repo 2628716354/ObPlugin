@@ -43,7 +43,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；`register()` 必须返回 `FeatureRegistration`，在 `dispose()` 里撤销命令/功能区图标并关闭自己的视图，这样设置面板的齿轮才能运行时启停；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 13）
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 14，新增 `llm.slashCommands`）
 - **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。Wiki 根目录与自动打标签属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
 - **ACP 运行时走独立目录**：`~/.obplugin/runtime/<id>`，不依赖系统 Node、不写进 Vault。`claude-code` 下载官方独立二进制（GitHub release + 国内镜像回退）；`deepseek-harness` 下载便携 Node 后 npm 安装 `@deepseek-ai/dsh`（`--profile acp`），npm 源优先 npmmirror。启动时自动注入当前服务商密钥（Claude 走 `ANTHROPIC_BASE_URL`，DeepSeek 走 `https://api.deepseek.com/anthropic`；dsh 用 `DEEPSEEK_API_KEY`），界面不暴露 command/args/env
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
@@ -69,7 +69,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **LLM 面板样式**：选择器限定 `.obplugin-chat` / `.obplugin-root`，不要引入 React / Tailwind 或全局样式；流式阶段用纯文本 + `pre-wrap`，结束后再走 MarkdownRenderer
 - **对话里的内部链接必须可点**：`MarkdownRenderer` 在自定义视图里不会自动跳转，`renderMessage` 渲染完成后要给 `a.internal-link` 绑定点击，用 `mainLeaf()`（`getMostRecentLeaf(rootSplit)`，必要时 `createLeafInParent`）打开到主工作区，避免替换侧边栏对话面板。ingest 结果的页面行是扁平列表（无圆点，`align-items:flex-start`）：眼睛图标 + 页面链接（`flex:1` 可换行）+ 右侧不换行的「（新建/更新）行数」标记；图标用落盘的 Git 记录（`ingest-history.json` 里的 pre/post hash + `git show` 取改前/改后内容，重启后仍可用），非 Git 仓库退回内存快照（`ingestChanges`，最多 20 条）；`DiffModal` 只展示逐行红绿高亮差异
 - **消息操作按钮挂在用户消息右上角**（作用于紧随其后的助手回复）；ingest 结果不提供复制 / 插入 / 重新生成（素材已消化并移到 legacy，重新生成没有意义）。`ChatMessage.kind = "ingest"` 会随会话持久化（`sessions.ts`），旧消息用内容前缀兜底；OpenAI 兼容请求只发送 `role` / `content`，不要把 `kind` 带给接口
-- **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `SLASH_COMMANDS` 渲染补全菜单；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息
+- **斜杠命令补全**：输入以 `/` 开头且没有参数时，用 `visibleSlashCommands(llm.slashCommands)` 渲染补全菜单（读取全局设置里用户选的显示项与顺序）；Enter/Tab 补全、上下键选择、Esc 关闭，补全时不发送消息。`slashCommands.order` 始终包含全部命令、`hidden` 只影响补全菜单，隐藏后手动输入完整命令仍可执行；新增命令时 `normalizeSlashCommandPrefs` 会自动补到默认位置，不用迁移 `data.json`
 - **过滤上游噪声**：Claude Code 经 DeepSeek 网关时可能附带 auto mode / classifier 计费提示，`stripAgentNoise()` 在落盘前按段落过滤，不要放宽成会误删正常回复的规则
 - **会话分支**：工具栏分支按钮弹 `BranchModal` 选择一条消息，`store.fork(id, index + 1)` 复制该消息及之前的全部内容到新会话，原会话不受影响。ACP 下只复制面板历史，代理自身会话不会被回退。
 - **对话状态条**：输入框下方展示「吞吐 / 缓存命中 / 上下文占比」，只反映当前会话最近一次回复（存内存 `statsBySession`，不写会话文件）。吞吐优先用接口返回的 `completion_tokens`，否则按 `estimateTokens` 与首 token 到结束的耗时估算；缓存命中率来自 `usage`：OpenAI 兼容请求必须带 `stream_options.include_usage`，DeepSeek 读 `prompt_cache_hit_tokens`，Anthropic 读 `cache_read_input_tokens`。ACP 运行时不回传 usage，中间项改为显示「本次耗时」（`SessionStats.durationMs`），不要伪造缓存数据；纯计算在 `llm/stats.ts`
@@ -100,7 +100,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 |---|---|
 | `src/main.ts` | 入口：加载设置、按 `disabledFeatures` 注册已启用功能、`setFeatureEnabled` 运行时启停、设置面板与 `checkForUpdates`（不含具体业务） |
 | `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `removeCommand`） |
-| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled` |
+| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 14）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled`、`llm.slashCommands` 规整 |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
 | `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、点击外部收起齿轮浮层） |
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
@@ -121,8 +121,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/export/epub/build.ts` | EPUB 导出流水线：按链接顺序递归收集子笔记（visited 去重防环）→ 逐章渲染 → 打包 |
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / `rollback-last-ingest` 命令与功能区图标 |
-| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/子目录）+ ACP 运行时） |
+| `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） |
 | `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
+| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：勾选显示、↑↓ 排序、全部显示/恢复默认，保存到 `llm.slashCommands` |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
 | `src/features/wiki/runtime/` | 运行时管理：`node` Node 抽象 / 路径助手 / 解压校验，`detect` 三来源状态检测（官方 dsh.cmd → 系统 PATH → 自装），`install` 下载与镜像回退 / npm 安装 / 卸载，`launch` 启动参数与握手测试；`runtime.ts` 只 re-export 保持旧 import 路径 |
@@ -156,7 +157,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复检查与报告 |
 | `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：提示词（页面摘要按预算截断）、JSON 解析（pages / delete）、路径与删除目标校验（纯函数） |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
-| `src/features/wiki/logic/slash.ts` | `/ingest` `/query` `/lint` `/explore` `/init` 解析与提示（`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 同时驱动输入框的斜杠命令补全 |
+| `src/features/wiki/logic/slash.ts` | `/ingest` `/query` `/lint` `/explore` `/init` 解析与提示（`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序 |
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办 |
@@ -177,9 +178,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 ## 5. 验证方式
 
-- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令、会话归档、标签规范化与 frontmatter 读写、explore 选题/解析/问答上限/复盘幂等写回与会话元数据往返）、保存路径工具、LLM 数值夹紧、对话纯函数与直连 ingest 提示词、压缩包路径校验；渲染视觉与 Electron 打印仍需实机验证
+- `npm test` 覆盖纯逻辑：设置迁移（含服务商预设推断、功能停用列表与 `isFeatureEnabled`）、版本比较与多源取最大、图片头部解析、共享遍历层（列表/表格/脚注/缺失图片/高亮/注释/HTML）、DOCX 列表编号与行内格式（用 `fflate` 解包产物断言 `numbering.xml`、`numPr`、`w:highlight`）、EPUB（章节 XHTML、目录嵌套、链接递归去重、mimetype 顺序与不压缩、opf/nav/ncx 结构）、LLM（SSE 增量解析、上下文裁剪、会话快照与分支、两种协议的请求体/流式事件/usage 与 HTTP 错误、状态条统计）、ACP（启动参数、JSON-RPC 请求/通知/超时/关闭、客户端流式与 fs/权限反向请求）、行级 diff、Wiki（路径安全、初始化幂等、ingest JSON 校验、ingest 快照对比与 ACP 直写提示词、快照路径、lint、索引分组、检索预算、日志、待办、斜杠命令与显示偏好规整/过滤/排序、会话归档、标签规范化与 frontmatter 读写、explore 选题/解析/问答上限/复盘幂等写回与会话元数据往返）、保存路径工具、LLM 数值夹紧、对话纯函数与直连 ingest 提示词、压缩包路径校验；渲染视觉与 Electron 打印仍需实机验证
 - 改完必须 `npm run build` + `npm test` 通过，再在 Obsidian 里实际导出 DOCX / PDF / EPUB 验证（重点：WebP/SVG、任务列表、脚注、表格、多级目录自动创建、EPUB 在阅读器中的目录跳转）
-- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留；`/ingest` 结果里的 `[[Wiki 页面]]` 可点击并在主窗口打开；`/explore` 生成短篇后自动在主窗口打开 drafts 文件、消息显示「问答 N 轮」徽标，右键 ask 输入疑问能得到逐题解答，右键 grill me 得到 ≤3 道题并作答后有点评，右键写回短篇后复盘段落出现在文件末尾且重复写回不会重复，重开面板后右键菜单仍可用
+- LLM 面板需实机验证：主设置卡片选 DeepSeek、粘贴 Key、点「保存并测试」能连通；高级设置弹窗改参数后主卡片同步；填写 Key / Base URL 后能流式输出、停止按钮生效、重新生成/复制/插入可用、`@[[笔记]]` 能带入内容、会话在重开面板后仍在；状态条在直连下能显示 tok/s、缓存命中率与上下文百分比，ACP 下中间项显示「耗时 Ns」；点归档图标能生成 `<wikiRoot>/raw/会话总结-*.md`、删除旧会话并新建带归档附件的会话，总结失败时旧会话保留；`/ingest` 结果里的 `[[Wiki 页面]]` 可点击并在主窗口打开；`/explore` 生成短篇后自动在主窗口打开 drafts 文件、消息显示「问答 N 轮」徽标，右键 ask 输入疑问能得到逐题解答，右键 grill me 得到 ≤3 道题并作答后有点评，右键写回短篇后复盘段落出现在文件末尾且重复写回不会重复，重开面板后右键菜单仍可用；设置卡片「全局设置 → 斜杠命令 → 管理」能打开二级弹窗，勾选隐藏、上下排序后保存，主卡片摘要随之更新，对话输入 `/` 的补全菜单按新顺序显示且隐藏项不出现，手动输入被隐藏的命令仍可执行
 - ACP 需桌面端实机验证：运行时列表能分别安装 Claude Code（约 239MB，带百分比进度）与 DeepSeek Harness（便携 Node + npm）；「测试」能完成握手（dsh 会发最小真实请求）；启用后对话能流式输出，发送后立刻出现「正在启动 ACP 代理（Ns）」状态行并随工具调用更新；`fs/write_text_file` 与终端命令直接执行、不再弹窗；`llm-audit.jsonl` 有写入与命令记录；plan 更新写入 `<wikiRoot>/todo.md`；代理异常时错误里能看到 stderr 尾部
 - Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、已有页面会被 `update/append` 而不是重复创建、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 先输出本地断链/空页/标签问题，再由 AI 从整体结构出发更新页面；AI 计划删除页面时会弹出清单二次确认，确认后页面被删除并重建索引；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot` 后路径跟着变化
 - ACP 直写 ingest 需实机验证：切到 ACP 后端后 `/ingest` 不再把笔记正文塞进提示词，状态行能看到代理读取 / 写入工具；写文件与终端命令都直接执行、不再弹窗（审计里 ingest 期间的写入标注「ingest 自动允许」）；完成后按实际文件变化列出页面，未写入任何页面时报错且源笔记留在 raw；Vault 是 Git 仓库时 ingest 前后各生成一次快照，命令「回滚最近一次 ingest」能恢复页面并删除新建页面（不做 hard reset），非 Git 仓库时 ingest 正常但无快照记录

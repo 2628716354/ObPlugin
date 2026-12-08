@@ -22,7 +22,9 @@ import {
   testRuntime,
   uninstallRuntime,
 } from "../../features/wiki/runtime/runtime";
+import { slashCommandSummary } from "../../features/wiki/logic/slash";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
+import { SlashCommandModal } from "../../features/wiki/ui/slash-command-modal";
 import type { ConflictMode } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
 import { buildTemplate } from "./template";
@@ -81,6 +83,8 @@ interface SettingsState {
   tagsEnabled: boolean;
   /** 每页最多标签数（数字输入框绑定值可能是字符串） */
   tagsMax: number | string;
+  /** 斜杠命令补全菜单的显示摘要 */
+  slashSummary: string;
   /** 齿轮浮层里的功能列表 */
   featureItems: FeatureItem[];
   /** 功能 id → 是否启用，供卡片 x-show 使用 */
@@ -99,6 +103,7 @@ interface SettingsState {
   persistLlm(): Promise<void>;
   testLlm(): Promise<void>;
   openAdvancedSettings(): void;
+  openSlashCommandSettings(): void;
   persistAcpMode(): Promise<void>;
   persistRuntime(): Promise<void>;
   refreshRuntimes(): void;
@@ -270,6 +275,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       wikiRoot: llm.wikiRoot,
       tagsEnabled: llm.tags.enabled,
       tagsMax: llm.tags.max,
+      slashSummary: slashCommandSummary(llm.slashCommands),
       featureItems,
       featureEnabled,
 
@@ -464,6 +470,13 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.wikiRoot = settings.wikiRoot;
           this.tagsEnabled = settings.tags.enabled;
           this.tagsMax = settings.tags.max;
+        }).open();
+      },
+
+      /** 打开斜杠命令管理弹窗；保存后刷新主卡片上的显示摘要 */
+      openSlashCommandSettings(this: SettingsState): void {
+        new SlashCommandModal(plugin.app, plugin, () => {
+          this.slashSummary = slashCommandSummary(plugin.settings.llm.slashCommands);
         }).open();
       },
 

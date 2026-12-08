@@ -148,6 +148,40 @@ describe("normalizeSettings", () => {
     expect(disabled.llm.tags).toEqual({ enabled: false, max: 3 });
   });
 
+  it("斜杠命令偏好默认全显示，已有配置规整后保留顺序与隐藏项", () => {
+    const fresh = normalizeSettings(null);
+    expect(fresh.schemaVersion).toBe(14);
+    expect(fresh.llm.slashCommands.hidden).toEqual([]);
+    expect(fresh.llm.slashCommands.order).toEqual([
+      "ingest",
+      "query",
+      "lint",
+      "explore",
+      "init",
+    ]);
+
+    const saved = normalizeSettings({
+      llm: {
+        slashCommands: {
+          hidden: ["lint", "unknown"],
+          order: ["explore", "query", "bad"],
+        },
+      },
+    });
+    expect(saved.llm.slashCommands.hidden).toEqual(["lint"]);
+    expect(saved.llm.slashCommands.order).toEqual([
+      "explore",
+      "query",
+      "ingest",
+      "lint",
+      "init",
+    ]);
+    // 每次返回独立对象，避免不同会话共享默认数组
+    expect(normalizeSettings(null).llm.slashCommands.order).not.toBe(
+      fresh.llm.slashCommands.order,
+    );
+  });
+
   it("disabledFeatures 默认空、非法项丢弃并去重", () => {
     expect(normalizeSettings(null).disabledFeatures).toEqual([]);
 

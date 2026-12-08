@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { parseSlashCommand, SLASH_COMMANDS } from "../src/features/wiki/logic/slash";
+import {
+  defaultSlashCommandPrefs,
+  normalizeSlashCommandPrefs,
+  parseSlashCommand,
+  slashCommandSummary,
+  SLASH_COMMANDS,
+  visibleSlashCommands,
+} from "../src/features/wiki/logic/slash";
 
 describe("Wiki 斜杠命令", () => {
   it("解析已知命令与参数", () => {
@@ -38,5 +45,46 @@ describe("Wiki 斜杠命令", () => {
       expect(command.usage.startsWith(`/${command.name}`)).toBe(true);
       expect(command.description.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("斜杠命令显示偏好", () => {
+  it("默认全部显示且按默认顺序", () => {
+    const prefs = defaultSlashCommandPrefs();
+    expect(prefs.hidden).toEqual([]);
+    expect(visibleSlashCommands(prefs).map((command) => command.name)).toEqual([
+      "ingest",
+      "query",
+      "lint",
+      "explore",
+      "init",
+    ]);
+    expect(slashCommandSummary(prefs)).toBe("全部显示");
+  });
+
+  it("按自定义顺序返回可见命令，隐藏项不出现在补全里", () => {
+    const prefs = normalizeSlashCommandPrefs({
+      hidden: ["lint"],
+      order: ["explore", "init", "lint", "query", "ingest"],
+    });
+    expect(visibleSlashCommands(prefs).map((command) => command.name)).toEqual([
+      "explore",
+      "init",
+      "query",
+      "ingest",
+    ]);
+    expect(slashCommandSummary(prefs)).toBe("显示 4 / 5");
+    // 隐藏只影响补全，不影响手动输入
+    expect(parseSlashCommand("/lint")).toEqual({ name: "lint", arg: "" });
+  });
+
+  it("非法与缺失项被规整：未知命令丢弃、去重、漏掉的补齐", () => {
+    const prefs = normalizeSlashCommandPrefs({
+      hidden: ["unknown", "QUERY", "query", 42],
+      order: ["init", "init", "bad", "QUERY"],
+    });
+    expect(prefs.hidden).toEqual(["query"]);
+    expect(prefs.order).toEqual(["init", "query", "ingest", "lint", "explore"]);
+    expect(normalizeSlashCommandPrefs(null)).toEqual(defaultSlashCommandPrefs());
   });
 });

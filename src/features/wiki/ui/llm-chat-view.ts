@@ -92,7 +92,7 @@ import { buildLintPrompt, parseLintPlan } from "../logic/lint-agent";
 import { selectQueryContext } from "../logic/query";
 import {
   parseSlashCommand,
-  SLASH_COMMANDS,
+  visibleSlashCommands,
   type ParsedSlashCommand,
   type SlashCommandInfo,
 } from "../logic/slash";
@@ -556,7 +556,9 @@ export class LlmChatView extends ItemView {
     }
 
     const prefix = match[1].toLowerCase();
-    const items = SLASH_COMMANDS.filter((command) => command.name.startsWith(prefix));
+    const items = visibleSlashCommands(this.plugin.settings.llm.slashCommands).filter((command) =>
+      command.name.startsWith(prefix),
+    );
     if (items.length === 0) {
       this.hideSlashSuggestions();
       return;

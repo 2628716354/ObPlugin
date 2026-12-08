@@ -13,7 +13,7 @@ export function wikiSettingsCard(): string {
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">LLM 对话</span>
       </div>
-      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。Wiki 斜杠命令：/ingest、/query、/lint、/init。</div>
+      <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。内置 Wiki 斜杠命令，可在「全局设置 → 斜杠命令」中调整显示与顺序。</div>
     </div>
 
     <div class="obplugin-field obplugin-field--row">
@@ -100,6 +100,19 @@ export function wikiSettingsCard(): string {
         x-model="tagsMax"
         x-on:change="persistTags"
       />
+    </div>
+
+    <div class="obplugin-field obplugin-field--row">
+      <div class="obplugin-card-head">
+        <span class="obplugin-row-title">斜杠命令</span>
+        <span class="obplugin-help" data-tip="选择输入 / 时显示哪些 Wiki 命令，以及它们的排列顺序&#10;隐藏的命令仍可手动输入完整名称使用">?</span>
+      </div>
+      <div class="obplugin-slash-launch">
+        <span class="obplugin-slash-summary" x-text="slashSummary"></span>
+        <button class="obplugin-btn obplugin-btn--small obplugin-btn--secondary" type="button" x-on:click="openSlashCommandSettings">
+          <span>管理</span>
+        </button>
+      </div>
     </div>
 
     <div class="obplugin-divider"></div>

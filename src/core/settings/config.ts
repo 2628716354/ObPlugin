@@ -9,6 +9,11 @@
  * （exportFolder / conflictMode），这里把它们兜底读进 exportModule，
  * 写出时统一为当前结构，用户无需手动改配置。
  */
+import {
+  defaultSlashCommandPrefs,
+  normalizeSlashCommandPrefs,
+  type SlashCommandPrefs,
+} from "../../features/wiki/logic/slash";
 import { PROVIDER_DEFAULTS, type LLMMode, type ProviderId } from "../../features/wiki/llm/types";
 import {
   LLM_PRESETS,
@@ -21,7 +26,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 13;
+export const SETTINGS_SCHEMA_VERSION = 14;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -87,6 +92,8 @@ export interface LLMModuleSettings {
   tags: LLMTagSettings;
   /** Wiki 根目录 */
   wikiRoot: string;
+  /** 斜杠命令在补全菜单里的显示与顺序 */
+  slashCommands: SlashCommandPrefs;
 }
 
 export interface ObPluginSettings {
@@ -147,6 +154,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
       max: 5,
     },
     wikiRoot: "AWiki",
+    slashCommands: defaultSlashCommandPrefs(),
   },
 };
 
@@ -329,6 +337,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       acp: acpSettings(llm.acp),
       tags: tagSettings(llm.tags),
       wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),
+      slashCommands: normalizeSlashCommandPrefs(llm.slashCommands),
     },
   };
 }

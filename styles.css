@@ -491,6 +491,91 @@
   margin: var(--size-4-2) 0;
 }
 
+/* 斜杠命令管理：主卡片入口 + 二级弹窗列表 */
+.obplugin-slash-launch {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-slash-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-slash-pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.obplugin-slash-pref-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+}
+
+.obplugin-slash-pref-row.is-hidden {
+  opacity: 0.55;
+}
+
+.obplugin-slash-pref-check {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.obplugin-slash-pref-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.obplugin-slash-pref-usage {
+  color: var(--text-accent);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-slash-pref-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
+
+.obplugin-slash-pref-move {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.obplugin-slash-pref-move button {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.obplugin-slash-pref-move button:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-slash-pref-actions {
+  display: flex;
+  gap: var(--size-4-2);
+}
+
 /* 设置卡片内的分组与 ACP 状态 */
 .obplugin-divider {
   height: 1px;

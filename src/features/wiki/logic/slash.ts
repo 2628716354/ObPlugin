@@ -60,3 +60,64 @@ export const SLASH_COMMANDS: SlashCommandInfo[] = [
     description: "初始化 Wiki 目录（默认 raw / wiki / drafts / legacy + index.md + log.md，目录可在设置中调整）",
   },
 ];
+
+/**
+ * 斜杠命令显示偏好。
+ * `order` 始终包含全部命令（用户调整后的顺序），`hidden` 只影响输入 `/` 时的补全菜单；
+ * 手动输入完整命令仍然可用，避免隐藏后功能被彻底砍掉。
+ */
+export interface SlashCommandPrefs {
+  hidden: WikiCommandName[];
+  order: WikiCommandName[];
+}
+
+export function defaultSlashCommandPrefs(): SlashCommandPrefs {
+  return { hidden: [], order: [...COMMANDS] };
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/** 规整持久化数据：丢弃未知命令、去重，并把漏掉的命令按默认顺序补齐 */
+export function normalizeSlashCommandPrefs(value: unknown): SlashCommandPrefs {
+  const data =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+
+  const hidden: WikiCommandName[] = [];
+  for (const name of stringArray(data.hidden)) {
+    const command = name.trim().toLowerCase() as WikiCommandName;
+    if (COMMANDS.includes(command) && !hidden.includes(command)) hidden.push(command);
+  }
+
+  const order: WikiCommandName[] = [];
+  for (const name of stringArray(data.order)) {
+    const command = name.trim().toLowerCase() as WikiCommandName;
+    if (COMMANDS.includes(command) && !order.includes(command)) order.push(command);
+  }
+  for (const command of COMMANDS) {
+    if (!order.includes(command)) order.push(command);
+  }
+  return { hidden, order };
+}
+
+/** 按用户顺序返回可见命令，供输入框补全菜单使用 */
+export function visibleSlashCommands(prefs: SlashCommandPrefs): SlashCommandInfo[] {
+  const result: SlashCommandInfo[] = [];
+  for (const name of prefs.order) {
+    if (prefs.hidden.includes(name)) continue;
+    const command = SLASH_COMMANDS.find((item) => item.name === name);
+    if (command) result.push(command);
+  }
+  return result;
+}
+
+/** 设置卡片上的一行摘要 */
+export function slashCommandSummary(prefs: SlashCommandPrefs): string {
+  const count = visibleSlashCommands(prefs).length;
+  return count === COMMANDS.length ? "全部显示" : `显示 ${count} / ${COMMANDS.length}`;
+}
