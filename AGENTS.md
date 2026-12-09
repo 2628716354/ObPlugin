@@ -134,7 +134,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/core/node.ts` | 唯一的 `getNodeRequire()` 与桌面端 Node 能力守卫 |
 | `src/core/settings/llm-fields.ts` | LLM 数值夹紧（主面板与高级弹窗共用，空串保持原值） |
-| `src/features/style-settings/` | 「样式设置」功能（完整复刻上游 obsidian-style-settings）：`index.ts`（FeatureModule、命令、值落盘去抖）、`runtime.ts`（上游 `main.ts` 的宿主移植：扫 styleSheets 解析 @settings、去抖重解析、`#css-settings-manager` 单 style 标签下发变量、body class、动态 class-toggle 命令、侧边栏视图）、`ui/style-settings-modal.ts`（弹窗面板，承载上游 `SettingsMarkup`）、`settings-card.ts`（卡片入口）、`vendor/`（上游源码：解析 `SettingHandlers` / 校验 `SettingsValidation` / 下发 `SettingsManager` / 界面 `settingsView/` / 导入导出 / 25 种语言 / CSS；改动与许可见其 `README.md`） |
+| `src/features/style-settings/` | 「样式设置」功能（完整复刻上游 obsidian-style-settings）：`index.ts`（FeatureModule、命令、值落盘去抖）、`runtime.ts`（上游 `main.ts` 的宿主移植：扫 styleSheets 解析 @settings、去抖重解析、`#css-settings-manager` 单 style 标签下发变量、body class、动态 class-toggle 命令、侧边栏视图）、`ui/style-settings-modal.ts`（弹窗面板，承载上游 `SettingsMarkup`；样式里 `.modal-content` 必须设**固定 `height` + border-box** 而非 `max-height`，否则展开折叠项时弹窗会忽大忽小）、`settings-card.ts`（卡片入口）、`vendor/`（上游源码：解析 `SettingHandlers` / 校验 `SettingsValidation` / 下发 `SettingsManager` / 界面 `settingsView/` / 导入导出 / 25 种语言 / CSS；改动与许可见其 `README.md`） |
 | `src/features/export/index.ts` | 注册 DOCX/PDF/EPUB 三个导出命令与统一导出流水线（`runExport`，差异参数注入） |
 | `src/features/export/settings-card.ts` | 「导出」设置卡片（默认目录、同名文件处理） |
 | `src/features/export/markdown/` | remark + gfm 解析；wiki 图片 `![[...]]` 转自定义节点 |

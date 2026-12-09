@@ -1879,8 +1879,11 @@
   box-shadow: var(--shadow-l);
 }
 
+/* 固定高度而非 max-height：折叠项展开 / 搜索过滤时内容变化只在内部滚动，
+   弹窗外框不跟着变大变小。box-sizing 用 border-box 让 padding 计入固定高度。 */
 .obplugin-style-settings-modal .modal-content {
-  max-height: min(72vh, 720px);
+  box-sizing: border-box;
+  height: min(72vh, 720px);
   overflow-y: auto;
 }
 
