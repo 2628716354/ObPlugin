@@ -59,7 +59,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；`register()` 必须返回 `FeatureRegistration`，在 `dispose()` 里撤销命令/功能区图标并关闭自己的视图，这样设置面板的齿轮才能运行时启停；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法
-- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 15，新增 `styleSettings.values`）
+- 设置结构：`ObPluginSettings` 顶层只放插件级配置，**每个工具模块一个命名空间**（如 `exportModule`）。新增字段必须走 `src/core/settings/config.ts` 的 `normalizeSettings`（深合并 + 旧 `data.json` 迁移），结构变更时 `SETTINGS_SCHEMA_VERSION` +1（当前 16，新增 `featureOrder`）
 - **LLM 快速配置**：主卡片只展示服务商预设与 API Key，默认 DeepSeek（`deepseek-flash`，OpenAI 兼容协议）。密钥按预设独立存在 `llm.keys`，`openai.apiKey` / `anthropic.apiKey` 只是当前生效密钥的同步副本。Wiki 根目录与自动打标签属于**全局配置**，常驻主卡片，不要塞回高级弹窗；协议 / 地址 / 模型 / 采样参数才进 `AdvancedSettingsModal`。旧配置没有 `preset` 时用 `inferPreset()` 按 baseUrl 推断，没有 `keys` 时把旧密钥迁到当前预设
 - **样式设置是「完整复刻」，不是重写**：`features/style-settings/vendor/` 是上游 obsidian-style-settings（**GPL-3.0**，commit / 版本 / 改动清单见该目录 `README.md`）的移植。**改行为要去 vendor 里改，不要另写第二套逻辑**（历史上曾按公开协议清写实现，控件能力与性能都不达标，已废弃）。移植只做了三类接缝：`vendor/main.ts` 降级为类型契约（宿主实现在 `runtime.ts`）、`import type` + 相对路径、`CSSSettingsTab` 删除（面板改弹窗）。依赖 `js-yaml`（解析）、`chroma-js`（颜色）、`fuzzysort`（搜索）、`detect-indent`、`@simonwep/pickr`（取色器）。**许可**：分发含 vendor 的构建产物时整个插件应按 GPL-3.0 处理；要保 MIT 只能去掉该目录
 - **样式设置的性能红线**：面板必须复用上游写法 —— 输入/滑块一律 `debounce(250ms, true)` 后才 `setSetting`，一次改动只改一个 `<style id="css-settings-manager">` 的文本并派发 `css-change`。**禁止**每次输入都重新扫描 styleSheets、重写 `document.body.style` 内联变量或整面板重建（这会让整个 Obsidian 卡成 PPT）；`css-change` 监听里必须忽略 `source: 'style-settings'` 自激事件；值落盘在 `index.ts` 里再套 400ms 去抖
@@ -69,7 +69,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
 - **双传输**：ACP 走 `src/features/wiki/llm/acp/`；CLI stream-json 解析在 `src/features/wiki/llm/cli/stream.ts`（供后续 Codex/Gemini/Qwen）。对话层只应依赖统一的启动配置，不要把传输细节写回 UI
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具只需在 `src/features/<功能>/settings-card.ts` 导出卡片并实现 `FeatureModule`，`settings/template.ts` 的 `buildTemplate()` 会自动包上启用状态；hero 名称后的齿轮浮层列出全部功能与开关，停用后整张卡片隐藏
-- **二级弹窗拖拽排序**：用 Pointer Events + 纯 `transform` 预览（见 `src/features/wiki/ui/slash-command-modal.ts`），松手时才重排一次 DOM。禁止在 `dragover` / `pointermove` 高频回调里 `insertBefore`、`getBoundingClientRect` 或跑 FLIP DOM 动画——历史上 HTML5 DnD + FLIP 让弹窗拖拽严重卡顿；列表容器也不要改成 `flex:1` 撑满滚动。拖拽手柄**不要写 `aria-label`**：Obsidian 会据此生成悬浮提示，指针捕获后 tooltip 会钉在原地；无障碍名称改用 `.obplugin-sr-only` 隐藏文本
+- **拖拽排序统一用 `src/core/ui/sortable-list.ts`**（斜杠命令弹窗 + 功能管理齿轮菜单都复用）：Pointer Events + 纯 `transform` 预览，松手才重排一次 DOM。禁止在 `dragover` / `pointermove` 高频回调里 `insertBefore`、`getBoundingClientRect` 或跑 FLIP DOM 动画——历史上 HTML5 DnD + FLIP 让弹窗拖拽严重卡顿；列表容器也不要改成 `flex:1` 撑满滚动。新列表只需给行加 `data-sort-key` + `.obplugin-sort-row`、手柄加 `.obplugin-sort-handle`。拖拽手柄**不要写 `aria-label`**：Obsidian 会据此生成悬浮提示，指针捕获后 tooltip 会钉在原地；无障碍名称改用 `.obplugin-sr-only` 隐藏文本
+- **功能顺序是插件级设置** `featureOrder: string[]`（schema 16）：齿轮菜单与设置卡片共用 `orderFeatures()` 排序，未知 id 追加在末尾；新增功能不用迁移。它只影响显示顺序，不改命令注册 / 功能区图标顺序
 - **功能启停**：`disabledFeatures: string[]`（schema 11）记录停用 id，不在列表即启用，新增功能默认开启；`main.setFeatureEnabled(id, enabled)` 保存后立即注册/`dispose()`，无需重载插件。Obsidian 的 `registerView` 无法注销，视图只在首次启用时注册一次，停用时移除命令/功能区图标并 detach 已打开的面板
 - 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX / PDF / EPUB 只实现 `Renderer`；PDF/EPUB 共用 `render/html.ts`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`、`EPUB_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把后端限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）
@@ -129,6 +130,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 |---|---|
 | `src/main.ts` | 入口：加载设置、按 `disabledFeatures` 注册已启用功能、`setFeatureEnabled` 运行时启停、设置面板与 `checkForUpdates`（不含具体业务） |
 | `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `removeCommand`） |
+| `src/core/ui/sortable-list.ts` | 通用拖拽排序组件：Pointer Events + transform 预览、键盘 ↑/↓ 排序、`data-sort-key` 行 + `onReorder` 回调；斜杠命令弹窗与齿轮功能菜单共用 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 15）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled`、`llm.slashCommands` 规整 |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
 | `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、点击外部收起齿轮浮层） |
@@ -152,7 +154,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / 「回滚最近一次 Wiki 指令」（id 仍为 `rollback-last-ingest`）命令与功能区图标；回滚时额外用 `restoreArchivedNotes()` 把 `moved` 里的素材从 legacy 搬回 raw |
 | `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） || `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
-| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认；**只固定外框**（`.obplugin-slash-modal` 设 width/height，**不要**把列表改成 `flex:1` + `min-height:0` 的撑满滚动容器——FLIP 拖拽依赖行坐标实时计算会导致错位与卡顿），**关闭即保存**（`onClose` → `persist()` 静默写入 `llm.slashCommands`，无取消/保存按钮，不在 `save()` 里再 `close()` 以免递归） |
+| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：排序复用 `SortableList`（不再自带 dragover/FLIP），右侧眼睛切换显示/隐藏、全部显示/恢复默认；**只固定外框**（`.obplugin-slash-modal` 设 width/height，列表不要改成 `flex:1` 撑满滚动），**关闭即保存**（`onClose` → `persist()` 静默写入 `llm.slashCommands`，无取消/保存按钮，不在 `save()` 里再 `close()` 以免递归） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
 | `src/features/wiki/runtime/` | 运行时管理：`node` Node 抽象 / 路径助手 / 解压校验，`detect` 三来源状态检测（官方 dsh.cmd → 系统 PATH → 自装），`install` 下载与镜像回退 / npm 安装 / 卸载，`launch` 启动参数与握手测试；`runtime.ts` 只 re-export 保持旧 import 路径 |

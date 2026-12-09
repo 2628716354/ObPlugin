@@ -4,6 +4,7 @@ import {
   SETTINGS_SCHEMA_VERSION,
   isFeatureEnabled,
   normalizeSettings,
+  orderFeatures,
 } from "../src/core/settings/config";
 
 describe("normalizeSettings", () => {
@@ -150,7 +151,7 @@ describe("normalizeSettings", () => {
 
   it("斜杠命令偏好默认全显示，已有配置规整后保留顺序与隐藏项", () => {
     const fresh = normalizeSettings(null);
-    expect(fresh.schemaVersion).toBe(15);
+    expect(fresh.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
     expect(fresh.llm.slashCommands.hidden).toEqual([]);
     expect(fresh.llm.slashCommands.order).toEqual([
       "ingest",
@@ -219,5 +220,40 @@ describe("normalizeSettings", () => {
     expect(isFeatureEnabled(settings, "export")).toBe(false);
     // 不在停用列表里的功能默认启用，兼容后续新增功能
     expect(isFeatureEnabled(settings, "new-feature")).toBe(true);
+  });
+
+  it("featureOrder 默认空、非法项丢弃并去重", () => {
+    expect(normalizeSettings(null).featureOrder).toEqual([]);
+
+    const settings = normalizeSettings({
+      featureOrder: ["style-settings", " style-settings ", 42, "", "export", "wiki", "export"],
+    });
+    expect(settings.featureOrder).toEqual(["style-settings", "export", "wiki"]);
+  });
+});
+
+describe("orderFeatures", () => {
+  it("按保存顺序排列，未知 id 保持原相对顺序追加在末尾", () => {
+    const features = [
+      { id: "export", name: "导出" },
+      { id: "wiki", name: "LLM 对话" },
+      { id: "style-settings", name: "样式设置" },
+      { id: "future", name: "未来功能" },
+    ];
+
+    const ordered = orderFeatures(features, ["style-settings", "wiki", "已删除功能"]);
+    expect(ordered.map((item) => item.id)).toEqual([
+      "style-settings",
+      "wiki",
+      "export",
+      "future",
+    ]);
+    // 不改动输入数组
+    expect(features.map((item) => item.id)).toEqual([
+      "export",
+      "wiki",
+      "style-settings",
+      "future",
+    ]);
   });
 });

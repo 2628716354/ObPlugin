@@ -3,7 +3,9 @@ export {
   DEFAULT_SETTINGS,
   SETTINGS_SCHEMA_VERSION,
   isFeatureEnabled,
+  normalizeFeatureOrder,
   normalizeSettings,
+  orderFeatures,
 } from "./config";
 export type {
   ConflictMode,

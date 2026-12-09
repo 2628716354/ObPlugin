@@ -26,7 +26,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 15;
+export const SETTINGS_SCHEMA_VERSION = 16;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -112,6 +112,8 @@ export interface ObPluginSettings {
   lastCheckAt: number;
   /** 插件级：被停用的功能 id 列表；不在列表里的功能默认启用 */
   disabledFeatures: string[];
+  /** 插件级：功能管理菜单与设置卡片的显示顺序；未知 id 追加在末尾 */
+  featureOrder: string[];
   /** 「导出」工具模块的配置 */
   exportModule: ExportModuleSettings;
   /** 「LLM 对话」工具模块的配置 */
@@ -128,6 +130,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   autoCheckUpdates: true,
   lastCheckAt: 0,
   disabledFeatures: [],
+  featureOrder: [],
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -292,9 +295,35 @@ export function normalizeDisabledFeatures(value: unknown): string[] {
   return result;
 }
 
+/** 规整功能顺序：只保留非空字符串并去重；未知 id 会在展示时追加到末尾 */
+export function normalizeFeatureOrder(value: unknown): string[] {
+  const input = Array.isArray(value) ? value : [];
+  const result: string[] = [];
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const id = item.trim();
+    if (id && !result.includes(id)) result.push(id);
+  }
+  return result;
+}
+
 /** 功能是否启用；未出现在停用列表里即为启用 */
 export function isFeatureEnabled(settings: ObPluginSettings, id: string): boolean {
   return !settings.disabledFeatures.includes(id);
+}
+
+/** 按保存的顺序排列功能；未在顺序里的功能保持原有相对次序追加在末尾 */
+export function orderFeatures<T extends { id: string }>(features: T[], order: string[]): T[] {
+  const rank = new Map(order.map((id, index) => [id, index] as const));
+  const fallback = Number.MAX_SAFE_INTEGER;
+  return features
+    .map((feature, index) => ({ feature, index }))
+    .sort((a, b) => {
+      const left = rank.get(a.feature.id) ?? fallback;
+      const right = rank.get(b.feature.id) ?? fallback;
+      return left === right ? a.index - b.index : left - right;
+    })
+    .map(({ feature }) => feature);
 }
 
 /** schema 8 之前上下文预算默认写死 32k；升级时把该默认值换成当前模型的实际容量 */
@@ -355,6 +384,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
     disabledFeatures: normalizeDisabledFeatures(data.disabledFeatures),
+    featureOrder: normalizeFeatureOrder(data.featureOrder),
     exportModule: { folder, conflictMode: conflict },
     llm: {
       preset,

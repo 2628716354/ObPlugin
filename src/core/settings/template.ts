@@ -17,6 +17,14 @@ export interface FeatureCard {
   html: string;
 }
 
+/** 齿轮菜单里的功能项；sortLabel 用隐藏文本提供读屏名称，不触发 Obsidian tooltip */
+export interface FeatureItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  sortLabel: string;
+}
+
 /** 插件级信息卡：名称、功能齿轮、仓库链接、版本徽标、自动检查更新、检查/更新按钮、状态行 */
 function heroCard(): string {
   return `
@@ -41,19 +49,34 @@ function heroCard(): string {
                 >?</span
               >
             </div>
-            <template x-for="item in featureItems" x-bind:key="item.id">
-              <label class="obplugin-feature-row">
-                <span class="obplugin-feature-name" x-text="item.name"></span>
-                <span class="obplugin-switch">
-                  <input
-                    type="checkbox"
-                    x-bind:checked="item.enabled"
-                    x-on:change="toggleFeature(item.id)"
-                  />
-                  <span class="obplugin-slider"></span>
-                </span>
-              </label>
-            </template>
+            <div class="obplugin-feature-list" x-ref="featureList">
+              <template x-for="item in featureItems" x-bind:key="item.id">
+                <label
+                  class="obplugin-feature-row obplugin-sort-row"
+                  x-bind:data-sort-key="item.id"
+                >
+                  <span class="obplugin-feature-drag obplugin-sort-handle"
+                    role="button" tabindex="0" x-on:click.stop.prevent="noop"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                      <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
+                      <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
+                      <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
+                    </svg>
+                    <span class="obplugin-sr-only" x-text="item.sortLabel"></span>
+                  </span>
+                  <span class="obplugin-feature-name" x-text="item.name"></span>
+                  <span class="obplugin-switch">
+                    <input
+                      type="checkbox"
+                      x-bind:checked="item.enabled"
+                      x-on:change="toggleFeature(item.id)"
+                    />
+                    <span class="obplugin-slider"></span>
+                  </span>
+                </label>
+              </template>
+            </div>
           </div>
         </details>
       </div>

@@ -26,16 +26,11 @@ import { slashCommandSummary } from "../../features/wiki/logic/slash";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import { SlashCommandModal } from "../../features/wiki/ui/slash-command-modal";
 import { openStyleSettings } from "../../features/style-settings";
+import { SortableList } from "../ui/sortable-list";
 import type { ConflictMode } from "./config";
+import { normalizeFeatureOrder, orderFeatures } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
-import { buildTemplate } from "./template";
-
-/** 功能清单中的一项 */
-interface FeatureItem {
-  id: string;
-  name: string;
-  enabled: boolean;
-}
+import { buildTemplate, type FeatureItem } from "./template";
 
 /** Alpine 组件状态 */
 interface SettingsState {
@@ -91,6 +86,8 @@ interface SettingsState {
   /** 功能 id → 是否启用，供卡片 x-show 使用 */
   featureEnabled: Record<string, boolean>;
   $watch?(path: string, callback: (value: boolean) => void): void;
+  $refs?: Record<string, HTMLElement>;
+  $nextTick?(callback: () => void): void;
   init(): void;
   check(): Promise<void>;
   update(): Promise<void>;
@@ -127,6 +124,10 @@ interface SettingsState {
   persistTags(): Promise<void>;
   isFeatureOn(id: string): boolean;
   toggleFeature(id: string): Promise<void>;
+  /** 齿轮菜单拖拽手柄上的空点击：阻止 label 误触开关 */
+  noop(): void;
+  /** 功能顺序被拖动后同步状态并落盘 */
+  onFeatureReorder(keys: string[]): void;
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
@@ -151,8 +152,9 @@ export class ObPluginSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     const root = containerEl.createDiv();
+    const orderedFeatures = orderFeatures(this.features, this.plugin.settings.featureOrder);
     root.innerHTML = buildTemplate(
-      this.features.map((feature) => ({
+      orderedFeatures.map((feature) => ({
         id: feature.id,
         name: feature.name,
         html: feature.settingsCard(),
@@ -233,11 +235,15 @@ export class ObPluginSettingTab extends PluginSettingTab {
     let activeAbort: AbortController | null = null;
     let lastProgressAt = 0;
 
-    // 功能清单直接从 FeatureModule 列表生成，新增功能无需改设置面板
-    const featureItems: FeatureItem[] = this.features.map((feature) => ({
+    // 功能清单直接从 FeatureModule 列表生成，新增功能无需改设置面板；顺序取用户保存值
+    const featureItems: FeatureItem[] = orderFeatures(
+      this.features,
+      plugin.settings.featureOrder,
+    ).map((feature) => ({
       id: feature.id,
       name: feature.name,
       enabled: plugin.isFeatureEnabled(feature.id),
+      sortLabel: `拖拽排序 ${feature.name}`,
     }));
     const featureEnabled: Record<string, boolean> = {};
     for (const item of featureItems) featureEnabled[item.id] = item.enabled;
@@ -287,6 +293,15 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.$watch?.("autoCheck", (value: boolean) => {
           plugin.settings.autoCheckUpdates = value;
           void plugin.saveSettings();
+        });
+        // x-ref / x-for 在这一帧才就绪；事件委托在容器上，之后行怎么重建都不用重绑
+        this.$nextTick?.(() => {
+          const list = this.$refs?.featureList;
+          if (!list) return;
+          new SortableList(list, {
+            handleSelector: ".obplugin-feature-drag",
+            onReorder: (keys) => this.onFeatureReorder(keys),
+          });
         });
         this.refreshRuntimes();
       },
@@ -712,6 +727,17 @@ export class ObPluginSettingTab extends PluginSettingTab {
         this.featureEnabled[id] = next;
         await plugin.setFeatureEnabled(id, next);
         new Notice(next ? `已启用「${item.name}」` : `已停用「${item.name}」`, 3000);
+      },
+
+      /** 手柄点击落进 label 时不要连带切换开关 */
+      noop(): void {},
+
+      /** 拖拽结束：同步 Alpine 列表顺序并写回设置；不重载卡片，等下次打开设置面板生效 */
+      onFeatureReorder(this: SettingsState, keys: string[]): void {
+        const order = normalizeFeatureOrder(keys);
+        this.featureItems = orderFeatures(this.featureItems, order);
+        plugin.settings.featureOrder = order;
+        void plugin.saveSettings();
       },
     };
   }
