@@ -31,6 +31,9 @@ import { WikiService } from "./wiki-service";
 
 const AUDIT_FILE = "llm-audit.jsonl";
 const DIFF_PREVIEW_LIMIT = 8000;
+/** 纯文本任务期间拒绝工具调用时回给代理的说明，让它自纠而不是中断整轮 */
+const TEXT_ONLY_TOOL_ERROR =
+  "本轮是纯文本任务：不要读写文件、不要执行命令，请直接把内容写在回复里。";
 
 export interface AcpControllerOptions {
   app: App;
@@ -50,6 +53,13 @@ export class AcpController {
   private readonly wiki: WikiService;
   /** 代理进程最近输出的 stderr，启动/请求失败时附在错误里便于定位 */
   private readonly stderrTail: string[] = [];
+  /**
+   * 一次性取文本任务（/explore 写短篇、会话归档、/lint 体检）期间为 true：
+   * 拒绝写文件与终端调用，只允许生成文本。
+   * 否则代理会顺手在 Vault 里翻找 / 落盘，Obsidian 重新索引会让整个应用卡住；
+   * 拒绝时返回带说明的工具错误，代理能据此自纠，继续把答案写在回复里。
+   */
+  private textOnly = false;
 
   constructor(private readonly options: AcpControllerOptions) {
     this.basePath = resolveBasePath(options.app);
@@ -125,6 +135,18 @@ export class AcpController {
     }
   }
 
+  /**
+   * 进入「纯文本」模式：本轮任务只要文本结果，不允许代理动文件或跑命令。
+   * 与 ingest 直写互斥（同一时刻只有一个斜杠指令在跑），用完必须 endTextOnly()。
+   */
+  beginTextOnly(): void {
+    this.textOnly = true;
+  }
+
+  endTextOnly(): void {
+    this.textOnly = false;
+  }
+
   /** 给错误补上代理 stderr 尾部：启动失败 / 配额不足时通常只在这里有线索 */
   private withStderr(error: unknown): Error {
     const base = error instanceof Error ? error : new Error(String(error));
@@ -196,6 +218,8 @@ export class AcpController {
   }
 
   private async handleWrite(path: string, content: string): Promise<void> {
+    // 纯文本任务不落盘：代理自己写文件会和插件写的结果打架，还会触发 Obsidian 重建索引
+    if (this.textOnly) throw new Error(TEXT_ONLY_TOOL_ERROR);
     // 代理写文件默认直接执行，但 .. 越界必须拒绝（含 Vault 内相对路径）
     if (hasParentSegment(path)) {
       throw new Error(`拒绝写入含 .. 的路径：${path}`);
@@ -236,6 +260,8 @@ export class AcpController {
   }
 
   private async handlePermission(request: AcpPermissionRequest): Promise<AcpPermissionOutcome> {
+    // 纯文本任务直接拒绝，不要弹确认框：弹窗没人点就会让请求一直挂着，看着像卡死
+    if (this.textOnly) return { outcome: "cancelled" };
     const options = Array.isArray(request.options) ? request.options : [];
     const allowOnce = options.find((item) => item.kind === "allow_once");
     const allowAlways = options.find((item) => item.kind === "allow_always");
@@ -270,6 +296,8 @@ export class AcpController {
   private createTerminal(): AcpClientHost["terminal"] {
     try {
       return createTerminalHost(async (request) => {
+        // 纯文本任务不跑命令：命令可能写文件，同样会触发 Obsidian 重建索引
+        if (this.textOnly) throw new Error(TEXT_ONLY_TOOL_ERROR);
         await this.audit.record({
           type: "terminal",
           detail: `执行 ${request.command} ${request.args.join(" ")}`.trim(),

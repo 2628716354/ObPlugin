@@ -92,6 +92,19 @@ const SESSIONS_FILE = "llm-sessions.json";
 /** 单篇笔记带入上下文的最大字符数，避免一篇长文直接撑爆预算 */
 const MAX_NOTE_CHARS = 8000;
 
+/**
+ * ACP 一次性取文本任务的前缀声明。
+ * 代理自带文件 / 终端工具，不明确禁止就会先去翻 Vault、甚至把结果写成文件；
+ * Obsidian 的文件监听会跟着重建索引，体感就是「整个 Obsidian 卡住」。
+ */
+const ACP_TEXT_ONLY_NOTE = [
+  "【本轮是纯文本任务】",
+  "请直接把答案写在回复里：不要调用任何工具，不要读取 / 写入 / 搜索文件，不要执行命令。",
+  "不要用代码块包裹整篇内容，也不要说明你做了什么。",
+  "",
+  "",
+].join("\n");
+
 const ROLE_LABELS: Record<ChatRole, string> = {
   system: "系统",
   user: "你",
@@ -1246,7 +1259,21 @@ export class LlmChatView extends ItemView {
 
     let text = "";
     if (backend.kind === "acp") {
-      text = await this.collectAcpSummary(backend.id, prompt, onProgress, signal, onChars);
+      // ACP 代理默认带全套工具，一次性取文本任务必须按「纯文本」跑：
+      // 否则它会去翻 Vault、自己写文件，Obsidian 文件监听重新索引 → 整个应用像卡死
+      const controller = this.ensureAcpController(backend.id);
+      controller.beginTextOnly();
+      try {
+        text = await this.collectAcpSummary(
+          backend.id,
+          `${ACP_TEXT_ONLY_NOTE}${prompt}`,
+          onProgress,
+          signal,
+          onChars,
+        );
+      } finally {
+        controller.endTextOnly();
+      }
     } else {
       const preset = isPreset(backend.id) ? backend.id : llm.preset;
       const api = resolveApiBackend(llm, preset);
@@ -1291,11 +1318,7 @@ export class LlmChatView extends ItemView {
     signal?: AbortSignal,
     onChars?: (chars: number) => void,
   ): Promise<string> {
-    let controller = this.acpControllers.get(runtimeId);
-    if (!controller) {
-      controller = new AcpController({ app: this.app, plugin: this.plugin, runtimeId });
-      this.acpControllers.set(runtimeId, controller);
-    }
+    const controller = this.ensureAcpController(runtimeId);
 
     let text = "";
     onProgress?.("正在启动 ACP 代理");
@@ -1329,6 +1352,16 @@ export class LlmChatView extends ItemView {
     }
     if (signal?.aborted) throw new TaskCancelledError();
     return text;
+  }
+
+  /** 取（或建）某个 ACP 运行时对应的控制器；ingest 直写与一次性取文本共用同一个会话 */
+  ensureAcpController(runtimeId: string): AcpController {
+    let controller = this.acpControllers.get(runtimeId);
+    if (!controller) {
+      controller = new AcpController({ app: this.app, plugin: this.plugin, runtimeId });
+      this.acpControllers.set(runtimeId, controller);
+    }
+    return controller;
   }
 
   // ---------- Wiki 斜杠命令 ----------
