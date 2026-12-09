@@ -1917,56 +1917,12 @@
    `.modal-container .modal.` 三级选择器：主题常用 `.theme-dark .modal { width: 80vw }`
    这类双类名规则，只写 `.modal.xxx` 会被同优先级的主题规则压掉。 */
 .modal-container .modal.obplugin-style-settings-modal {
-  width: min(1400px, 96vw);
-  max-width: min(1400px, 96vw);
-  height: min(920px, 94vh);
-  max-height: min(920px, 94vh);
+  width: min(980px, 92vw);
+  max-width: min(980px, 92vw);
+  height: min(880px, 92vh);
+  max-height: min(880px, 92vh);
 }
 
-/* 放大 / 还原按钮：位置、内边距、图标尺寸、z-index 全部走原生 `.modal-header-button`
-   规则（和关闭按钮完全一致，天然同一行同高），这里只做两件事：
-   ① 按自身宽度向左让出一格（translateX(-100%) 不写死像素，主题改图标大小也不会歪）；
-   ② 统一图标颜色。 */
-.modal.obplugin-style-settings-modal > .obplugin-style-settings-size {
-  transform: translateX(calc(-100% - var(--size-4-2)));
-  color: var(--icon-color, var(--text-muted));
-}
-
-/* 铺满：fixed + inset 0 直接贴住视口四边。
-   ① `!important` + 高特异性，压过主题的 `.theme-dark .modal { width: 80vw }` 甚至带 !important 的写法；
-   ② 走 class 而不是内联，这样即使运行中的 main.js 是旧版本（只切 class），也能正确铺满；
-   ③ 不依赖父容器的 flex / padding（popout 窗口里 `.modal` 直接挂在 body 上）。 */
-.modal.obplugin-style-settings-modal.is-maximized {
-  position: fixed !important;
-  inset: 0 !important;
-  width: auto !important;
-  height: auto !important;
-  min-width: 0 !important;
-  min-height: 0 !important;
-  max-width: none !important;
-  max-height: none !important;
-  margin: 0 !important;
-  border-radius: 0 !important;
-  z-index: var(--layer-modal) !important;
-}
-
-.modal-container.obplugin-modal-fullscreen,
-body.obplugin-modal-fullscreen {
-  padding: 0 !important;
-}
-
-/* 真全屏（浏览器 Fullscreen API，Electron 会把窗口切到全屏）：
-   浏览器默认给全屏元素加黑色 ::backdrop，并且全屏时圆角/边框还在，这里一并抹平。 */
-.modal.obplugin-style-settings-modal:fullscreen {
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-  background-color: var(--background-primary) !important;
-}
-
-.modal.obplugin-style-settings-modal::backdrop {
-  background-color: var(--background-primary);
-}
 /* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
    叠在一起（能看到两页文字互相穿透）；用双类名压过 `.modal` 的背景声明 */
 .modal.obplugin-style-settings-modal {
@@ -2004,6 +1960,8 @@ body.obplugin-modal-fullscreen {
 
 .obplugin-style-settings-modal .modal-content {
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   height: auto;
@@ -2011,27 +1969,12 @@ body.obplugin-modal-fullscreen {
   overflow: hidden;
 }
 
-/* 左侧：全部 @settings 配置项，独立滚动；右侧：设置后的仿真预览 */
-.obplugin-style-settings-layout {
-  display: grid;
-  grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-}
-
+/* 全部 @settings 配置项，整窗宽、独立滚动（预览已拆成独立弹窗） */
 .obplugin-style-settings-controls {
+  flex: 1 1 auto;
   min-height: 0;
   padding: var(--size-4-3) var(--size-4-4) var(--size-4-4);
   overflow-y: auto;
-  border-right: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-style-settings-stage {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
 }
 
 /* ---------- 左侧：按作用范围分两大块 + 紧凑参数网格 ---------- */
@@ -2263,6 +2206,72 @@ body.obplugin-modal-fullscreen {
   margin-right: 10px;
 }
 
+/* 工具栏的「预览」按钮：点开独立的预览弹窗 */
+.style-settings-preview-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin-right: 10px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  text-decoration: none;
+}
+
+.style-settings-preview-link:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.style-settings-preview-icon {
+  display: inline-flex;
+}
+
+.style-settings-preview-icon svg {
+  width: var(--icon-s, 16px);
+  height: var(--icon-s, 16px);
+}
+
+/* ---------- 「实时预览」弹窗（预览从主弹窗拆出来独立成窗） ---------- */
+.modal-container .modal.obplugin-style-preview-modal {
+  width: min(1040px, 90vw);
+  max-width: min(1040px, 90vw);
+  height: min(860px, 90vh);
+  max-height: min(860px, 90vh);
+}
+
+.modal.obplugin-style-preview-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: var(--shadow-l);
+}
+
+.obplugin-style-preview-modal .modal-header {
+  flex: 0 0 auto;
+}
+
+.obplugin-style-preview-modal .modal-content {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 预览自己铺满弹窗：去掉它在主弹窗里用过的外边距与边框 */
+.obplugin-style-preview-modal .obplugin-style-preview {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
 .obplugin-style-preview {
   flex: 1 1 auto;
   display: flex;
@@ -2319,7 +2328,5 @@ body.obplugin-modal-fullscreen {
 }
 
 @media (max-width: 760px) {
-  .obplugin-style-settings-layout { grid-template-columns: 1fr; }
-  .obplugin-style-settings-controls { border-right: 0; border-bottom: 1px solid var(--background-modifier-border); }
-  .obplugin-style-settings-stage { min-height: 360px; }
+  .obplugin-style-settings-controls { padding: var(--size-4-2); }
 }

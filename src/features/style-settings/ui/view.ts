@@ -3,6 +3,7 @@ import { ItemView, WorkspaceLeaf } from "obsidian";
 import type { StyleSettingsRuntime } from "../runtime";
 import type { StyleIssue, StyleSection } from "../core/types";
 import { StyleSettingsPanel } from "./panel";
+import { StyleSettingsPreviewModal } from "./preview-modal";
 
 export const viewType = "obplugin-style-settings";
 
@@ -25,6 +26,7 @@ export class StyleSettingsView extends ItemView {
       getCSSVar: (id) => this.runtime.getCSSVar(id),
       importValues: (values) => this.runtime.importValues(values),
       rerenderPanels: () => this.runtime.rerenderPanels(),
+      openPreview: (sections) => new StyleSettingsPreviewModal(this.app, sections).open(),
     });
     this.panel.setSettings(this.sections, this.issues);
   }

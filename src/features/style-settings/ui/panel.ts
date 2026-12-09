@@ -22,6 +22,8 @@ export interface PanelHost {
   getCSSVar(id: string): CssVarValues;
   importValues(values: SettingValues): Promise<void> | void;
   rerenderPanels(): void;
+  /** 打开「实时预览」弹窗（预览已从主弹窗里拆出去） */
+  openPreview(sections: StyleSection[]): void;
 }
 
 const SCOPE_META: Record<SettingScope, { title: string; desc: string; icon: string }> = {
@@ -32,7 +34,7 @@ const SCOPE_META: Record<SettingScope, { title: string; desc: string; icon: stri
   },
   content: {
     title: "内容预览",
-    desc: "标题 · 高亮 · callout 等，右侧预览可见",
+    desc: "标题 · 高亮 · callout 等，在预览弹窗里可见",
     icon: "file-text",
   },
 };
@@ -178,6 +180,19 @@ export class StyleSettingsPanel {
   private renderToolbar(): void {
     const toolbar = new Setting(this.containerEl);
     toolbar.setClass("obplugin-scope-toolbar");
+
+    // 「预览」：打开独立的预览弹窗（主弹窗现在只有配置项，腾出整屏宽度给列表）
+    const previewLink = toolbar.controlEl.createEl("a", {
+      cls: "style-settings-preview-link",
+      href: "#",
+    });
+    setIcon(previewLink.createSpan({ cls: "style-settings-preview-icon" }), "eye");
+    previewLink.createSpan({ cls: "style-settings-preview-text", text: "预览" });
+    previewLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      this.host.openPreview(this.sections);
+    });
+
     toolbar.controlEl.createEl("a", {
       cls: "style-settings-import",
       text: label("Import"),
