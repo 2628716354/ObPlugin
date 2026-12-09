@@ -71,6 +71,11 @@ export class StyleSettingsModal extends Modal {
     this.previewModal = null;
     this.panel?.dispose();
     this.panel = null;
+    // 取色面板挂在文档 body 上（脱离弹窗层叠上下文），弹窗关掉后它们不会随
+    // DOM 一起消失，这里按标记清理，免得下次打开飘出几个幽灵面板。
+    this.modalEl.ownerDocument
+      .querySelectorAll(".obplugin-picker")
+      .forEach((el) => el.remove());
     this.contentEl.empty();
   }
 }

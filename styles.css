@@ -1882,30 +1882,74 @@
     margin-right: 0;
 }
 
-.themed-color-wrapper > div {
-    background: var(--background-primary);
-    padding: 10px;
+/* 双主题色：明暗左右并排 —— 上下堆叠时一项要占近 100px 高，主题几十个双主题色
+   一屏只能看三四项；并排后每项高度减半，左边一个小标签区分明暗。 */
+.themed-color-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-4-2) var(--size-4-3);
+}
+
+.obplugin-color-slot {
     display: flex;
     align-items: center;
-    border-radius: 4px;
+    gap: var(--size-4-1);
+    padding: 3px 5px 3px 8px;
+    border-radius: var(--radius-s);
+    background: var(--background-primary-alt, var(--background-secondary));
 }
 
-.themed-color-wrapper > div + div {
-    margin-top: 6px;
-}
-
-.themed-color-wrapper button {
-    display: block;
-}
-
-.themed-color-wrapper .pickr-reset > button {
-    margin: 0 0 0 10px;
-    padding: 9px;
+.obplugin-color-label {
+    color: var(--text-faint);
+    font-size: 11px;
     line-height: 1;
+    white-space: nowrap;
 }
 
-.themed-color-wrapper .pickr-reset > button > svg {
-    display: block;
+/* 色块固定 26px：Pickr 默认 2em 会随主题字号忽大忽小 */
+.themed-color-wrapper .picker .pcr-button {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: var(--radius-s);
+}
+
+.obplugin-color-reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    color: var(--icon-color, var(--text-muted));
+    background: transparent;
+    box-shadow: none;
+}
+
+.obplugin-color-reset:hover {
+    color: var(--text-normal);
+    background: var(--background-modifier-hover);
+}
+
+.obplugin-color-reset svg {
+    width: 13px;
+    height: 13px;
+}
+
+/* 取色面板：挂在文档 body 上，立即显形。
+   不依赖 0.3s 过渡 —— 某些环境里动画不推进时 opacity 会一直停在 0，
+   面板其实已经打开却完全看不见，表现为「点了色块没反应」。 */
+.pcr-app.obplugin-picker.visible {
+    display: flex;
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+}
+
+.pcr-app.obplugin-picker {
+    z-index: 10000;
 }
 
 /* @simonwep/pickr nano 主题 */
@@ -2113,11 +2157,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px var(--size-4-2);
 }
-.obplugin-scope-grid .setting-item[data-control="slider"],
-.obplugin-scope-grid .setting-item[data-control="themed-color"],
-.obplugin-scope-grid .setting-item[data-control="info"] {
-  grid-column: 1 / -1;
-}
+/* 只有滑块和说明文字需要整行；明暗双色左右并排后已经够窄，占一列即可，
+   两列布局里一行能放两个颜色项 */
 
 .obplugin-scope-grid .setting-item {
   display: flex;
@@ -2173,6 +2214,35 @@
 }
 .obplugin-setting-info:hover { color: var(--text-accent); }
 .obplugin-setting-info svg { width: 12px; height: 12px; }
+
+/* ⓘ 的即时悬浮提示（自研，不用原生 title：那要等约 1 秒才出） */
+.obplugin-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: 320px;
+  padding: 7px 9px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 12px;
+  line-height: 1.5;
+  box-shadow: var(--shadow-s);
+  pointer-events: none;
+}
+
+.obplugin-tooltip-meta {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-monospace);
+  font-size: 11px;
+}
+
+.obplugin-setting-info:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 
 /* 校验提示（缺字段已自动补默认值）：收起成一行，不跟真错误抢视线 */
 .style-settings-warnings {

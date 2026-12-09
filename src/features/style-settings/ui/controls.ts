@@ -22,6 +22,7 @@ import type {
   VariableThemedColor,
 } from "../core/types";
 import type { CssVarValues, StyleSettingsStore } from "../core/manager";
+import { addInfoIcon } from "./tooltip";
 
 const markdownHost = new Component();
 
@@ -47,8 +48,8 @@ interface DefaultEntry {
 
 /**
  * 描述 / 默认值的统一出口。
- * 紧凑模式只渲染一个 ⓘ 图标 + 原生 title 提示（不用 aria-label，避免 Obsidian
- * 自己再生成一层会残留的 tooltip）；普通模式保留上游的小字排版。
+ * 紧凑模式只渲染一个 ⓘ 图标 + 自研的即时悬浮提示（不用原生 title：要等约 1 秒；
+ * 也不用 aria-label：Obsidian 会另生成一层会残留的 tooltip）；普通模式保留上游的小字排版。
  */
 function applyDescription(
   row: Setting,
@@ -56,16 +57,12 @@ function applyDescription(
   defaults: DefaultEntry[],
   compact: boolean,
 ): void {
-  const lines = [description?.trim(), ...defaults.map((d) => `${d.label}: ${d.value}`)]
+  const lines = [description?.trim(), ...defaults.map((d) => `${d.label} ${d.value}`)]
     .filter((line): line is string => Boolean(line));
   if (!lines.length) return;
 
   if (compact) {
-    const info = row.nameEl.createSpan({
-      cls: "obplugin-setting-info",
-      attr: { title: lines.join("\n") },
-    });
-    setIcon(info, "info");
+    addInfoIcon(row.nameEl, lines);
     return;
   }
 
@@ -105,7 +102,6 @@ function optionEntries(options: Array<string | SelectOption>): Array<[string, st
 
 function createPicker(
   anchor: HTMLElement,
-  container: HTMLElement,
   color: string,
   opacity: boolean,
   swatches: string[],
@@ -113,12 +109,14 @@ function createPicker(
 ): Pickr {
   const picker = Pickr.create({
     el: anchor,
-    container,
+    // 面板必须挂到文档 body：挂在弹窗里会被主题的 transform / filter / overflow
+    // 形成新的包含块，面板要么被裁掉一截、要么缩在弹窗内部看不见（表现为「点了没反应」）。
+    container: anchor.ownerDocument.body,
     theme: "nano",
     swatches,
     lockOpacity: !opacity,
     default: color,
-    position: "left-middle",
+    position: "bottom-start",
     components: {
       preview: true,
       hue: true,
@@ -126,19 +124,29 @@ function createPicker(
       interaction: { hex: true, rgba: true, hsla: true, input: true, cancel: true, save: true },
     },
   });
+  // 打个标记，弹窗关闭时据此清理挂在 body 上的面板
+  const root = picker.getRoot() as unknown as HTMLElement | null;
+  if (root) root.addClass("obplugin-picker");
   picker.on("save", (value: Pickr.HSVaColor | null, instance: Pickr) => {
     const hex = value?.toHEXA().toString() ?? "";
     if (!isValidSavedColor(hex)) return;
     onSave(hex, instance, anchor);
   });
   picker.on("cancel", (instance: Pickr) => instance.hide());
+
+  // 面板挂 body 后不再跟随列表滚动：一滚动就收起，避免面板悬在半空对不上色块
+  const win = anchor.ownerDocument.defaultView ?? window;
+  const hideOnScroll = (): void => {
+    picker.hide();
+  };
   picker.on("show", () => {
-    const win = anchor.ownerDocument.defaultView ?? window;
+    win.addEventListener("scroll", hideOnScroll, true);
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
       const root = picker.getRoot() as unknown as { interaction?: { result?: HTMLInputElement } };
       root.interaction?.result?.select();
     }));
   });
+  picker.on("hide", () => win.removeEventListener("scroll", hideOnScroll, true));
   return picker;
 }
 
@@ -155,13 +163,12 @@ interface LazyPicker {
  */
 function createLazyPicker(
   anchor: HTMLElement,
-  container: HTMLElement,
   initial: string,
   opacity: boolean,
   swatches: string[],
   onSave: (hex: string, instance: Pickr, target: HTMLElement) => void,
 ): LazyPicker {
-  let color = initial;
+  let color = isValidColor(initial) ? initial : "#000000";
   let picker: Pickr | null = null;
 
   anchor.addClass("pickr");
@@ -172,12 +179,25 @@ function createLazyPicker(
   });
 
   anchor.addEventListener("click", (event) => {
-    if (picker) return; // 已经创建：交给 Pickr 自己的显隐逻辑
+    // 已经建过实例：再点一次就再弹出来（只靠 Pickr 自己的显隐，遇到它判成
+    // 「点了外部」被收起时会像卡死，这里补一手）
+    if (picker) {
+      event.preventDefault();
+      picker.show();
+      return;
+    }
     event.preventDefault();
-    picker = createPicker(anchor, container, color, opacity, swatches, (hex, instance, target) => {
-      color = hex;
-      onSave(hex, instance, target);
-    });
+    try {
+      picker = createPicker(anchor, color, opacity, swatches, (hex, instance, target) => {
+        color = hex;
+        onSave(hex, instance, target);
+      });
+    } catch (error) {
+      // 取色器构建失败（非法默认色 / 主题给了怪值）不能静默：至少让用户和
+      // 控制台知道为什么点了没反应
+      console.error("[obplugin] 创建取色器失败", error);
+      return;
+    }
     const win = anchor.ownerDocument.defaultView ?? window;
     win.requestAnimationFrame(() => picker?.show());
   });
@@ -340,7 +360,7 @@ export function renderControl(
       const initial = isValidSavedColor(saved) ? saved : fallback;
       const swatches = isValidColor(fallback) ? [fallback] : [];
       if (isValidSavedColor(saved)) swatches.push(saved);
-      const picker = createLazyPicker(anchor, parent, initial, Boolean(color.opacity), swatches,
+      const picker = createLazyPicker(anchor, initial, Boolean(color.opacity), swatches,
         (hex, instance, target) => {
           store.set(sectionId, setting.id, hex);
           instance.hide();
@@ -360,33 +380,43 @@ export function renderControl(
         { label: "Default (light):", value: themed["default-light"] },
         { label: "Default (dark):", value: themed["default-dark"] },
       ], compact);
+      // 明暗两色左右并排：上下堆叠时每个颜色项要占近 100px 高，主题动辄几十个
+      // 双主题色，一屏只能看三四个；并排后高度减半、左右各带一个小标签。
       const wrapper = row.controlEl.createDiv({ cls: "themed-color-wrapper" });
       for (const mode of ["light", "dark"] as const) {
         const key = `${setting.id}@@${mode}`;
         const defaultColor = themed[`default-${mode}`];
         const saved = store.get(sectionId, key);
-        const initial = isValidSavedColor(saved) ? saved : defaultColor;
-        const themeWrapper = wrapper.createDiv({ cls: `theme-${mode}` });
-        const anchor = themeWrapper.createDiv({ cls: "picker" });
-        const picker = createLazyPicker(anchor, parent, initial, Boolean(themed.opacity),
-          [defaultColor, ...(isValidSavedColor(saved) ? [saved] : [])],
+        // 主题里 `default-light` / `default-dark` 可能缺字段或写成空串；直接把
+        // undefined 传给 Pickr 会在点击那一刻抛错（表现为「点了色块毫无反应」），
+        // 所以这里统一兜到一个合法色值，swatches 也只留合法的。
+        const fallback = isValidColor(defaultColor) ? defaultColor : "#000000";
+        const initial = isValidSavedColor(saved) ? saved : fallback;
+        const slot = wrapper.createDiv({
+          cls: `obplugin-color-slot obplugin-color-slot--${mode}`,
+        });
+        slot.createSpan({
+          cls: "obplugin-color-label",
+          text: mode === "light" ? label("Light") : label("Dark"),
+        });
+        const anchor = slot.createDiv({ cls: "picker" });
+        const swatches = [fallback, ...(isValidSavedColor(saved) ? [saved] : [])]
+          .filter(isValidColor);
+        const picker = createLazyPicker(anchor, initial, Boolean(themed.opacity),
+          swatches,
           (hex, instance, target) => {
             store.set(sectionId, key, hex);
             instance.hide();
             instance.addSwatch(hex);
             target.style.setProperty("--pcr-color", hex);
           });
-        const reset = themeWrapper.createDiv({ cls: "pickr-reset", attr: { role: "button", tabindex: "0" } });
-        setIcon(reset, "reset");
-        reset.setAttribute("title", label("Restore default"));
-        reset.addEventListener("click", () => {
-          picker.setColor(defaultColor);
-          store.clear(sectionId, key);
+        const reset = slot.createEl("button", {
+          cls: "obplugin-color-reset clickable-icon",
+          attr: { type: "button", title: label("Restore default") },
         });
-        reset.addEventListener("keydown", (event) => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          picker.setColor(defaultColor);
+        setIcon(reset, "reset");
+        reset.addEventListener("click", () => {
+          picker.setColor(fallback);
           store.clear(sectionId, key);
         });
       }
