@@ -21,12 +21,17 @@ import {
   isPreset,
   type LLMPreset,
 } from "../../features/wiki/llm/presets";
+import {
+  normalizeSchemes,
+  sanitizeSettingValues,
+  type StyleScheme,
+} from "../../features/style-settings/core/schemes";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 17;
+export const SETTINGS_SCHEMA_VERSION = 18;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -102,6 +107,8 @@ export interface StyleSettingsModuleSettings {
   values: Record<string, string | number | boolean>;
   /** 是否已从独立 Style Settings 插件搬过数据；搬过就不再自动搬，避免用户重置后又长回来 */
   migratedFromStandalone: boolean;
+  /** 用户保存的整体配色方案：每项是整套设置值快照，可从「整体配色」下拉里一键切回 */
+  schemes: StyleScheme[];
 }
 
 export interface ObPluginSettings {
@@ -172,6 +179,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   styleSettings: {
     values: {},
     migratedFromStandalone: false,
+    schemes: [],
   },
 };
 
@@ -265,20 +273,10 @@ function tagSettings(value: unknown): LLMTagSettings {
  */
 function styleSettings(value: unknown): StyleSettingsModuleSettings {
   const data = record(value);
-  const raw = record(data.values);
-  const values: Record<string, string | number | boolean> = {};
-  for (const [key, item] of Object.entries(raw)) {
-    if (!key.trim()) continue;
-    if (!key.includes("@@")) continue;
-    const valid =
-      typeof item === "string" ||
-      typeof item === "boolean" ||
-      (typeof item === "number" && Number.isFinite(item));
-    if (valid) values[key] = item as string | number | boolean;
-  }
   return {
-    values,
+    values: sanitizeSettingValues(data.values),
     migratedFromStandalone: data.migratedFromStandalone === true,
+    schemes: normalizeSchemes(data.schemes),
   };
 }
 

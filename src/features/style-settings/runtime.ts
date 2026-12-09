@@ -7,6 +7,7 @@
 import type { App, Command, Component, EventRef, WorkspaceLeaf, View } from "obsidian";
 import { StyleSettingsStore, type CssVarValues } from "./core/manager";
 import { parseStyleSheet } from "./core/parse";
+import { createSchemeId, type StyleScheme } from "./core/schemes";
 import { SettingType } from "./core/types";
 import type {
   ClassToggle,
@@ -22,6 +23,9 @@ export interface StyleSettingsHost {
   beforeLoad?(): Promise<void>;
   readValues(): SettingValues;
   writeValues(values: SettingValues): void;
+  /** 用户保存的整体配色方案（存在 data.json 的 styleSettings.schemes） */
+  readSchemes?(): StyleScheme[];
+  writeSchemes?(schemes: StyleScheme[]): void;
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
@@ -59,6 +63,8 @@ export class StyleSettingsRuntime {
   readonly store: StyleSettingsStore;
   sections: StyleSection[] = [];
   issues: StyleIssue[] = [];
+  /** 用户保存的整体配色方案（下拉里作为额外选项出现） */
+  schemes: StyleScheme[] = [];
   private readonly panels = new PanelHub();
   private commandList: Command[] = [];
   private lightEl!: HTMLElement;
@@ -92,6 +98,7 @@ export class StyleSettingsRuntime {
   private async doStart(): Promise<void> {
     await this.host.beforeLoad?.();
     this.store.loadValues(this.host.readValues());
+    this.schemes = this.host.readSchemes?.() ?? [];
     if (this.disposed) return;
 
     this.eventRefs.push(
@@ -228,6 +235,57 @@ export class StyleSettingsRuntime {
     this.store.replaceAll(values);
     this.panels.setSettings(this.sections, this.issues);
     this.refreshViews();
+  }
+
+  /**
+   * 把当前整套设置存成一个命名方案。
+   *
+   * 快照是「全部值」而不是「改动项」：方案要能整体还原外观，缺项会被主题默认值
+   * 覆盖，切来切去就会丢设置。空快照没有意义（等于全默认），返回 null 由 UI 提示。
+   */
+  saveScheme(rawName: string): StyleScheme | null {
+    const values = { ...this.store.values };
+    if (!Object.keys(values).length) return null;
+
+    const base = rawName.trim().slice(0, 60) || "我的配色";
+    const taken = new Set(this.schemes.map((scheme) => scheme.name));
+    let name = base;
+    let index = 2;
+    while (taken.has(name)) {
+      name = `${base} ${index}`;
+      index += 1;
+    }
+
+    const scheme: StyleScheme = {
+      id: createSchemeId(this.schemes),
+      name,
+      values,
+      createdAt: Date.now(),
+    };
+    this.schemes = [...this.schemes, scheme];
+    this.persistSchemes();
+    return scheme;
+  }
+
+  deleteScheme(id: string): void {
+    const next = this.schemes.filter((scheme) => scheme.id !== id);
+    if (next.length === this.schemes.length) return;
+    this.schemes = next;
+    this.persistSchemes();
+  }
+
+  /** 应用方案：整批覆盖设置值（等同导入一份配置），再让面板重新渲染以回显方案名 */
+  applyScheme(id: string): boolean {
+    const scheme = this.schemes.find((item) => item.id === id);
+    if (!scheme) return false;
+    this.store.replaceAll({ ...scheme.values });
+    this.rerenderPanels();
+    return true;
+  }
+
+  private persistSchemes(): void {
+    this.host.writeSchemes?.(this.schemes.map((scheme) => ({ ...scheme, values: { ...scheme.values } })));
+    this.rerenderPanels();
   }
 
   private registerSettingCommands(): void {

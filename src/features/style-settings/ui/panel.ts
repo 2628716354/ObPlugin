@@ -13,9 +13,11 @@ import {
 } from "../core/scope";
 import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
+import type { StyleScheme } from "../core/schemes";
 import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
+import { StyleSchemeModal } from "./scheme-modal";
 
 export interface PanelHost {
   store: StyleSettingsStore;
@@ -25,6 +27,11 @@ export interface PanelHost {
   rerenderPanels(): void;
   /** 打开「实时预览」弹窗（预览已从主弹窗里拆出去） */
   openPreview(sections: StyleSection[]): void;
+  /** 用户保存的整体配色方案 */
+  getSchemes(): readonly StyleScheme[];
+  saveScheme(name: string): StyleScheme | null;
+  deleteScheme(id: string): void;
+  applyScheme(id: string): void;
 }
 
 const SCOPE_META: Record<SettingScope, { title: string; desc: string; icon: string }> = {
@@ -196,6 +203,19 @@ export class StyleSettingsPanel {
       this.host.openPreview(this.sections);
     });
 
+    // 「配色」：保存 / 应用 / 删除自己的整体配色方案；保存后也会出现在主题的
+    // 「整体配色」下拉末尾，不必从这里进。
+    const schemeLink = toolbar.controlEl.createEl("a", {
+      cls: "style-settings-preview-link",
+      href: "#",
+    });
+    setIcon(schemeLink.createSpan({ cls: "style-settings-preview-icon" }), "palette");
+    schemeLink.createSpan({ cls: "style-settings-preview-text", text: "配色" });
+    schemeLink.addEventListener("click", (event) => {
+      event.preventDefault();
+      new StyleSchemeModal(this.host.app, this.host).open();
+    });
+
     toolbar.controlEl.createEl("a", {
       cls: "style-settings-import",
       text: label("Import"),
@@ -341,6 +361,8 @@ export class StyleSettingsPanel {
       store: this.host.store,
       getCSSVar: this.host.getCSSVar,
       compact: true,
+      schemes: this.host.getSchemes(),
+      applyScheme: (id) => this.host.applyScheme(id),
     });
   }
 }

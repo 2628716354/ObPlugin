@@ -130,6 +130,11 @@ function register(plugin: FeatureHost): FeatureRegistration {
       plugin.settings.styleSettings.values = values;
       scheduleSave();
     },
+    readSchemes: () => [...plugin.settings.styleSettings.schemes],
+    writeSchemes: (schemes) => {
+      plugin.settings.styleSettings.schemes = schemes;
+      scheduleSave();
+    },
     addCommand: (command) => plugin.addCommand(command),
     removeCommand: (commandId) => plugin.removeCommand(commandId),
     registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),

@@ -2451,6 +2451,57 @@
   height: var(--icon-s, 16px);
 }
 
+/* ---------- 「整体配色方案」弹窗：把当前整套设置存成可复用的配色 ---------- */
+.modal.obplugin-scheme-modal {
+  width: min(560px, 92vw);
+}
+
+.obplugin-scheme-desc {
+  margin: 0 0 var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+}
+
+.obplugin-scheme-create {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-4-3);
+}
+
+.obplugin-scheme-create input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-scheme-create button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.obplugin-scheme-list {
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-scheme-list .setting-item {
+  padding: var(--size-4-2) 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-scheme-list .setting-item-control {
+  gap: var(--size-4-1);
+  flex-wrap: nowrap;
+}
+
+.obplugin-scheme-empty {
+  padding: var(--size-4-3) 0;
+  color: var(--text-faint);
+  font-size: var(--font-ui-small);
+}
+
 /* ---------- 「实时预览」弹窗（预览从主弹窗拆出来独立成窗） ---------- */
 .modal-container .modal.obplugin-style-preview-modal {
   width: min(1040px, 90vw);

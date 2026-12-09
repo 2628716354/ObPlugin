@@ -29,6 +29,10 @@ export class StyleSettingsView extends ItemView {
       importValues: (values) => this.runtime.importValues(values),
       rerenderPanels: () => this.runtime.rerenderPanels(),
       openPreview: (sections) => new StyleSettingsPreviewModal(this.app, sections).open(),
+      getSchemes: () => this.runtime.schemes,
+      saveScheme: (name) => this.runtime.saveScheme(name),
+      deleteScheme: (id) => this.runtime.deleteScheme(id),
+      applyScheme: (id) => this.runtime.applyScheme(id),
     });
     this.panel.setSettings(this.sections, this.issues);
   }

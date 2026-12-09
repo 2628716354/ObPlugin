@@ -21,16 +21,29 @@ import type {
   VariableThemedColor,
 } from "../core/types";
 import type { CssVarValues, StyleSettingsStore } from "../core/manager";
+import {
+  findSchemeForValues,
+  isSchemeSelector,
+  schemeIdFromOption,
+  schemeOptionValue,
+  type StyleScheme,
+} from "../core/schemes";
 import { addInfoIcon, attachTooltip } from "../../../core/ui/tooltip";
 import { closeColorPickers, openColorPicker } from "./color-picker";
 
 const markdownHost = new Component();
+
+type Dropdown = ReturnType<Parameters<Setting["addDropdown"]>[0]>;
 
 export interface ControlHost {
   store: StyleSettingsStore;
   getCSSVar(id: string): CssVarValues;
   /** 紧凑模式：描述与默认值收进标题旁的 ⓘ 图标悬浮提示，不再占整行 */
   compact?: boolean;
+  /** 已保存的整体配色方案；只在「整体配色」下拉里注入 */
+  schemes?: readonly StyleScheme[];
+  /** 应用配色方案（整批换设置值） */
+  applyScheme?(id: string): void;
 }
 
 /**
@@ -115,6 +128,44 @@ function optionEntries(options: Array<string | SelectOption>): Array<[string, st
   return options.map((option) =>
     typeof option === "string" ? [option, option] : [option.value, option.label],
   );
+}
+
+/**
+ * 普通下拉 + 用户配色方案。
+ *
+ * 方案是「一整份设置快照」，所以选中方案时不能把带前缀的值写进设置（它会变成
+ * 一个不存在的 body class），而是整批应用。当前值正好等于某方案时下拉回显方案名；
+ * 用户动过任意一项后就不再相等，回落到主题选项，等价于「自定义」状态。
+ */
+function wireSelect(
+  dropdown: Dropdown,
+  sectionId: string,
+  setting: StyleSetting,
+  options: Array<string | SelectOption>,
+  fallback: string,
+  host: ControlHost,
+): void {
+  for (const [value, text] of optionEntries(options)) dropdown.addOption(value, text);
+
+  const schemes = isSchemeSelector(setting) ? (host.schemes ?? []) : [];
+  for (const scheme of schemes) {
+    dropdown.addOption(schemeOptionValue(scheme.id), `🎨 ${scheme.name}`);
+  }
+
+  const matched = schemes.length ? findSchemeForValues(host.store.values, schemes) : null;
+  const current = host.store.get(sectionId, setting.id);
+  dropdown.setValue(
+    matched ? schemeOptionValue(matched.id) : typeof current === "string" ? current : fallback,
+  );
+
+  dropdown.onChange((next: string) => {
+    const schemeId = schemeIdFromOption(next);
+    if (schemeId) {
+      host.applyScheme?.(schemeId);
+      return;
+    }
+    host.store.set(sectionId, setting.id, next);
+  });
 }
 
 /** 色块 + 自研取色面板：只画一个 26px 色块，点击才建面板（主题动辄上百个颜色项） */
@@ -219,18 +270,13 @@ export function renderControl(
       applyDescription(row, description, [
         { label: label("Default:"), value: select.default ?? label("Restore default") },
       ], compact);
-      let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
+      let dropdown: Dropdown | null = null;
       row.addDropdown((component) => {
         dropdown = component;
-        if (select.allowEmpty) component.addOption("none", "");
-        for (const [value, text] of optionEntries(select.options ?? [])) {
-          component.addOption(value, text);
-        }
-        const current = store.get(sectionId, setting.id);
-        component.setValue(
-          typeof current === "string" ? current : select.default ?? "none",
-        );
-        component.onChange((next) => store.set(sectionId, setting.id, next));
+        const options: Array<string | SelectOption> = select.allowEmpty
+          ? [{ value: "none", label: "" }, ...(select.options ?? [])]
+          : (select.options ?? []);
+        wireSelect(component, sectionId, setting, options, select.default ?? "none", host);
       });
       addInlineReset(row, () => {
         dropdown?.setValue(select.default ?? "none");
@@ -290,15 +336,10 @@ export function renderControl(
     case SettingType.VARIABLE_SELECT: {
       const select = setting as VariableSelect;
       applyDescription(row, description, defaultEntry(select.default), compact);
-      let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
+      let dropdown: Dropdown | null = null;
       row.addDropdown((component) => {
         dropdown = component;
-        for (const [value, text] of optionEntries(select.options ?? [])) {
-          component.addOption(value, text);
-        }
-        const value = store.get(sectionId, setting.id);
-        component.setValue(typeof value === "string" ? value : select.default);
-        component.onChange((next) => store.set(sectionId, setting.id, next));
+        wireSelect(component, sectionId, setting, select.options ?? [], select.default, host);
       });
       addInlineReset(row, () => {
         dropdown?.setValue(select.default);
