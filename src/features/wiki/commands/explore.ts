@@ -1,0 +1,328 @@
+/**
+ * /explore 命令实现（从 ui/llm-chat-view.ts 拆出）。
+ * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
+ */
+import {
+  Menu,
+  Notice,
+} from "obsidian";
+import {
+  errorMessage,
+  isTaskCancelled,
+} from "../ui/chat-utils";
+import type { ChatSession } from "../llm/sessions";
+import type { ChatMessage } from "../llm/types";
+import {
+  appendExploreReview,
+  buildAskPrompt,
+  buildExplorePrompt,
+  buildGrillEvaluatePrompt,
+  buildGrillPrompt,
+  exploreDraftFileName,
+  MAX_EXPLORE_QUESTIONS,
+  parseExploreEssay,
+  parseQuestions,
+  renderExploreNote,
+  stripExploreReview,
+  type ExploreQA,
+} from "../logic/explore";
+import {
+  joinVaultPath,
+  wikiDir,
+} from "../logic/paths";
+import {
+  QuestionsModal,
+} from "../ui/modals";
+
+import type { LlmChatView } from "../ui/llm-chat-view";
+
+export async function runExplore(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
+    if (host.streaming || host.ingesting) {
+      new Notice("正在处理其他任务，可点击停止按钮中断", 2500);
+      return;
+    }
+    host.beginTask();
+    const progress = host.store.append(session.id, {
+      role: "assistant",
+      content: "正在构思短篇…",
+      kind: "explore",
+    });
+    if (!progress) {
+      host.endTask();
+      return;
+    }
+    host.renderMessages();
+
+    const topic = arg.trim();
+    try {
+      await host.wiki.ensure();
+      const avoidTitles = await host.wiki.listDraftTitles();
+      host.setPending("正在创作短篇");
+      const raw = await host.requestText(
+        buildExplorePrompt({ topic, avoidTitles, at: Date.now() }),
+        host.currentBackendId(),
+        (status) => host.setPending(status),
+      );
+      host.assertActive();
+      if (!raw.trim()) throw new Error("模型没有返回短篇内容");
+
+      const essay = parseExploreEssay(raw, topic);
+      const at = Date.now();
+      const base = wikiDir(host.wiki.root(), "drafts");
+      let path = joinVaultPath(base, exploreDraftFileName(essay.title, at));
+      let suffix = 1;
+      while (await host.wiki.draftExists(path)) {
+        path = joinVaultPath(
+          base,
+          exploreDraftFileName(`${essay.title}-${suffix}`, at + suffix * 1000),
+        );
+        suffix += 1;
+      }
+      await host.wiki.writeDraft(path, renderExploreNote(essay, topic, at));
+      await host.wiki.appendLog("explore", `${essay.title} → ${path}`);
+
+      progress.explore = { path, title: essay.title, rounds: [], written: 0 };
+      progress.content = `${raw.trim()}\n\n---\n📄 已写入 [[${path}|${essay.title}]] · 右键本条消息可提问 / 拷打 / 写回短篇`;
+      new Notice(`短篇已写入 ${path}`, 5000);
+      await host.openWikiLink(path);
+    } catch (error) {
+      progress.content = isTaskCancelled(error)
+        ? "已停止生成短篇，未写入 drafts。"
+        : `生成短篇失败：${errorMessage(error)}`;
+      if (!isTaskCancelled(error)) {
+        new Notice(`生成短篇失败：${errorMessage(error)}`, 8000);
+      }
+    } finally {
+      host.clearPending();
+      host.endTask();
+      host.renderMessages();
+      host.scrollToBottom();
+      void host.saveSessions();
+    }
+  }
+
+  /** 探索消息的右键菜单：ask / grill me / 写回短篇 / 打开短篇 */
+export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: ChatMessage): void {
+    const meta = message.explore;
+    if (!meta) return;
+    if (host.streaming || host.ingesting) {
+      new Notice("请等待当前任务完成", 2000);
+      return;
+    }
+    const menu = new Menu();
+    menu.addItem((item) =>
+      item
+        .setTitle(`ask · 提出疑问（≤${MAX_EXPLORE_QUESTIONS}）`)
+        .setIcon("help-circle")
+        .onClick(() => void exploreAsk(host, message)),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle(`grill me · 拷打我（≤${MAX_EXPLORE_QUESTIONS}）`)
+        .setIcon("swords")
+        .onClick(() => void exploreGrill(host, message)),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("写回短篇")
+        .setIcon("save")
+        .onClick(() => void exploreCommit(host, message)),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("打开短篇")
+        .setIcon("book-open")
+        .onClick(() => void host.openWikiLink(meta.path)),
+    );
+    menu.showAtMouseEvent(event);
+  }
+
+  /** 读短篇正文；复盘段落不喂给模型，避免越问越啰嗦 */
+export async function readExploreBody(host: LlmChatView, path: string): Promise<string | null> {
+    try {
+      const raw = await host.wiki.readDraft(path);
+      if (raw === null) {
+        new Notice("短篇文件已不存在，无法继续", 5000);
+        return null;
+      }
+      return stripExploreReview(raw);
+    } catch (error) {
+      new Notice(`读取短篇失败：${errorMessage(error)}`, 8000);
+      return null;
+    }
+  }
+
+export async function exploreAsk(host: LlmChatView, message: ChatMessage): Promise<void> {
+    const session = host.store.active();
+    const meta = message.explore;
+    if (!session || !meta) return;
+    if ((await readExploreBody(host, meta.path)) === null) return;
+
+    new QuestionsModal(
+      host.app,
+      {
+        heading: "ask · 提出你的疑问",
+        hint: `看完短篇后，把没懂的地方写下来（最多 ${MAX_EXPLORE_QUESTIONS} 个，一行一个）。AI 会逐一解答。`,
+        fields: [
+          {
+            label: "你的疑问",
+            placeholder: "例如：为什么会发生这个现象？它和……有什么区别？",
+          },
+        ],
+        submitLabel: "提交疑问",
+      },
+      (values) => {
+        const questions = parseQuestions(values[0] ?? "");
+        if (questions.length === 0) {
+          new Notice("请至少输入一个问题");
+          return;
+        }
+        void runExploreAsk(host, session, message, questions);
+      },
+    ).open();
+  }
+
+export async function runExploreAsk(host: LlmChatView, 
+    session: ChatSession,
+    message: ChatMessage,
+    questions: string[],
+  ): Promise<void> {
+    const meta = message.explore;
+    if (!meta || !host.store.get(session.id) || host.streaming || host.ingesting) return;
+    const body = await readExploreBody(host, meta.path);
+    if (body === null) return;
+
+    host.beginTask();
+    try {
+      host.store.append(session.id, {
+        role: "user",
+        content: `关于《${meta.title}》的疑问：\n${questions
+          .map((question, index) => `${index + 1}. ${question}`)
+          .join("\n")}`,
+      });
+      const answer = await host.runScoped(session, buildAskPrompt(meta.title, body, questions));
+      message.explore?.rounds.push({
+        kind: "ask",
+        at: Date.now(),
+        questions,
+        answers: [],
+        ai: answer,
+      });
+      void host.saveSessions();
+    } finally {
+      host.endTask();
+      host.renderMessages();
+    }
+  }
+
+export async function exploreGrill(host: LlmChatView, message: ChatMessage): Promise<void> {
+    const session = host.store.active();
+    const meta = message.explore;
+    if (!session || !meta || host.streaming || host.ingesting) return;
+    const body = await readExploreBody(host, meta.path);
+    if (body === null) return;
+
+    host.beginTask();
+    let questions: string[] = [];
+    try {
+      host.store.append(session.id, {
+        role: "user",
+        content: `grill me：请根据《${meta.title}》拷打我，不超过 ${MAX_EXPLORE_QUESTIONS} 题。`,
+      });
+      const raw = await host.runScoped(session, buildGrillPrompt(meta.title, body));
+      questions = parseQuestions(raw);
+    } finally {
+      host.endTask();
+      host.renderMessages();
+    }
+    if (questions.length === 0) {
+      new Notice("AI 这次没有给出有效题目，请再试一次", 5000);
+      return;
+    }
+
+    new QuestionsModal(
+      host.app,
+      {
+        heading: "grill me · 请作答",
+        hint: "先自己想清楚再写，AI 会逐题判断你是否真的理解。最多写 3 题的答案。",
+        fields: questions.map((question, index) => ({
+          label: `第 ${index + 1} 题：${question}`,
+          placeholder: "写下你的理解…",
+        })),
+        submitLabel: "提交作答",
+      },
+      (values) => {
+        void runExploreGrillEvaluate(host, session, message, questions, values);
+      },
+    ).open();
+  }
+
+export async function runExploreGrillEvaluate(host: LlmChatView, 
+    session: ChatSession,
+    message: ChatMessage,
+    questions: string[],
+    values: string[],
+  ): Promise<void> {
+    const meta = message.explore;
+    if (!meta || !host.store.get(session.id) || host.streaming || host.ingesting) return;
+    const body = await readExploreBody(host, meta.path);
+    if (body === null) return;
+
+    const answers = questions.map((_, index) => (values[index] ?? "").trim());
+    const qa: ExploreQA[] = questions.map((question, index) => ({
+      question,
+      answer: answers[index],
+    }));
+    host.beginTask();
+    try {
+      host.store.append(session.id, {
+        role: "user",
+        content: `我的作答：\n${qa
+          .map(
+            (item, index) =>
+              `${index + 1}. ${item.question}\n   答：${item.answer || "（未作答）"}`,
+          )
+          .join("\n")}`,
+      });
+      const feedback = await host.runScoped(
+        session,
+        buildGrillEvaluatePrompt(meta.title, body, qa),
+      );
+      message.explore?.rounds.push({
+        kind: "grill",
+        at: Date.now(),
+        questions,
+        answers,
+        ai: feedback,
+      });
+      void host.saveSessions();
+    } finally {
+      host.endTask();
+      host.renderMessages();
+    }
+  }
+
+  /** 把尚未写回的问答追加到短篇末尾；重复调用幂等 */
+export async function exploreCommit(host: LlmChatView, message: ChatMessage): Promise<void> {
+    const meta = message.explore;
+    if (!meta) return;
+    const pending = meta.rounds.length - meta.written;
+    if (pending <= 0) {
+      new Notice("还没有新的问答可以写回短篇");
+      return;
+    }
+    try {
+      const raw = await host.wiki.readDraft(meta.path);
+      if (raw === null) throw new Error("短篇文件已不存在");
+      await host.wiki.writeDraft(meta.path, appendExploreReview(raw, meta.rounds));
+      meta.written = meta.rounds.length;
+      void host.saveSessions();
+      host.renderMessages();
+      await host.wiki.appendLog("explore", `复盘写回：${meta.title}（${pending} 轮问答）`);
+      new Notice(`已将 ${pending} 轮问答写回 ${meta.path}`, 5000);
+    } catch (error) {
+      new Notice(`写回失败：${errorMessage(error)}`, 8000);
+    }
+  }
+
+  /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认，前后记录快照，可中途停止） */
