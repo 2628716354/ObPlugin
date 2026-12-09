@@ -1,17 +1,17 @@
 /**
  * 「样式设置」功能入口。
  *
- * 完整复刻社区插件 obsidian-style-settings 的能力：扫描 Obsidian 已加载样式里的
- * `@settings` 注释块，把主题 / 片段暴露的 CSS 变量与 body class 渲染成一个面板，
- * 改动实时写入 `#css-settings-manager` 这一个 style 标签并派发 `css-change`。
+ * 全自研实现：扫描 Obsidian 已加载样式里的 `@settings` 注释块，把主题 / 片段暴露的
+ * CSS 变量与 body class 渲染成一个面板，改动实时写入 `#css-settings-manager` 这一个
+ * style 标签并派发 `css-change`。
  *
- * 解析、校验、渲染、导入导出全部在 vendor/ 下沿用上游实现；这里只负责：
- * 生命周期接管、把设置值存进 ObPlugin 的 data.json、以及入口（卡片按钮 / 命令）。
+ * 解析/校验/CSS 下发在 core/，界面在 ui/；这里只负责生命周期接管、把设置值存进
+ * ObPlugin 的 data.json、以及入口（卡片按钮 / 命令）。
  */
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
-import type { SettingValue } from "./vendor/SettingsManager";
-import { SettingsView, viewType } from "./vendor/settingsView/SettingsView";
+import type { SettingValue } from "./core/types";
+import { StyleSettingsView, viewType } from "./ui/view";
 import { StyleSettingsRuntime, type StyleSettingsHost } from "./runtime";
 import { StyleSettingsModal } from "./ui/style-settings-modal";
 import { styleSettingsCard } from "./settings-card";
@@ -138,7 +138,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
   const instance = new StyleSettingsRuntime(host);
   runtime = instance;
 
-  host.registerView(viewType, (leaf) => new SettingsView(instance, leaf));
+  host.registerView(viewType, (leaf) => new StyleSettingsView(leaf, instance));
 
   const openCommand = plugin.addCommand({
     id: "open-style-settings",

@@ -1,0 +1,57 @@
+/** 侧边栏样式设置视图（自研实现）。 */
+import { ItemView, WorkspaceLeaf } from "obsidian";
+import type { StyleSettingsRuntime } from "../runtime";
+import type { StyleIssue, StyleSection } from "../core/types";
+import { StyleSettingsPanel } from "./panel";
+
+export const viewType = "obplugin-style-settings";
+
+export class StyleSettingsView extends ItemView {
+  private panel: StyleSettingsPanel | null = null;
+  private sections: StyleSection[] = [];
+  private issues: StyleIssue[] = [];
+
+  constructor(
+    leaf: WorkspaceLeaf,
+    private readonly runtime: StyleSettingsRuntime,
+  ) {
+    super(leaf);
+  }
+
+  onload(): void {
+    this.panel = new StyleSettingsPanel(this.contentEl, {
+      app: this.app,
+      store: this.runtime.store,
+      getCSSVar: (id) => this.runtime.getCSSVar(id),
+      importValues: (values) => this.runtime.importValues(values),
+      rerenderPanels: () => this.runtime.rerenderPanels(),
+    });
+    this.panel.setSettings(this.sections, this.issues);
+  }
+
+  onunload(): void {
+    this.panel = null;
+  }
+
+  setSettings(sections: StyleSection[], issues: StyleIssue[]): void {
+    this.sections = sections;
+    this.issues = issues;
+    this.panel?.setSettings(sections, issues);
+  }
+
+  rerender(): void {
+    this.panel?.rerender();
+  }
+
+  getViewType(): string {
+    return viewType;
+  }
+
+  getIcon(): string {
+    return "gear";
+  }
+
+  getDisplayText(): string {
+    return "Style Settings";
+  }
+}

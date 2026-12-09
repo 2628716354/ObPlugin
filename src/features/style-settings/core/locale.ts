@@ -1,0 +1,57 @@
+/** 界面文案与 @settings 里的多语言标题/描述解析（自研实现，不依赖上游语言包）。 */
+import type { SettingMeta } from "./types";
+
+type Lang = string | null;
+
+function currentLang(): Lang {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem("language");
+  } catch {
+    return null;
+  }
+}
+
+export function localizedTitle(setting: SettingMeta): string {
+  const lang = currentLang();
+  const value = lang ? (setting[`title.${lang}`] as string | undefined) : undefined;
+  return value || setting.title || "";
+}
+
+export function localizedDescription(setting: SettingMeta): string | undefined {
+  const lang = currentLang();
+  const value = lang ? (setting[`description.${lang}`] as string | undefined) : undefined;
+  return value || setting.description || undefined;
+}
+
+/** 面板文案按 Obsidian 当前语言给中英两版，未覆盖的语言回退英文。 */
+const LABELS: Record<string, Record<string, string>> = {
+  zh: {
+    "Search settings": "搜索样式设置…",
+    Import: "导入",
+    Export: "导出",
+    Reset: "恢复默认",
+    "Restore default": "恢复默认",
+    "No style settings found": "没有找到样式设置",
+    "Import style setting": "导入样式设置",
+    "Paste config here": "在此粘贴配置 JSON",
+    "Save": "保存",
+    "Copy to clipboard": "复制到剪贴板",
+    "Download": "下载",
+    "Results": "条结果",
+    "Default:": "默认值：",
+    "Error:": "错误：",
+  },
+};
+
+export function label(text: string): string {
+  const lang = currentLang();
+  if (!lang) return text;
+  const base = lang.split("-")[0];
+  return LABELS[lang]?.[text] ?? LABELS[base]?.[text] ?? text;
+}
+
+/** 文本变量写进 CSS 前去掉会破坏声明的字符；空串保留为 `""` 供变量层识别。 */
+export function sanitizeText(value: string): string {
+  return value === "" ? '""' : value.replace(/[;<>]/g, "");
+}

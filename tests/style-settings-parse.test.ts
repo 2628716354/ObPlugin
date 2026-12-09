@@ -5,15 +5,15 @@
  * 渲染层依赖 Obsidian 的 `Setting` 组件，交给手动验收。
  */
 import { describe, expect, it } from "vitest";
-import { validateAndNormalizeSetting } from "../src/features/style-settings/vendor/SettingsValidation";
-import { SettingType } from "../src/features/style-settings/vendor/settingsView/SettingComponents/types";
+import { validateAndNormalizeSetting } from "../src/features/style-settings/core/validate";
+import { SettingType } from "../src/features/style-settings/core/types";
 import type {
   ClassMultiToggle,
   ParsedCSSSettings,
   VariableNumber,
   VariableNumberSlider,
-} from "../src/features/style-settings/vendor/SettingHandlers";
-import { settingRegExp } from "../src/features/style-settings/vendor/Utils";
+} from "../src/features/style-settings/core/types";
+import { parseStyleSheet, settingRegExp } from "../src/features/style-settings/core/parse";
 import yaml from "js-yaml";
 
 describe("validateAndNormalizeSetting", () => {
@@ -114,5 +114,19 @@ settings:
       (item) => validateAndNormalizeSetting(item).warnings
     );
     expect(warnings).toEqual([]);
+  });
+
+  it("parseStyleSheet 能处理多块与坏 YAML，且不会漏掉后续块", () => {
+    const css = `${block}
+/* @settings
+name: 坏配置
+id: broken
+settings: [ this is: not: valid
+*/
+${block.replace(/演示主题/g, "第二主题").replace(/id: demo/, "id: demo2")}`;
+    const result = parseStyleSheet(css);
+    expect(result.sections.map((section) => section.id)).toEqual(["demo", "demo2"]);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].name).toBe("坏配置");
   });
 });

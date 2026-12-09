@@ -1,0 +1,319 @@
+/** 自研样式设置控件：每种 @settings 类型对应一个 Obsidian Setting 行。 */
+import { Component, MarkdownRenderer, Setting, debounce, setIcon } from "obsidian";
+import Pickr from "@simonwep/pickr";
+import {
+  isValidColor,
+  isValidSavedColor,
+} from "../core/colors";
+import { label, localizedDescription, localizedTitle } from "../core/locale";
+import { parseNumericInput } from "../core/numbers";
+import { SettingType } from "../core/types";
+import type {
+  ClassSelect,
+  ClassToggle,
+  InfoText,
+  SelectOption,
+  StyleSetting,
+  VariableColor,
+  VariableNumber,
+  VariableNumberSlider,
+  VariableSelect,
+  VariableText,
+  VariableThemedColor,
+} from "../core/types";
+import type { CssVarValues, StyleSettingsStore } from "../core/manager";
+
+const markdownHost = new Component();
+
+export interface ControlHost {
+  store: StyleSettingsStore;
+  getCSSVar(id: string): CssVarValues;
+}
+
+function addReset(settingEl: Setting, onReset: () => void): void {
+  settingEl.addExtraButton((button) => {
+    button.setIcon("reset");
+    button.setTooltip(label("Restore default"));
+    button.onClick(onReset);
+  });
+}
+
+function appendDefaultDescription(el: HTMLElement, description: string | undefined, value: string): void {
+  if (description) el.appendText(description);
+  el.createEl("small", {}, (small) => {
+    small.createEl("strong", { text: `${label("Default:")} ` });
+    small.appendText(value);
+  });
+}
+
+function optionEntries(options: Array<string | SelectOption>): Array<[string, string]> {
+  return options.map((option) =>
+    typeof option === "string" ? [option, option] : [option.value, option.label],
+  );
+}
+
+function createPicker(
+  host: ControlHost,
+  anchor: HTMLElement,
+  container: HTMLElement,
+  color: string,
+  opacity: boolean,
+  swatches: string[],
+  onSave: (hex: string, instance: Pickr, anchor: HTMLElement) => void,
+): Pickr {
+  const picker = Pickr.create({
+    el: anchor,
+    container,
+    theme: "nano",
+    swatches,
+    lockOpacity: !opacity,
+    default: color,
+    position: "left-middle",
+    components: {
+      preview: true,
+      hue: true,
+      opacity: !!opacity,
+      interaction: { hex: true, rgba: true, hsla: true, input: true, cancel: true, save: true },
+    },
+  });
+  picker.on("save", (value: Pickr.HSVaColor | null, instance: Pickr) => {
+    const hex = value?.toHEXA().toString() ?? "";
+    if (!isValidSavedColor(hex)) return;
+    onSave(hex, instance, anchor);
+  });
+  picker.on("cancel", (instance: Pickr) => instance.hide());
+  picker.on("show", () => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const root = picker.getRoot() as unknown as { interaction?: { result?: HTMLInputElement } };
+      root.interaction?.result?.select();
+    }));
+  });
+  return picker;
+}
+
+/** 渲染一行设置；未知类型直接跳过，保持上游的宽容行为。 */
+export function renderControl(
+  parent: HTMLElement,
+  sectionId: string,
+  setting: StyleSetting,
+  host: ControlHost,
+): void {
+  const title = localizedTitle(setting);
+  const description = localizedDescription(setting);
+  const { store } = host;
+  const row = new Setting(parent).setName(title);
+  row.settingEl.dataset.id = setting.id;
+
+  switch (setting.type) {
+    case SettingType.INFO_TEXT: {
+      const info = setting as InfoText;
+      row.setClass("style-settings-info-text");
+      if (info.markdown && description) {
+        void MarkdownRenderer.renderMarkdown(description, row.descEl, "", markdownHost);
+        row.descEl.addClass("style-settings-markdown");
+      } else if (description) {
+        row.setDesc(description);
+      }
+      break;
+    }
+
+    case SettingType.CLASS_TOGGLE: {
+      const toggle = setting as ClassToggle;
+      row.setDesc(description ?? "");
+      let toggleEl: ReturnType<Parameters<Setting["addToggle"]>[0]> | null = null;
+      row.addToggle((component) => {
+        toggleEl = component;
+        const value = store.get(sectionId, setting.id);
+        component.setValue(value !== undefined ? Boolean(value) : Boolean(toggle.default));
+        component.onChange((next) => store.set(sectionId, setting.id, next));
+      });
+      addReset(row, () => {
+        toggleEl?.setValue(Boolean(toggle.default));
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.CLASS_SELECT: {
+      const select = setting as ClassSelect;
+      row.descEl.appendChild(
+        (() => {
+          const fragment = document.createDocumentFragment();
+          if (description) fragment.appendText(description);
+          fragment.createEl("small", {}, (small) => {
+            small.createEl("strong", { text: `${label("Default:")} ` });
+            small.appendText(select.default ?? label("Restore default"));
+          });
+          return fragment;
+        })(),
+      );
+      let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
+      row.addDropdown((component) => {
+        dropdown = component;
+        if (select.allowEmpty) component.addOption("none", "");
+        for (const [value, text] of optionEntries(select.options ?? [])) {
+          component.addOption(value, text);
+        }
+        const current = store.get(sectionId, setting.id);
+        component.setValue(
+          typeof current === "string" ? current : select.default ?? "none",
+        );
+        component.onChange((next) => store.set(sectionId, setting.id, next));
+      });
+      addReset(row, () => {
+        dropdown?.setValue(select.default ?? "none");
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.VARIABLE_TEXT:
+    case SettingType.VARIABLE_NUMBER: {
+      const textSetting = setting as VariableText | VariableNumber;
+      appendDefaultDescription(row.descEl, description, String(textSetting.default));
+      let input: ReturnType<Parameters<Setting["addText"]>[0]> | null = null;
+      row.addText((component) => {
+        input = component;
+        const value = store.get(sectionId, setting.id);
+        component.setValue(value !== undefined ? String(value) : String(textSetting.default));
+        component.onChange(
+          debounce((raw: string) => {
+            if (setting.type === SettingType.VARIABLE_NUMBER) {
+              const parsed = parseNumericInput(raw);
+              if (parsed !== null) store.set(sectionId, setting.id, parsed);
+            } else {
+              store.set(sectionId, setting.id, sanitizeVariableText(raw));
+            }
+          }, 250, true),
+        );
+      });
+      addReset(row, () => {
+        input?.setValue(String(textSetting.default));
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.VARIABLE_NUMBER_SLIDER: {
+      const sliderSetting = setting as VariableNumberSlider;
+      appendDefaultDescription(row.descEl, description, String(sliderSetting.default));
+      let slider: ReturnType<Parameters<Setting["addSlider"]>[0]> | null = null;
+      row.addSlider((component) => {
+        slider = component;
+        component.setLimits(sliderSetting.min, sliderSetting.max, sliderSetting.step);
+        component.setDynamicTooltip();
+        const value = store.get(sectionId, setting.id);
+        component.setValue(typeof value === "number" ? value : sliderSetting.default);
+        component.onChange(
+          debounce((next) => store.set(sectionId, setting.id, next), 250, true),
+        );
+      });
+      addReset(row, () => {
+        slider?.setValue(sliderSetting.default);
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.VARIABLE_SELECT: {
+      const select = setting as VariableSelect;
+      appendDefaultDescription(row.descEl, description, select.default);
+      let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
+      row.addDropdown((component) => {
+        dropdown = component;
+        for (const [value, text] of optionEntries(select.options ?? [])) {
+          component.addOption(value, text);
+        }
+        const value = store.get(sectionId, setting.id);
+        component.setValue(typeof value === "string" ? value : select.default);
+        component.onChange((next) => store.set(sectionId, setting.id, next));
+      });
+      addReset(row, () => {
+        dropdown?.setValue(select.default);
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.VARIABLE_COLOR: {
+      const color = setting as VariableColor;
+      let fallback = color.default;
+      if (!isValidColor(fallback)) fallback = host.getCSSVar(setting.id).current?.trim();
+      if (!isValidColor(fallback)) break;
+      appendDefaultDescription(row.descEl, description, fallback);
+      const anchor = row.controlEl.createDiv({ cls: "picker" });
+      const saved = store.get(sectionId, setting.id);
+      const initial = isValidSavedColor(saved) ? saved : fallback;
+      anchor.style.setProperty("--pcr-color", initial);
+      const swatches = isValidColor(fallback) ? [fallback] : [];
+      if (isValidSavedColor(saved)) swatches.push(saved);
+      const picker = createPicker(host, anchor, parent, initial, Boolean(color.opacity), swatches,
+        (hex, instance, target) => {
+          store.set(sectionId, setting.id, hex);
+          instance.hide();
+          instance.addSwatch(hex);
+          target.style.setProperty("--pcr-color", hex);
+        });
+      addReset(row, () => {
+        picker.setColor(fallback);
+        anchor.style.setProperty("--pcr-color", fallback);
+        store.clear(sectionId, setting.id);
+      });
+      break;
+    }
+
+    case SettingType.VARIABLE_THEMED_COLOR: {
+      const themed = setting as VariableThemedColor;
+      row.descEl.createDiv({}, (div) => {
+        if (description) div.appendText(description);
+        div.createEl("small", {}, (small) => {
+          small.createEl("strong", { text: "Default (light): " });
+          small.appendText(themed["default-light"]);
+        });
+        div.createEl("br");
+        div.createEl("small", {}, (small) => {
+          small.createEl("strong", { text: "Default (dark): " });
+          small.appendText(themed["default-dark"]);
+        });
+      });
+      const wrapper = row.controlEl.createDiv({ cls: "themed-color-wrapper" });
+      for (const mode of ["light", "dark"] as const) {
+        const key = `${setting.id}@@${mode}`;
+        const defaultColor = themed[`default-${mode}`];
+        const saved = store.get(sectionId, key);
+        const initial = isValidSavedColor(saved) ? saved : defaultColor;
+        const themeWrapper = wrapper.createDiv({ cls: `theme-${mode}` });
+        themeWrapper.style.setProperty("--pcr-color", initial);
+        const anchor = themeWrapper.createDiv({ cls: "picker" });
+        const picker = createPicker(host, anchor, parent, initial, Boolean(themed.opacity),
+          [defaultColor, ...(isValidSavedColor(saved) ? [saved] : [])],
+          (hex, instance, target) => {
+            store.set(sectionId, key, hex);
+            instance.hide();
+            instance.addSwatch(hex);
+            target.style.setProperty("--pcr-color", hex);
+          });
+        const reset = themeWrapper.createDiv({ cls: "pickr-reset" });
+        setIcon(reset, "reset");
+        reset.setAttribute("role", "button");
+        reset.setAttribute("tabindex", "0");
+        reset.setAttribute("aria-label", label("Restore default"));
+        const doReset = (): void => {
+          picker.setColor(defaultColor);
+          themeWrapper.style.setProperty("--pcr-color", defaultColor);
+          store.clear(sectionId, key);
+        };
+        reset.addEventListener("click", doReset);
+      }
+      break;
+    }
+
+    default:
+      row.settingEl.remove();
+      break;
+  }
+}
+
+function sanitizeVariableText(value: string): string {
+  return value === "" ? '""' : value.replace(/[;<>]/g, "");
+}
