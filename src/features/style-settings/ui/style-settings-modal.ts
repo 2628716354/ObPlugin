@@ -11,8 +11,13 @@ export class StyleSettingsModal extends Modal {
   private sections: StyleSection[] = [];
   private issues: StyleIssue[] = [];
   private unsubscribe: (() => void) | null = null;
-  /** 铺满时被改过 padding 的模态框父容器，关闭时负责还原 */
-  private fullscreenHost: HTMLElement | null = null;
+  /** 铺满时写过内联样式的记录，还原时逐条写回（内联 + important 压过任何主题规则） */
+  private inlineBackup: Array<{
+    el: HTMLElement;
+    prop: string;
+    value: string;
+    priority: string;
+  }> = [];
 
   constructor(
     app: App,
@@ -60,19 +65,22 @@ export class StyleSettingsModal extends Modal {
   /**
    * 标题栏的放大 / 还原按钮。
    *
-   * 用 Obsidian 自己的 `.modal-header-button` 类，几何位置（top / 内边距 / z-index）
-   * 和原生关闭按钮同一套规则，再由 CSS 把它挪到关闭按钮左侧一格。
+   * 直接用 Obsidian 原生关闭按钮那一套类（`modal-header-button mod-raised clickable-icon`）：
+   * 位置、内边距、图标尺寸、悬浮背景全部继承原生规则，天然和关闭按钮同一行同高。
+   * 唯一需要改的是横向位置 —— CSS 里用 `translateX(-100% - 8px)` 按自身宽度往左让一格，
+   * 不写死像素，主题把图标改大改小都不会错位。
    */
   private addSizeButton(): void {
     const button = this.modalEl.ownerDocument.createElement("div");
-    button.className = "clickable-icon modal-header-button obplugin-style-settings-size";
+    button.className = "modal-header-button mod-raised clickable-icon obplugin-style-settings-size";
     button.setAttribute("role", "button");
     button.setAttribute("tabindex", "0");
     button.setAttribute("title", "最大化");
     setIcon(button, "maximize");
-    this.modalEl.appendChild(button);
+    // 插到最前面：和原生关闭按钮同级、同几何，DOM 顺序也保持“关闭在最右”
+    this.modalEl.insertBefore(button, this.modalEl.firstElementChild);
 
-    const toggle = (): void => this.setMaximized(!this.fullscreenHost);
+    const toggle = (): void => this.setMaximized(!this.modalEl.hasClass("is-maximized"));
     button.addEventListener("click", toggle);
     button.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
@@ -81,12 +89,50 @@ export class StyleSettingsModal extends Modal {
     });
   }
 
-  /** 铺满 = 100% 视口，并把父容器 padding 归零，否则四周会留一条缝。 */
+  /**
+   * 铺满 / 还原。
+   *
+   * 不靠 class + CSS 选择器（主题常用 `.theme-dark .modal { width: 80vw }` 甚至带
+   * `!important`，稍不留神就被压掉，表现为“点了按钮毫无变化”），改成直接写内联样式
+   * 并带 `!important` —— 内联 !important 永远赢，和主题怎么写无关。还原时按记录逐条写回。
+   */
   private setMaximized(on: boolean): void {
-    const host = this.modalEl.parentElement;
-    this.fullscreenHost = on ? host : null;
-    this.modalEl.toggleClass("is-maximized", on);
-    host?.toggleClass("obplugin-modal-fullscreen", on);
+    if (on) {
+      if (this.inlineBackup.length) return;
+      const container = this.containerEl ?? this.modalEl.parentElement;
+      const write = (el: HTMLElement | null, props: Record<string, string>): void => {
+        if (!el) return;
+        for (const [prop, value] of Object.entries(props)) {
+          this.inlineBackup.push({
+            el,
+            prop,
+            value: el.style.getPropertyValue(prop),
+            priority: el.style.getPropertyPriority(prop),
+          });
+          el.style.setProperty(prop, value, "important");
+        }
+      };
+      // 父容器：去掉留边，让子元素能撑满整个视口
+      write(container, { padding: "0", "align-items": "stretch", "justify-content": "stretch" });
+      // 弹窗本体：吃满视口，圆角归零
+      write(this.modalEl, {
+        width: "100vw",
+        "max-width": "100vw",
+        height: "100vh",
+        "max-height": "100vh",
+        margin: "0",
+        "border-radius": "0",
+      });
+      this.modalEl.addClass("is-maximized");
+    } else {
+      for (const item of this.inlineBackup.reverse()) {
+        if (item.value) item.el.style.setProperty(item.prop, item.value, item.priority);
+        else item.el.style.removeProperty(item.prop);
+      }
+      this.inlineBackup = [];
+      this.modalEl.removeClass("is-maximized");
+    }
+
     const button = this.modalEl.querySelector<HTMLElement>(".obplugin-style-settings-size");
     if (!button) return;
     button.setAttribute("title", on ? "还原大小" : "最大化");
@@ -118,8 +164,8 @@ export class StyleSettingsModal extends Modal {
     this.preview?.destroy();
     this.panel = null;
     this.preview = null;
-    this.fullscreenHost?.removeClass("obplugin-modal-fullscreen");
-    this.fullscreenHost = null;
+    // 关窗前若还处于铺满状态，把内联样式还原，避免污染下一个弹窗 / 下一个视图
+    if (this.inlineBackup.length) this.setMaximized(false);
     this.contentEl.empty();
   }
 }

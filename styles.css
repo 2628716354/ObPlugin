@@ -1923,37 +1923,17 @@
   max-height: min(920px, 94vh);
 }
 
-.obplugin-style-settings-size {
+/* 放大 / 还原按钮：位置、内边距、图标尺寸、z-index 全部走原生 `.modal-header-button`
+   规则（和关闭按钮完全一致，天然同一行同高），这里只做两件事：
+   ① 按自身宽度向左让出一格（translateX(-100%) 不写死像素，主题改图标大小也不会歪）；
+   ② 统一图标颜色。 */
+.modal.obplugin-style-settings-modal > .obplugin-style-settings-size {
+  transform: translateX(calc(-100% - var(--size-4-2)));
   color: var(--icon-color, var(--text-muted));
 }
 
-/* 借用 `.modal-header-button` 的原生几何，再左移一格到关闭按钮旁边 */
-.modal.obplugin-style-settings-modal > .obplugin-style-settings-size {
-  position: absolute;
-  top: max(var(--safe-area-inset-top), var(--size-4-3));
-  inset-inline-end: calc(var(--size-4-3) + 28px);
-  z-index: var(--layer-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--size-2-2);
-}
-
-.obplugin-style-settings-size svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* 铺满：父容器 padding 归零 + 模态框吃满整个视口（不靠 98vw 留缝） */
-.modal-container.obplugin-modal-fullscreen {
-  padding: 0;
-}
-
-.modal-container.obplugin-modal-fullscreen > .modal.obplugin-style-settings-modal {
-  width: 100%;
-  max-width: 100%;
-  height: 100%;
-  max-height: 100%;
+/* 铺满时圆角归零（尺寸/边距由 JS 写内联 !important，主题规则压不掉） */
+.modal.obplugin-style-settings-modal.is-maximized {
   border-radius: 0;
 }
 /* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
@@ -1962,6 +1942,8 @@
   background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   box-shadow: var(--shadow-l);
+  /* 铺满时宽高写成 100vw/100vh，border-box 才不会多出边框那 2px */
+  box-sizing: border-box;
 }
 
 /* 固定高度而非 max-height：折叠项展开 / 搜索过滤时内容变化只在内部滚动，
@@ -1977,9 +1959,23 @@
   min-width: 90px;
 }
 
+/* 竖排：标题栏固定，内容区吃掉剩余高度。原来内容区写 height:100%，
+   会连同标题栏一起超出弹窗高度，底部被裁掉一截（预览最后一行看不见）。 */
+.modal.obplugin-style-settings-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.obplugin-style-settings-modal .modal-header {
+  flex: 0 0 auto;
+}
+
 .obplugin-style-settings-modal .modal-content {
   box-sizing: border-box;
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
   padding: 0;
   overflow: hidden;
 }
