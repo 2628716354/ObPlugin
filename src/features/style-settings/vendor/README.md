@@ -32,5 +32,8 @@
    纯编译期语法糖，运行行为不变。
 7. CSS 从 `main.ts` 的 `import './css/*.css'` 移到插件根 `styles.css`
    （Obsidian 只自动加载插件目录下的 `styles.css`）。
+8. 去掉 Settings Search 插件的兼容注册（上游 `registerSettingsToSettingsSearch()`）：
+   它把条目挂到「Style Settings 设置页」这个 tab 上，而本插件没有原生设置页，
+   注册过去会变成点不开的搜索结果。
 
 除上述接缝外，解析、校验、CSS 变量下发、class 切换、导入导出、i18n 均保持上游实现不变。
