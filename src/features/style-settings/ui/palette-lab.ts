@@ -1,4 +1,10 @@
-/** 配色实验室弹窗：基础色推导、锁定/自动、对比度与实时预览。 */
+/**
+ * 配色实验室弹窗：左侧控制栏 + 右侧仿真 Obsidian 笔记预览。
+ *
+ * 布局参考 Phycat 的配色生成器，但数据来源是本插件已解析出的 @settings 颜色项，
+ * 不绑定任何具体主题的变量表。基础色改动 250ms 去抖后一次性写回 store。
+ */
+import chroma from "chroma-js";
 import { App, ButtonComponent, Modal } from "obsidian";
 import {
   contrastReport,
@@ -20,6 +26,23 @@ const BASE_LABELS: Array<[keyof PaletteBase, string]> = [
   ["text", "主要文字"],
 ];
 
+const FILE_TREE: Array<[string, string[]]> = [
+  ["灵感收集", ["配色笔记", "学习笔记", "项目计划"]],
+  ["学习日记", ["配色笔记"]],
+  ["项目计划", ["配色笔记"]],
+  ["生活记录", []],
+  ["阅读摘录", ["配色笔记"]],
+  ["随手记", ["配色笔记"]],
+  ["抽屉", ["配色笔记"]],
+];
+
+/** 根据颜色本身挑一个可读的前景色，避免亮色主色上写白字看不清。 */
+function readableOn(color: string): string {
+  return chroma.contrast(color, "#ffffff") >= chroma.contrast(color, "#000000")
+    ? "#ffffff"
+    : "#000000";
+}
+
 export class PaletteLabModal extends Modal {
   private mode: PaletteMode;
   private state;
@@ -28,6 +51,7 @@ export class PaletteLabModal extends Modal {
   private contrastEl: HTMLElement | null = null;
   private targetsEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
+  private sideEl: HTMLElement | null = null;
 
   constructor(
     app: App,
@@ -51,33 +75,58 @@ export class PaletteLabModal extends Modal {
     this.contrastEl = null;
     this.targetsEl = null;
     this.statusEl = null;
+    this.sideEl = null;
   }
 
   private render(): void {
+    const scrollTop = this.sideEl?.scrollTop ?? 0;
     this.contentEl.empty();
-    this.renderModeSwitch();
-    this.renderBaseControls();
-    this.renderActions();
-    this.contrastEl = this.contentEl.createDiv({ cls: "obplugin-palette-lab-contrast" });
-    this.updateContrast();
 
-    this.contentEl.createDiv({
-      cls: "obplugin-palette-lab-section-title",
-      text: "颜色项（点击「自动 / 锁定」决定是否跟随基础色）",
-    });
-    this.targetsEl = this.contentEl.createDiv({ cls: "obplugin-palette-lab-targets" });
-    this.renderTargets();
+    const layout = this.contentEl.createDiv({ cls: "obplugin-palette-lab-layout" });
+    this.sideEl = layout.createDiv({ cls: "obplugin-palette-lab-side" });
 
-    this.contentEl.createDiv({
-      cls: "obplugin-palette-lab-section-title",
-      text: "实时预览",
-    });
-    this.previewEl = this.renderPreview();
+    this.renderThemeHeader(this.sideEl);
+    this.renderModeSwitch(this.sideEl);
+    this.renderBaseControls(this.sideEl);
+    this.renderGenerateButtons(this.sideEl);
+    this.renderAdvanced(this.sideEl);
+    this.renderQuality(this.sideEl);
+    this.renderFooter(this.sideEl);
+
+    const stage = layout.createDiv({ cls: "obplugin-palette-lab-stage" });
+    this.renderStageToolbar(stage);
+    this.previewEl = this.renderPreview(stage);
+
     this.updatePreview();
+    this.updateContrast();
+    this.sideEl.scrollTop = scrollTop;
   }
 
-  private renderModeSwitch(): void {
-    const bar = this.contentEl.createDiv({ cls: "obplugin-palette-lab-modes" });
+  /** 左侧顶部：当前主题 + 取色入口 */
+  private renderThemeHeader(parent: HTMLElement): void {
+    const box = parent.createDiv({ cls: "obplugin-palette-lab-theme" });
+    box.createSpan({ cls: "obplugin-palette-lab-theme-caption", text: "主题预览" });
+    const row = box.createDiv({ cls: "obplugin-palette-lab-theme-row" });
+    row.createSpan({ cls: "obplugin-palette-lab-theme-name", text: this.themeName() });
+    new ButtonComponent(row)
+      .setButtonText("从当前主题取色")
+      .setTooltip("用当前主题里已声明的颜色填充基础色")
+      .onClick(() => {
+        this.pickFromTheme();
+        this.runtime.setLabState(this.state);
+        this.render();
+        this.applyNow();
+      });
+  }
+
+  private themeName(): string {
+    const match = Array.from(document.body.classList)
+      .find((name) => name.startsWith("theme-") && name !== "theme-dark" && name !== "theme-light");
+    return match ? match.slice(6) : "当前主题";
+  }
+
+  private renderModeSwitch(parent: HTMLElement): void {
+    const bar = parent.createDiv({ cls: "obplugin-palette-lab-modes" });
     for (const mode of ["light", "dark"] as const) {
       const button = bar.createEl("button", {
         text: mode === "light" ? "亮色" : "暗色",
@@ -91,46 +140,46 @@ export class PaletteLabModal extends Modal {
     }
   }
 
-  private renderBaseControls(): void {
-    this.contentEl.createDiv({
+  private renderBaseControls(parent: HTMLElement): void {
+    parent.createDiv({
       cls: "obplugin-palette-lab-section-title",
       text: `基础色 · ${this.mode === "light" ? "亮色" : "暗色"}（其余颜色自动推导）`,
     });
-    const grid = this.contentEl.createDiv({ cls: "obplugin-palette-lab-base" });
+    const grid = parent.createDiv({ cls: "obplugin-palette-lab-base" });
     for (const [key, title] of BASE_LABELS) {
       const item = grid.createDiv({ cls: "obplugin-palette-lab-base-item" });
+      const color = this.state.base[this.mode][key];
+      const swatch = item.createDiv({ cls: "obplugin-palette-lab-base-swatch" });
+      swatch.style.backgroundColor = color;
       item.createSpan({ cls: "obplugin-palette-lab-base-name", text: title });
-      const input = item.createEl("input", {
+
+      const input = swatch.createEl("input", {
         cls: "obplugin-palette-lab-color-input",
         attr: { type: "color", "aria-label": title },
       }) as HTMLInputElement;
-      input.value = this.state.base[this.mode][key];
+      input.value = color;
       input.addEventListener("input", () => {
         this.state.base[this.mode][key] = input.value;
+        swatch.style.backgroundColor = input.value;
+        hex.setText(input.value);
         this.runtime.setLabState(this.state);
         this.updatePreview();
         this.updateContrast();
         this.scheduleApply();
       });
-      item.createSpan({
+
+      const hex = item.createSpan({
         cls: "obplugin-palette-lab-base-hex",
-        text: this.state.base[this.mode][key],
+        text: color,
       });
     }
   }
 
-  private renderActions(): void {
-    const actions = this.contentEl.createDiv({ cls: "obplugin-palette-lab-actions" });
-    new ButtonComponent(actions)
-      .setButtonText("从当前主题取色")
-      .onClick(() => {
-        this.pickFromTheme();
-        this.runtime.setLabState(this.state);
-        this.render();
-        this.applyNow();
-      });
+  private renderGenerateButtons(parent: HTMLElement): void {
+    const actions = parent.createDiv({ cls: "obplugin-palette-lab-actions" });
     new ButtonComponent(actions)
       .setButtonText(`生成对应的${this.mode === "light" ? "暗色" : "亮色"}`)
+      .setTooltip("按当前基础色推导另一套配色，并切换过去")
       .onClick(() => {
         const other: PaletteMode = this.mode === "light" ? "dark" : "light";
         this.state.base[other] = deriveCounterpart(this.state.base[this.mode], this.mode, other);
@@ -139,22 +188,62 @@ export class PaletteLabModal extends Modal {
         this.render();
         this.applyNow();
       });
-    new ButtonComponent(actions)
+  }
+
+  /** 高级颜色：可折叠的颜色项清单，逐项决定自动跟随还是手动锁定。 */
+  private renderAdvanced(parent: HTMLElement): void {
+    const details = parent.createEl("details", { cls: "obplugin-palette-lab-advanced" });
+    const summary = details.createEl("summary", { cls: "obplugin-palette-lab-advanced-head" });
+    summary.createSpan({ text: "高级颜色" });
+    summary.createSpan({
+      cls: "obplugin-palette-lab-advanced-count",
+      text: `${listColorTargets(this.runtime.sections, this.runtime.store.values).length} 项`,
+    });
+
+    const body = details.createDiv({ cls: "obplugin-palette-lab-advanced-body" });
+    body.createDiv({
+      cls: "obplugin-palette-lab-hint",
+      text: "点击「自动 / 锁定」决定是否跟随基础色；锁定的项不会被重新生成。",
+    });
+    this.targetsEl = body.createDiv({ cls: "obplugin-palette-lab-targets" });
+    this.renderTargets();
+
+    const reset = new ButtonComponent(body)
+      .setButtonText("全部恢复自动")
+      .onClick(() => this.resetGenerated());
+    reset.buttonEl.addClass("obplugin-palette-lab-reset");
+  }
+
+  private renderQuality(parent: HTMLElement): void {
+    parent.createDiv({
+      cls: "obplugin-palette-lab-section-title",
+      text: "质量与交互",
+    });
+    this.contrastEl = parent.createDiv({ cls: "obplugin-palette-lab-contrast" });
+  }
+
+  private renderFooter(parent: HTMLElement): void {
+    const footer = parent.createDiv({ cls: "obplugin-palette-lab-footer" });
+    const apply = new ButtonComponent(footer)
       .setButtonText("生成并应用")
       .setCta()
       .onClick(() => this.applyNow());
-    new ButtonComponent(actions)
-      .setButtonText("全部恢复自动")
-      .onClick(() => this.resetGenerated());
-    new ButtonComponent(actions)
+    apply.buttonEl.addClass("obplugin-palette-lab-apply");
+
+    new ButtonComponent(footer)
       .setButtonText("导出 JSON")
       .onClick(() => {
         new StyleSettingsExportModal(this.app, "配色实验室", { ...this.runtime.store.values }).open();
       });
-    this.statusEl = this.contentEl.createDiv({ cls: "obplugin-palette-lab-status" });
-    this.statusEl.setText(
+
+    this.statusEl = footer.createDiv({ cls: "obplugin-palette-lab-status" });
+    this.updateStatus(
       `共识别 ${listColorTargets(this.runtime.sections, this.runtime.store.values).length} 个颜色项，已锁定 ${this.state.locked.length} 项。`,
     );
+  }
+
+  private updateStatus(text: string): void {
+    this.statusEl?.setText(text);
   }
 
   private pickFromTheme(): void {
@@ -210,43 +299,137 @@ export class PaletteLabModal extends Modal {
         else this.state.locked.push(target.key);
         this.runtime.setLabState(this.state);
         button.setText(index >= 0 ? "自动" : "锁定");
-        this.statusEl?.setText(
+        button.toggleClass("is-locked", index < 0);
+        this.updateStatus(
           `共识别 ${listColorTargets(this.runtime.sections, this.runtime.store.values).length} 个颜色项，已锁定 ${this.state.locked.length} 项。`,
         );
       });
+      button.toggleClass("is-locked", locked);
     }
   }
 
-  private renderPreview(): HTMLElement {
-    const preview = this.contentEl.createDiv({ cls: "obplugin-palette-lab-preview" });
-    preview.createDiv({ cls: "obplugin-palette-lab-preview-bar", text: "文件    配色笔记    工作计划" });
-    const body = preview.createDiv({ cls: "obplugin-palette-lab-preview-body" });
-    body.createDiv({ cls: "obplugin-palette-lab-preview-side", text: "灵感收集\n配色笔记\n学习笔记\n项目计划" });
-    const main = body.createDiv({ cls: "obplugin-palette-lab-preview-main" });
-    main.createEl("h1", { text: "把重要的内容留下来" });
-    main.createEl("p", { text: "这是加粗文字，这是斜体文字，还有值得记住的高亮。" });
-    main.createDiv({ cls: "obplugin-palette-lab-preview-callout", text: "每一种颜色，都让同一篇笔记有了不同的气质。" });
-    main.createEl("h2", { text: "三级标题 · 今日灵感" });
-    main.createEl("p", { text: "尝试将主色用于强调，辅助色用于装饰，让文字和背景保持清楚的层次。" });
-    const list = main.createEl("ul");
-    list.createEl("li", { text: "四级标题 · 小小的计划" });
-    list.createEl("li", { text: "五级标题 · 一个细节" });
-    list.createEl("li", { text: "六级标题 · 补充说明" });
-    main.createEl("h3", { text: "任务与清单" });
-    const tasks = main.createEl("ul", { cls: "obplugin-palette-lab-preview-tasks" });
-    tasks.createEl("li", { text: "整理今天的笔记" });
-    tasks.createEl("li", { text: "完成一个小目标" });
-    tasks.createEl("li", { text: "给新的想法留一点空间" });
+  /** 右侧舞台顶部的仿真工具栏，只做视觉参照，不接实际 Obsidian 设置。 */
+  private renderStageToolbar(parent: HTMLElement): void {
+    const bar = parent.createDiv({ cls: "obplugin-palette-lab-stage-bar" });
+    bar.createSpan({ cls: "obplugin-palette-lab-stage-title", text: this.themeName() });
+    const tools = bar.createDiv({ cls: "obplugin-palette-lab-stage-tools" });
+    for (const text of ["布局", "甲/中", "双月子", "双栏", "跳转控件"]) {
+      tools.createSpan({ text });
+    }
+  }
+
+  private renderPreview(parent: HTMLElement): HTMLElement {
+    const preview = parent.createDiv({ cls: "obplugin-palette-lab-preview" });
+    const shell = preview.createDiv({ cls: "obplugin-palette-lab-preview-shell" });
+
+    const files = shell.createDiv({ cls: "obplugin-palette-lab-preview-files" });
+    files.createDiv({ cls: "obplugin-palette-lab-preview-files-title", text: "文件" });
+    let activeUsed = false;
+    for (const [folder, children] of FILE_TREE) {
+      const group = files.createDiv({ cls: "obplugin-palette-lab-file-group" });
+      group.createSpan({ cls: "obplugin-palette-lab-file-arrow", text: "⌄" });
+      group.createSpan({ cls: "obplugin-palette-lab-file-icon", text: "▦" });
+      group.createSpan({ text: folder });
+      for (const child of children) {
+        const active = child === "配色笔记" && !activeUsed;
+        if (active) activeUsed = true;
+        const item = files.createDiv({
+          cls: `obplugin-palette-lab-file-item${active ? " is-active" : ""}`,
+        });
+        item.createSpan({ cls: "obplugin-palette-lab-file-icon", text: "◈" });
+        item.createSpan({ text: child });
+      }
+    }
+
+    const editor = shell.createDiv({ cls: "obplugin-palette-lab-preview-editor" });
+    const tabs = editor.createDiv({ cls: "obplugin-palette-lab-preview-tabs" });
+    for (const text of ["灵感", "配色笔记", "工作计划"]) {
+      tabs.createSpan({
+        cls: `obplugin-palette-lab-preview-tab${text === "配色笔记" ? " is-active" : ""}`,
+        text,
+      });
+    }
+
+    const doc = editor.createDiv({ cls: "obplugin-palette-lab-preview-doc" });
+    doc.createDiv({
+      cls: "obplugin-palette-lab-doc-crumb",
+      text: "文件  /  灵感收集  /  配色笔记",
+    });
+    doc.createEl("h1", { text: "把重要的内容留下来" });
+    const lead = doc.createEl("p");
+    lead.createSpan({ text: "这是" });
+    lead.createEl("strong", { text: "加粗文字" });
+    lead.createSpan({ text: "，这是" });
+    lead.createEl("em", { text: "斜体文字" });
+    lead.createSpan({ text: "，还有值得记住的" });
+    lead.createEl("mark", { text: "高亮" });
+    lead.createSpan({ text: "。" });
+
+    const callout = doc.createDiv({ cls: "obplugin-palette-lab-preview-callout" });
+    callout.createSpan({ cls: "obplugin-palette-lab-callout-icon", text: "✦" });
+    callout.createSpan({ text: "每一种颜色，都让同一篇笔记有了不同的气质。" });
+
+    doc.createEl("h2", { text: "三级标题 · 今日灵感" });
+    doc.createEl("p", {
+      text: "尝试将主色用于强调，辅助色用于装饰，让文字和背景保持清楚的层次。",
+    });
+
+    const outline = doc.createEl("ul", { cls: "obplugin-palette-lab-preview-outline" });
+    outline.createEl("li", { text: "四级标题 · 小小的计划" });
+    outline.createEl("li", { text: "五级标题 · 一个细节" });
+    outline.createEl("li", { text: "六级标题 · 补充说明" });
+
+    doc.createEl("h3", { text: "任务与清单" });
+    const tasks = doc.createEl("ul", { cls: "obplugin-palette-lab-preview-tasks" });
+    for (const text of ["整理今天的笔记", "完成一个小目标", "给新的想法留一点空间"]) {
+      const task = tasks.createEl("li");
+      task.createSpan({ cls: "obplugin-palette-lab-task-check", text: "○" });
+      task.createSpan({ text });
+    }
+
+    const numbered = doc.createEl("ol", { cls: "obplugin-palette-lab-preview-numbered" });
+    numbered.createEl("li", { text: "记录一个想法" });
+    numbered.createEl("li", { text: "连接已有的知识" });
+
+    const code = doc.createDiv({ cls: "obplugin-palette-lab-preview-code" });
+    code.createDiv({ cls: "obplugin-palette-lab-code-lang", text: "css" });
+    code.createDiv({
+      text: "--accent: var(--obplugin-lab-primary);\n--background: var(--obplugin-lab-background);",
+    });
+
     return preview;
   }
 
+  /** 把四种基础色派生为预览区用的整套语义色，纯展示，不改主题变量。 */
   private updatePreview(): void {
     if (!this.previewEl) return;
     const base = this.state.base[this.mode];
-    this.previewEl.style.setProperty("--obplugin-lab-primary", base.primary);
-    this.previewEl.style.setProperty("--obplugin-lab-accent", base.accent);
-    this.previewEl.style.setProperty("--obplugin-lab-background", base.background);
-    this.previewEl.style.setProperty("--obplugin-lab-text", base.text);
+    const primary = chroma(base.primary);
+    const accent = chroma(base.accent);
+    const background = chroma(base.background);
+    const text = chroma(base.text);
+    const mix = (from: chroma.Color, to: chroma.Color, amount: number): string =>
+      chroma.mix(from, to, amount, "rgb").css();
+
+    const vars: Record<string, string> = {
+      "--obplugin-lab-primary": base.primary,
+      "--obplugin-lab-accent": base.accent,
+      "--obplugin-lab-background": base.background,
+      "--obplugin-lab-text": base.text,
+      "--obplugin-lab-on-primary": readableOn(base.primary),
+      "--obplugin-lab-muted": mix(text, background, 0.32),
+      "--obplugin-lab-faint": mix(text, background, 0.55),
+      "--obplugin-lab-border": mix(text, background, 0.86),
+      "--obplugin-lab-surface": mix(background, text, 0.04),
+      "--obplugin-lab-surface-alt": mix(background, text, 0.08),
+      "--obplugin-lab-sidebar": mix(background, primary, 0.1),
+      "--obplugin-lab-sidebar-hover": mix(background, primary, 0.18),
+      "--obplugin-lab-callout": mix(accent, background, 0.12),
+      "--obplugin-lab-highlight": mix(accent, background, 0.45),
+    };
+    for (const [name, value] of Object.entries(vars)) {
+      this.previewEl.style.setProperty(name, value);
+    }
   }
 
   private updateContrast(): void {
@@ -277,7 +460,7 @@ export class PaletteLabModal extends Modal {
     const next = { ...this.runtime.store.values, ...generated };
     this.runtime.store.replaceAll(next);
     this.runtime.rerenderPanels();
-    this.statusEl?.setText(
+    this.updateStatus(
       `已应用 ${Object.keys(generated).length} 项颜色，已锁定 ${this.state.locked.length} 项。`,
     );
     this.updateSwatches();
@@ -305,6 +488,6 @@ export class PaletteLabModal extends Modal {
     this.runtime.store.replaceAll(next);
     this.runtime.rerenderPanels();
     this.renderTargets();
-    this.statusEl?.setText("已把未锁定的颜色项恢复为自动。");
+    this.updateStatus("已把未锁定的颜色项恢复为自动。");
   }
 }
