@@ -1,10 +1,18 @@
-/** 自研样式设置面板：分组树、搜索过滤、错误展示、导入导出入口。 */
+/**
+ * 自研样式设置面板：按作用范围分成「界面 / 内容预览」两大块，组内紧凑参数网格，
+ * 每项的说明与默认值收进 ⓘ 图标悬浮提示；搜索时忽略分类平铺全部结果。
+ */
 import { Setting, debounce, setIcon } from "obsidian";
 import fuzzysort from "fuzzysort";
 import type { CssVarValues, StyleSettingsStore } from "../core/manager";
 import { label, localizedDescription, localizedTitle } from "../core/locale";
+import {
+  groupSettingsByScope,
+  type ScopeGroup,
+  type SettingScope,
+} from "../core/scope";
 import { SettingType } from "../core/types";
-import type { Heading, SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
+import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 
@@ -16,62 +24,18 @@ export interface PanelHost {
   rerenderPanels(): void;
 }
 
-interface TreeNode {
-  setting: StyleSetting;
-  children: TreeNode[];
-  parent?: TreeNode;
-  collapsed: boolean;
-  el?: HTMLElement;
-  childEl?: HTMLElement;
-  resultsEl?: HTMLElement;
-}
-
-function headingLevel(setting: StyleSetting): number {
-  return setting.type === SettingType.HEADING ? (setting as Heading).level ?? 1 : 0;
-}
-
-function buildTree(section: StyleSection): TreeNode {
-  const rootSetting: Heading = {
-    id: section.id,
-    type: SettingType.HEADING,
-    title: section.name,
-    level: 0,
-    // 默认展开：主题声明的 collapsed 只是次要参考，用户打开面板就要看到配置项。
-    collapsed: false,
-    resetFn: () => {
-      // 由渲染层注入，避免纯树结构依赖 store
-    },
-  };
-  const root: TreeNode = { setting: rootSetting, children: [], collapsed: false };
-  let current = root;
-
-  for (const setting of section.settings) {
-    if (setting.type !== SettingType.HEADING) {
-      current.children.push({ setting, children: [], parent: current, collapsed: false });
-      continue;
-    }
-    const level = headingLevel(setting);
-    const node: TreeNode = {
-      setting,
-      children: [],
-      parent: current,
-      collapsed: false,
-    };
-    const currentLevel = headingLevel(current.setting);
-    if (level > currentLevel) {
-      current.children.push(node);
-    } else {
-      let parent = current;
-      while (parent !== root && level <= headingLevel(parent.setting)) {
-        parent = parent.parent ?? root;
-      }
-      node.parent = parent;
-      parent.children.push(node);
-    }
-    current = node;
-  }
-  return root;
-}
+const SCOPE_META: Record<SettingScope, { title: string; desc: string; icon: string }> = {
+  interface: {
+    title: "界面",
+    desc: "背景 · 文字 · 侧栏等，影响整个 Obsidian",
+    icon: "pane-layout",
+  },
+  content: {
+    title: "内容预览",
+    desc: "标题 · 高亮 · callout 等，右侧预览可见",
+    icon: "file-text",
+  },
+};
 
 function matchText(setting: StyleSetting, query: string): boolean {
   if (!query) return true;
@@ -81,11 +45,15 @@ function matchText(setting: StyleSetting, query: string): boolean {
   return score(title) > -100000 || score(description) > -100000;
 }
 
+function realSettings(settings: StyleSetting[]): StyleSetting[] {
+  return settings.filter((s) => s.type !== SettingType.INFO_TEXT);
+}
+
 export class StyleSettingsPanel {
   private sections: StyleSection[] = [];
   private issues: StyleIssue[] = [];
   private filterText = "";
-  private trees: TreeNode[] = [];
+  private bodyEl: HTMLElement | null = null;
   private readonly collapsedState = new Map<string, boolean>();
 
   constructor(
@@ -105,7 +73,7 @@ export class StyleSettingsPanel {
 
   private render(): void {
     this.containerEl.empty();
-    this.trees = [];
+    this.bodyEl = null;
     this.renderIssues();
 
     if (!this.sections.length) {
@@ -119,12 +87,22 @@ export class StyleSettingsPanel {
     }
 
     this.renderToolbar();
-    const list = this.containerEl.createDiv({ cls: "style-settings-list" });
-    for (const section of this.sections) {
-      const tree = buildTree(section);
-      this.trees.push(tree);
-      this.applyFilter(tree);
-      this.renderNode(list, tree, section.id);
+    this.bodyEl = this.containerEl.createDiv({ cls: "obplugin-scope-list" });
+    this.renderBody();
+  }
+
+  /** 只重渲染结果区，搜索框不被销毁，避免每次输入都失焦。 */
+  private renderBody(): void {
+    const list = this.bodyEl;
+    if (!list) return;
+    list.empty();
+    if (this.filterText) {
+      this.renderSearchResults(list);
+      return;
+    }
+    const grouped = groupSettingsByScope(this.sections);
+    for (const scope of ["interface", "content"] as const) {
+      this.renderScopeBlock(list, scope, grouped[scope]);
     }
   }
 
@@ -160,6 +138,7 @@ export class StyleSettingsPanel {
 
   private renderToolbar(): void {
     const toolbar = new Setting(this.containerEl);
+    toolbar.setClass("obplugin-scope-toolbar");
     toolbar.controlEl.createEl("a", {
       cls: "style-settings-import",
       text: label("Import"),
@@ -182,99 +161,129 @@ export class StyleSettingsPanel {
       search.onChange(
         debounce((value: string) => {
           this.filterText = value;
-          this.render();
+          this.renderBody();
         }, 250, true),
       );
     });
   }
 
-  private applyFilter(node: TreeNode): number {
-    if (!this.filterText) {
-      node.collapsed = this.collapsedState.get(this.nodeKey(node)) ?? false;
-      for (const child of node.children) this.applyFilter(child);
-      return node.children.length;
-    }
-    if (node.setting.type !== SettingType.HEADING) {
-      return matchText(node.setting, this.filterText) ? 1 : 0;
-    }
-    let count = 0;
-    for (const child of node.children) count += this.applyFilter(child);
-    node.collapsed = count === 0;
-    if (node.resultsEl) node.resultsEl.setText(`${count} ${label("Results")}`);
-    return count;
-  }
+  private renderScopeBlock(
+    parent: HTMLElement,
+    scope: SettingScope,
+    groups: ScopeGroup[],
+  ): void {
+    const meta = SCOPE_META[scope];
+    const block = parent.createDiv({ cls: "obplugin-scope-block" });
+    block.dataset.scope = scope;
 
-  private nodeKey(node: TreeNode): string {
-    return `${node.setting.type}::${node.setting.id}`;
-  }
+    const head = block.createDiv({ cls: "obplugin-scope-head" });
+    const icon = head.createSpan({ cls: "obplugin-scope-icon" });
+    setIcon(icon, meta.icon);
+    const titles = head.createDiv({ cls: "obplugin-scope-titles" });
+    titles.createDiv({ cls: "obplugin-scope-title", text: meta.title });
+    titles.createDiv({ cls: "obplugin-scope-desc", text: meta.desc });
+    const count = groups.reduce((total, group) => total + realSettings(group.settings).length, 0);
+    head.createSpan({ cls: "obplugin-scope-count", text: `${count} 项` });
+    const chevron = head.createSpan({ cls: "obplugin-scope-chevron" });
+    setIcon(chevron, "chevron-down");
 
-  private renderNode(parent: HTMLElement, node: TreeNode, sectionId: string): void {
-    if (node.setting.type !== SettingType.HEADING) {
-      renderControl(parent, sectionId, node.setting, {
-        store: this.host.store,
-        getCSSVar: this.host.getCSSVar,
-      });
-      return;
-    }
-
-    const heading = node.setting as Heading;
-    const row = new Setting(parent).setHeading();
-    row.setClass("style-settings-heading");
-    row.setName(localizedTitle(heading));
-    row.setDesc(localizedDescription(heading) ?? "");
-    row.settingEl.dataset.level = String(heading.level);
-    row.settingEl.dataset.id = heading.id;
-
-    const indicator = row.nameEl.createSpan({ cls: "style-settings-collapse-indicator" });
-    setIcon(indicator, "right-triangle");
-    node.resultsEl = row.nameEl.createSpan({ cls: "style-settings-filter-result-count" });
-    node.el = row.settingEl;
-
-    if (heading.resetFn) {
-      row.addExtraButton((button) => {
-        button.setIcon("reset");
-        button.setTooltip("Reset all settings to default");
-        button.onClick(() => {
-          this.host.store.clearSection(sectionId);
-          this.rerender();
-        });
-      });
-    }
-    row.addExtraButton((button) => {
-      button.setIcon("install");
-      button.setTooltip(label("Export"));
-      button.extraSettingsEl.addEventListener("click", (event) => {
-        event.stopPropagation();
-        new StyleSettingsExportModal(
-          this.host.app,
-          localizedTitle(heading),
-          this.host.store.getSectionValues(sectionId, this.collectIds(node)),
-        ).open();
-      });
+    const body = block.createDiv({ cls: "obplugin-scope-body" });
+    const key = `scope::${scope}`;
+    let collapsed = this.collapsedState.get(key) ?? false;
+    const apply = (): void => {
+      body.style.display = collapsed ? "none" : "";
+      block.toggleClass("is-collapsed", collapsed);
+    };
+    head.addEventListener("click", () => {
+      collapsed = !collapsed;
+      this.collapsedState.set(key, collapsed);
+      apply();
     });
 
-    row.settingEl.addEventListener("click", () => {
-      node.collapsed = !node.collapsed;
-      if (!this.filterText) this.collapsedState.set(this.nodeKey(node), node.collapsed);
-      this.updateCollapsed(node);
+    if (!groups.length) {
+      body.createDiv({ cls: "obplugin-scope-empty", text: "当前主题没有这类配置项" });
+    } else {
+      for (const group of groups) this.renderGroup(body, group);
+    }
+    apply();
+  }
+
+  private renderGroup(parent: HTMLElement, group: ScopeGroup): void {
+    const wrapper = parent.createDiv({ cls: "obplugin-scope-group" });
+    const head = wrapper.createDiv({ cls: "obplugin-scope-group-head" });
+    const arrow = head.createSpan({ cls: "obplugin-scope-group-arrow" });
+    setIcon(arrow, "right-triangle");
+
+    const lastHeading = group.headings[group.headings.length - 1];
+    const name = lastHeading
+      ? localizedTitle(lastHeading)
+      : (group.headingPath[group.headingPath.length - 1] || group.sectionName);
+    head.createSpan({ cls: "obplugin-scope-group-name", text: name });
+    if (group.headingPath.length) {
+      head.createSpan({ cls: "obplugin-scope-group-from", text: group.sectionName });
+    }
+    head.createSpan({
+      cls: "obplugin-scope-group-count",
+      text: `${realSettings(group.settings).length}`,
     });
 
-    node.childEl = parent.createDiv({ cls: "style-settings-container" });
-    for (const child of node.children) this.renderNode(node.childEl, child, sectionId);
-    this.updateCollapsed(node);
-  }
+    const body = wrapper.createDiv({ cls: "obplugin-scope-group-body" });
+    const key = `group::${group.key}`;
+    let collapsed = this.collapsedState.get(key) ?? false;
+    const apply = (): void => {
+      body.style.display = collapsed ? "none" : "";
+      wrapper.toggleClass("is-collapsed", collapsed);
+    };
+    head.addEventListener("click", () => {
+      collapsed = !collapsed;
+      this.collapsedState.set(key, collapsed);
+      apply();
+    });
 
-  private collectIds(node: TreeNode): string[] {
-    const ids: string[] = [];
-    for (const child of node.children) {
-      ids.push(child.setting.id);
-      ids.push(...this.collectIds(child));
+    const grid = body.createDiv({ cls: "obplugin-scope-grid" });
+    for (const setting of group.settings) {
+      this.renderSetting(grid, group.sectionId, setting);
     }
-    return ids;
+    apply();
   }
 
-  private updateCollapsed(node: TreeNode): void {
-    node.el?.toggleClass("is-collapsed", node.collapsed);
-    if (node.childEl) node.childEl.style.display = node.collapsed ? "none" : "";
+  /** 搜索结果：忽略两大块分类，按来源主题平铺全部匹配项。 */
+  private renderSearchResults(parent: HTMLElement): void {
+    const block = parent.createDiv({ cls: "obplugin-scope-block obplugin-scope-search" });
+    const head = block.createDiv({ cls: "obplugin-scope-head" });
+    const icon = head.createSpan({ cls: "obplugin-scope-icon" });
+    setIcon(icon, "search");
+    const titles = head.createDiv({ cls: "obplugin-scope-titles" });
+    titles.createDiv({ cls: "obplugin-scope-title", text: "搜索结果" });
+    titles.createDiv({ cls: "obplugin-scope-desc", text: "忽略分类，列出全部匹配的配置项" });
+    const body = block.createDiv({ cls: "obplugin-scope-body" });
+
+    let total = 0;
+    for (const section of this.sections) {
+      const matched = section.settings.filter(
+        (s) => s.type !== SettingType.HEADING && matchText(s, this.filterText),
+      );
+      if (!matched.length) continue;
+      const wrapper = body.createDiv({ cls: "obplugin-scope-group" });
+      const groupHead = wrapper.createDiv({ cls: "obplugin-scope-group-head" });
+      groupHead.createSpan({ cls: "obplugin-scope-group-name", text: section.name });
+      groupHead.createSpan({ cls: "obplugin-scope-group-count", text: `${matched.length}` });
+      const grid = wrapper.createDiv({ cls: "obplugin-scope-group-body" })
+        .createDiv({ cls: "obplugin-scope-grid" });
+      for (const setting of matched) this.renderSetting(grid, section.id, setting);
+      total += matched.length;
+    }
+    if (!total) {
+      body.createDiv({ cls: "obplugin-scope-empty", text: "没有匹配的配置项" });
+    }
+    head.createSpan({ cls: "obplugin-scope-count", text: `${total} 项` });
+  }
+
+  private renderSetting(parent: HTMLElement, sectionId: string, setting: StyleSetting): void {
+    renderControl(parent, sectionId, setting, {
+      store: this.host.store,
+      getCSSVar: this.host.getCSSVar,
+      compact: true,
+    });
   }
 }

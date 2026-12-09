@@ -28,6 +28,8 @@ const markdownHost = new Component();
 export interface ControlHost {
   store: StyleSettingsStore;
   getCSSVar(id: string): CssVarValues;
+  /** 紧凑模式：描述与默认值收进标题旁的 ⓘ 图标悬浮提示，不再占整行 */
+  compact?: boolean;
 }
 
 function addReset(settingEl: Setting, onReset: () => void): void {
@@ -38,12 +40,61 @@ function addReset(settingEl: Setting, onReset: () => void): void {
   });
 }
 
-function appendDefaultDescription(el: HTMLElement, description: string | undefined, value: string): void {
-  if (description) el.appendText(description);
-  el.createEl("small", {}, (small) => {
-    small.createEl("strong", { text: `${label("Default:")} ` });
-    small.appendText(value);
-  });
+interface DefaultEntry {
+  label: string;
+  value: string;
+}
+
+/**
+ * 描述 / 默认值的统一出口。
+ * 紧凑模式只渲染一个 ⓘ 图标 + 原生 title 提示（不用 aria-label，避免 Obsidian
+ * 自己再生成一层会残留的 tooltip）；普通模式保留上游的小字排版。
+ */
+function applyDescription(
+  row: Setting,
+  description: string | undefined,
+  defaults: DefaultEntry[],
+  compact: boolean,
+): void {
+  const lines = [description?.trim(), ...defaults.map((d) => `${d.label}: ${d.value}`)]
+    .filter((line): line is string => Boolean(line));
+  if (!lines.length) return;
+
+  if (compact) {
+    const info = row.nameEl.createSpan({
+      cls: "obplugin-setting-info",
+      attr: { title: lines.join("\n") },
+    });
+    setIcon(info, "info");
+    return;
+  }
+
+  if (description) row.setDesc(description);
+  for (const entry of defaults) {
+    row.descEl.createEl("small", {}, (small) => {
+      small.createEl("strong", { text: `${entry.label}: ` });
+      small.appendText(entry.value);
+    });
+    row.descEl.createEl("br");
+  }
+}
+
+function defaultEntry(value: string): DefaultEntry[] {
+  return [{ label: label("Default:"), value }];
+}
+
+/** 供 CSS 决定控件在紧凑网格里是否占满整行。 */
+function controlKind(type: string): string {
+  switch (type) {
+    case SettingType.CLASS_TOGGLE: return "toggle";
+    case SettingType.CLASS_SELECT:
+    case SettingType.VARIABLE_SELECT: return "select";
+    case SettingType.VARIABLE_COLOR: return "color";
+    case SettingType.VARIABLE_THEMED_COLOR: return "themed-color";
+    case SettingType.VARIABLE_NUMBER_SLIDER: return "slider";
+    case SettingType.INFO_TEXT: return "info";
+    default: return "text";
+  }
 }
 
 function optionEntries(options: Array<string | SelectOption>): Array<[string, string]> {
@@ -101,25 +152,27 @@ export function renderControl(
   const title = localizedTitle(setting);
   const description = localizedDescription(setting);
   const { store } = host;
+  const compact = host.compact ?? false;
   const row = new Setting(parent).setName(title);
   row.settingEl.dataset.id = setting.id;
+  row.settingEl.dataset.control = controlKind(setting.type);
 
   switch (setting.type) {
     case SettingType.INFO_TEXT: {
       const info = setting as InfoText;
-      row.setClass("style-settings-info-text");
-      if (info.markdown && description) {
+      row.setClass(compact ? "obplugin-setting-info-row" : "style-settings-info-text");
+      if (!compact && info.markdown && description) {
         void MarkdownRenderer.renderMarkdown(description, row.descEl, "", markdownHost);
         row.descEl.addClass("style-settings-markdown");
-      } else if (description) {
-        row.setDesc(description);
+      } else {
+        applyDescription(row, description, [], compact);
       }
       break;
     }
 
     case SettingType.CLASS_TOGGLE: {
       const toggle = setting as ClassToggle;
-      row.setDesc(description ?? "");
+      applyDescription(row, description, [], compact);
       let toggleEl: ReturnType<Parameters<Setting["addToggle"]>[0]> | null = null;
       row.addToggle((component) => {
         toggleEl = component;
@@ -136,17 +189,9 @@ export function renderControl(
 
     case SettingType.CLASS_SELECT: {
       const select = setting as ClassSelect;
-      row.descEl.appendChild(
-        (() => {
-          const fragment = document.createDocumentFragment();
-          if (description) fragment.appendText(description);
-          fragment.createEl("small", {}, (small) => {
-            small.createEl("strong", { text: `${label("Default:")} ` });
-            small.appendText(select.default ?? label("Restore default"));
-          });
-          return fragment;
-        })(),
-      );
+      applyDescription(row, description, [
+        { label: label("Default:"), value: select.default ?? label("Restore default") },
+      ], compact);
       let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
       row.addDropdown((component) => {
         dropdown = component;
@@ -170,7 +215,7 @@ export function renderControl(
     case SettingType.VARIABLE_TEXT:
     case SettingType.VARIABLE_NUMBER: {
       const textSetting = setting as VariableText | VariableNumber;
-      appendDefaultDescription(row.descEl, description, String(textSetting.default));
+      applyDescription(row, description, defaultEntry(String(textSetting.default)), compact);
       let input: ReturnType<Parameters<Setting["addText"]>[0]> | null = null;
       row.addText((component) => {
         input = component;
@@ -196,7 +241,7 @@ export function renderControl(
 
     case SettingType.VARIABLE_NUMBER_SLIDER: {
       const sliderSetting = setting as VariableNumberSlider;
-      appendDefaultDescription(row.descEl, description, String(sliderSetting.default));
+      applyDescription(row, description, defaultEntry(String(sliderSetting.default)), compact);
       let slider: ReturnType<Parameters<Setting["addSlider"]>[0]> | null = null;
       row.addSlider((component) => {
         slider = component;
@@ -217,7 +262,7 @@ export function renderControl(
 
     case SettingType.VARIABLE_SELECT: {
       const select = setting as VariableSelect;
-      appendDefaultDescription(row.descEl, description, select.default);
+      applyDescription(row, description, defaultEntry(select.default), compact);
       let dropdown: ReturnType<Parameters<Setting["addDropdown"]>[0]> | null = null;
       row.addDropdown((component) => {
         dropdown = component;
@@ -240,7 +285,7 @@ export function renderControl(
       let fallback = color.default;
       if (!isValidColor(fallback)) fallback = host.getCSSVar(setting.id).current?.trim();
       if (!isValidColor(fallback)) break;
-      appendDefaultDescription(row.descEl, description, fallback);
+      applyDescription(row, description, defaultEntry(fallback), compact);
       const anchor = row.controlEl.createDiv({ cls: "picker" });
       const saved = store.get(sectionId, setting.id);
       const initial = isValidSavedColor(saved) ? saved : fallback;
@@ -264,18 +309,10 @@ export function renderControl(
 
     case SettingType.VARIABLE_THEMED_COLOR: {
       const themed = setting as VariableThemedColor;
-      row.descEl.createDiv({}, (div) => {
-        if (description) div.appendText(description);
-        div.createEl("small", {}, (small) => {
-          small.createEl("strong", { text: "Default (light): " });
-          small.appendText(themed["default-light"]);
-        });
-        div.createEl("br");
-        div.createEl("small", {}, (small) => {
-          small.createEl("strong", { text: "Default (dark): " });
-          small.appendText(themed["default-dark"]);
-        });
-      });
+      applyDescription(row, description, [
+        { label: "Default (light):", value: themed["default-light"] },
+        { label: "Default (dark):", value: themed["default-dark"] },
+      ], compact);
       const wrapper = row.controlEl.createDiv({ cls: "themed-color-wrapper" });
       for (const mode of ["light", "dark"] as const) {
         const key = `${setting.id}@@${mode}`;

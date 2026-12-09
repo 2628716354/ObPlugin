@@ -1969,31 +1969,202 @@
   overflow: hidden;
 }
 
-/* 左侧紧凑化：分组默认展开，间距收紧，长列表也能一屏看到更多 */
-.obplugin-style-settings-controls .setting-item {
-  padding-top: 4px;
-  padding-bottom: 4px;
+/* ---------- 左侧：按作用范围分两大块 + 紧凑参数网格 ---------- */
+.obplugin-scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.obplugin-scope-toolbar {
+  padding: 0 0 var(--size-4-2);
+  margin-bottom: var(--size-4-2);
   border-top: 0;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.obplugin-style-settings-controls .style-settings-heading {
-  margin-bottom: 4px;
-  padding-top: 10px;
+.obplugin-scope-toolbar .setting-item-control {
+  gap: var(--size-4-2);
+  flex-wrap: wrap;
 }
 
-.obplugin-style-settings-controls .style-settings-heading[data-level="0"] {
-  margin-bottom: 6px;
-  padding-top: 14px;
+.obplugin-scope-block {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 8px);
+  background: var(--background-secondary);
+  overflow: hidden;
 }
 
-.obplugin-style-settings-controls .style-settings-container {
-  padding-bottom: 4px;
-  padding-left: 14px;
+.obplugin-scope-block[data-scope="content"] .obplugin-scope-icon {
+  color: var(--text-accent);
 }
 
-.obplugin-style-settings-controls .style-settings-heading[data-level="0"] + .style-settings-container {
-  padding-left: 14px;
+.obplugin-scope-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  cursor: pointer;
+  user-select: none;
+  background: var(--background-secondary-alt, var(--background-secondary));
+  border-bottom: 1px solid var(--background-modifier-border);
 }
+
+.obplugin-scope-head:hover { background: var(--background-modifier-hover); }
+.obplugin-scope-block.is-collapsed .obplugin-scope-head { border-bottom-color: transparent; }
+
+.obplugin-scope-icon {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  color: var(--interactive-accent);
+}
+.obplugin-scope-icon svg { width: 16px; height: 16px; }
+
+.obplugin-scope-titles { flex: 1 1 auto; min-width: 0; }
+.obplugin-scope-title {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  font-weight: 600;
+}
+.obplugin-scope-desc {
+  color: var(--text-faint);
+  font-size: 11px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-count {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.obplugin-scope-chevron {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  transition: transform 120ms ease;
+}
+.obplugin-scope-chevron svg { width: 14px; height: 14px; }
+.obplugin-scope-block.is-collapsed .obplugin-scope-chevron { transform: rotate(-90deg); }
+
+.obplugin-scope-body { padding: var(--size-4-2) var(--size-4-3) var(--size-4-3); }
+.obplugin-scope-empty {
+  color: var(--text-faint);
+  font-size: 12px;
+  padding: var(--size-4-2) 0;
+}
+
+.obplugin-scope-group + .obplugin-scope-group { margin-top: var(--size-4-2); }
+.obplugin-scope-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.obplugin-scope-group-head:hover { color: var(--text-normal); }
+.obplugin-scope-group-arrow {
+  display: flex;
+  color: var(--text-faint);
+  transition: transform 120ms ease;
+}
+.obplugin-scope-group-arrow svg { width: 10px; height: 10px; }
+.obplugin-scope-group.is-collapsed .obplugin-scope-group-arrow { transform: rotate(-90deg); }
+.obplugin-scope-group-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-group-from {
+  color: var(--text-faint);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-group-count {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 10px;
+  background: var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+.obplugin-scope-group-body { padding-top: 2px; }
+
+/* 两列参数网格：滑块 / 双主题色 / 说明文字占满整行 */
+.obplugin-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px var(--size-4-2);
+}
+.obplugin-scope-grid .setting-item[data-control="slider"],
+.obplugin-scope-grid .setting-item[data-control="themed-color"],
+.obplugin-scope-grid .setting-item[data-control="info"] {
+  grid-column: 1 / -1;
+}
+
+.obplugin-scope-grid .setting-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-s, 6px);
+  background: var(--background-primary);
+}
+.obplugin-scope-grid .setting-item-info { flex: 0 0 auto; min-width: 0; }
+.obplugin-scope-grid .setting-item .setting-item-name {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-grid .setting-item .setting-item-description { display: none; }
+.obplugin-scope-grid .setting-item-control {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+}
+.obplugin-scope-grid .setting-item-control input[type="text"],
+.obplugin-scope-grid .setting-item-control select,
+.obplugin-scope-grid .setting-item-control input[type="range"] {
+  width: 100%;
+  min-width: 0;
+}
+.obplugin-scope-grid .setting-item[data-control="info"] { background: transparent; padding: 2px 0; }
+.obplugin-scope-grid .setting-item[data-control="info"] .setting-item-name {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* ⓘ 图标：描述与默认值只放在原生悬浮提示里，不占行高 */
+.obplugin-setting-info {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  color: var(--text-faint);
+  cursor: help;
+  vertical-align: middle;
+}
+.obplugin-setting-info:hover { color: var(--text-accent); }
+.obplugin-setting-info svg { width: 12px; height: 12px; }
 
 /* 校验提示（缺字段已自动补默认值）：收起成一行，不跟真错误抢视线 */
 .style-settings-warnings {
