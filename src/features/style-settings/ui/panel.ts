@@ -54,6 +54,7 @@ export class StyleSettingsPanel {
   private issues: StyleIssue[] = [];
   private filterText = "";
   private bodyEl: HTMLElement | null = null;
+  private renderFrame = 0;
   private readonly collapsedState = new Map<string, boolean>();
 
   constructor(
@@ -64,11 +65,29 @@ export class StyleSettingsPanel {
   setSettings(sections: StyleSection[], issues: StyleIssue[]): void {
     this.sections = sections;
     this.issues = issues;
-    if (this.containerEl.parentNode) this.render();
+    this.scheduleRender();
   }
 
   rerender(): void {
-    this.render();
+    this.scheduleRender();
+  }
+
+  /**
+   * 一帧内只重排一次：弹窗刚打开时先让外壳与右侧预览绘制出来，
+   * 列表放到下一帧再填，避免「点开卡片后整窗空白几百毫秒」。
+   */
+  private scheduleRender(): void {
+    if (this.renderFrame) return;
+    this.renderFrame = window.requestAnimationFrame(() => {
+      this.renderFrame = 0;
+      this.render();
+    });
+  }
+
+  /** 弹窗关闭时调用：撤销未执行的重渲染，避免往已销毁的 DOM 里写。 */
+  dispose(): void {
+    if (this.renderFrame) window.cancelAnimationFrame(this.renderFrame);
+    this.renderFrame = 0;
   }
 
   private render(): void {
@@ -96,14 +115,18 @@ export class StyleSettingsPanel {
     const list = this.bodyEl;
     if (!list) return;
     list.empty();
+    // 先在离屏节点里拼好再一次性挂上：几百个控件逐个 append 到已上屏的滚动区，
+    // 每加一个都会触发一次样式重算，打开弹窗时肉眼可见地卡。
+    const staging = document.createElement("div");
     if (this.filterText) {
-      this.renderSearchResults(list);
-      return;
+      this.renderSearchResults(staging);
+    } else {
+      const grouped = groupSettingsByScope(this.sections);
+      for (const scope of ["interface", "content"] as const) {
+        this.renderScopeBlock(staging, scope, grouped[scope]);
+      }
     }
-    const grouped = groupSettingsByScope(this.sections);
-    for (const scope of ["interface", "content"] as const) {
-      this.renderScopeBlock(list, scope, grouped[scope]);
-    }
+    list.append(...Array.from(staging.children));
   }
 
   private renderIssues(): void {

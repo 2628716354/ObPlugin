@@ -103,8 +103,8 @@ export async function openStyleSettings(): Promise<void> {
   }
 
   try {
-    // 立即重扫一次：主题 / 片段可能在启动后才加载，保证弹窗首帧就有数据
-    await current.refreshNow();
+    // 启动阶段已经解析过一次；这里通常直接返回，不会阻塞打开弹窗
+    await current.start();
   } catch (error) {
     console.error("[obplugin] 解析样式设置失败", error);
     new Notice("解析样式设置失败，详见控制台", 5000);
@@ -115,6 +115,8 @@ export async function openStyleSettings(): Promise<void> {
   warnIfStandaloneEnabled(saveHost);
   modal = new StyleSettingsModal(current.app, current);
   modal.open();
+  // 主题 / 片段可能在启动后才加载：真正需要重扫时放到弹窗出来之后再做
+  window.setTimeout(() => void current.refreshIfNeeded(), 0);
 }
 
 function register(plugin: FeatureHost): FeatureRegistration {

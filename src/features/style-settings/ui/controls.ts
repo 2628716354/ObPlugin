@@ -104,7 +104,6 @@ function optionEntries(options: Array<string | SelectOption>): Array<[string, st
 }
 
 function createPicker(
-  host: ControlHost,
   anchor: HTMLElement,
   container: HTMLElement,
   color: string,
@@ -140,6 +139,54 @@ function createPicker(
     }));
   });
   return picker;
+}
+
+/** 懒加载取色器：先只画一个色块，点击时才真正创建 Pickr。 */
+interface LazyPicker {
+  /** 程序化设置颜色（还原默认值用）；未创建实例时只更新内部值 */
+  setColor(color: string): void;
+}
+
+/**
+ * 主题动辄上百个颜色项，全量 `Pickr.create()` 会让弹窗打开时卡住一两秒 —— 每个
+ * 实例都要建一整棵取色面板 DOM。这里先渲染一个纯 CSS 色块（微秒级），等用户
+ * 真去点它的时候才创建 Pickr 并展开。
+ */
+function createLazyPicker(
+  anchor: HTMLElement,
+  container: HTMLElement,
+  initial: string,
+  opacity: boolean,
+  swatches: string[],
+  onSave: (hex: string, instance: Pickr, target: HTMLElement) => void,
+): LazyPicker {
+  let color = initial;
+  let picker: Pickr | null = null;
+
+  anchor.addClass("pickr");
+  anchor.style.setProperty("--pcr-color", color);
+  anchor.createEl("button", {
+    cls: "pcr-button",
+    attr: { type: "button", title: label("Pick color") },
+  });
+
+  anchor.addEventListener("click", (event) => {
+    if (picker) return; // 已经创建：交给 Pickr 自己的显隐逻辑
+    event.preventDefault();
+    picker = createPicker(anchor, container, color, opacity, swatches, (hex, instance, target) => {
+      color = hex;
+      onSave(hex, instance, target);
+    });
+    window.requestAnimationFrame(() => picker?.show());
+  });
+
+  return {
+    setColor: (next: string): void => {
+      color = next;
+      if (picker) picker.setColor(next);
+      else anchor.style.setProperty("--pcr-color", next);
+    },
+  };
 }
 
 /** 渲染一行设置；未知类型直接跳过，保持上游的宽容行为。 */
@@ -289,10 +336,9 @@ export function renderControl(
       const anchor = row.controlEl.createDiv({ cls: "picker" });
       const saved = store.get(sectionId, setting.id);
       const initial = isValidSavedColor(saved) ? saved : fallback;
-      anchor.style.setProperty("--pcr-color", initial);
       const swatches = isValidColor(fallback) ? [fallback] : [];
       if (isValidSavedColor(saved)) swatches.push(saved);
-      const picker = createPicker(host, anchor, parent, initial, Boolean(color.opacity), swatches,
+      const picker = createLazyPicker(anchor, parent, initial, Boolean(color.opacity), swatches,
         (hex, instance, target) => {
           store.set(sectionId, setting.id, hex);
           instance.hide();
@@ -301,7 +347,6 @@ export function renderControl(
         });
       addReset(row, () => {
         picker.setColor(fallback);
-        anchor.style.setProperty("--pcr-color", fallback);
         store.clear(sectionId, setting.id);
       });
       break;
@@ -320,9 +365,8 @@ export function renderControl(
         const saved = store.get(sectionId, key);
         const initial = isValidSavedColor(saved) ? saved : defaultColor;
         const themeWrapper = wrapper.createDiv({ cls: `theme-${mode}` });
-        themeWrapper.style.setProperty("--pcr-color", initial);
         const anchor = themeWrapper.createDiv({ cls: "picker" });
-        const picker = createPicker(host, anchor, parent, initial, Boolean(themed.opacity),
+        const picker = createLazyPicker(anchor, parent, initial, Boolean(themed.opacity),
           [defaultColor, ...(isValidSavedColor(saved) ? [saved] : [])],
           (hex, instance, target) => {
             store.set(sectionId, key, hex);
@@ -330,17 +374,19 @@ export function renderControl(
             instance.addSwatch(hex);
             target.style.setProperty("--pcr-color", hex);
           });
-        const reset = themeWrapper.createDiv({ cls: "pickr-reset" });
+        const reset = themeWrapper.createDiv({ cls: "pickr-reset", attr: { role: "button", tabindex: "0" } });
         setIcon(reset, "reset");
-        reset.setAttribute("role", "button");
-        reset.setAttribute("tabindex", "0");
-        reset.setAttribute("aria-label", label("Restore default"));
-        const doReset = (): void => {
+        reset.setAttribute("title", label("Restore default"));
+        reset.addEventListener("click", () => {
           picker.setColor(defaultColor);
-          themeWrapper.style.setProperty("--pcr-color", defaultColor);
           store.clear(sectionId, key);
-        };
-        reset.addEventListener("click", doReset);
+        });
+        reset.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          picker.setColor(defaultColor);
+          store.clear(sectionId, key);
+        });
       }
       break;
     }

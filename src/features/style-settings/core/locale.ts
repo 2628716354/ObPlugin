@@ -3,13 +3,23 @@ import type { SettingMeta } from "./types";
 
 type Lang = string | null;
 
+/** 渲染一次面板要取上千次标题，localStorage 读一次就够（换语言由 Obsidian 重载界面） */
+let cachedLang: Lang | undefined;
+
 function currentLang(): Lang {
   if (typeof window === "undefined") return null;
+  if (cachedLang !== undefined) return cachedLang;
   try {
-    return window.localStorage.getItem("language");
+    cachedLang = window.localStorage.getItem("language");
   } catch {
-    return null;
+    cachedLang = null;
   }
+  return cachedLang;
+}
+
+/** 语言切换后调用，丢弃缓存的界面语言 */
+export function resetLocaleCache(): void {
+  cachedLang = undefined;
 }
 
 export function localizedTitle(setting: SettingMeta): string {
@@ -40,6 +50,7 @@ const LABELS: Record<string, Record<string, string>> = {
     "Download": "下载",
     "Results": "条结果",
     "Default:": "默认值：",
+    "Pick color": "点击取色",
     "Error:": "错误：",
   },
 };

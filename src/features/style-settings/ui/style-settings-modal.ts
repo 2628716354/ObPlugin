@@ -1,5 +1,5 @@
 /** 「样式设置」弹窗：左侧配置项 + 右侧实时预览，关闭时不销毁 store。 */
-import { App, Modal } from "obsidian";
+import { App, Modal, setIcon } from "obsidian";
 import type { StyleIssue, StyleSection } from "../core/types";
 import type { StyleSettingsRuntime } from "../runtime";
 import { StyleSettingsPanel } from "./panel";
@@ -11,6 +11,7 @@ export class StyleSettingsModal extends Modal {
   private sections: StyleSection[] = [];
   private issues: StyleIssue[] = [];
   private unsubscribe: (() => void) | null = null;
+  private maximized = false;
 
   constructor(
     app: App,
@@ -22,6 +23,7 @@ export class StyleSettingsModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("obplugin-style-settings-modal");
     this.titleEl.setText("样式设置");
+    this.addSizeButton();
     this.runtime.registerPanel(this);
 
     const layout = this.contentEl.createDiv({ cls: "obplugin-style-settings-layout" });
@@ -41,6 +43,27 @@ export class StyleSettingsModal extends Modal {
     this.unsubscribe = this.runtime.store.subscribe(() => this.updatePreview());
     this.panel.setSettings(this.sections, this.issues);
     this.updatePreview();
+  }
+
+  /** 标题栏右上角的放大 / 还原按钮（窗口默认尺寸不够时一键铺满）。 */
+  private addSizeButton(): void {
+    const button = this.modalEl.createDiv({
+      cls: "clickable-icon obplugin-style-settings-size",
+      attr: { role: "button", tabindex: "0", title: "最大化" },
+    });
+    setIcon(button, "maximize");
+    const toggle = (): void => {
+      this.maximized = !this.maximized;
+      this.modalEl.toggleClass("is-maximized", this.maximized);
+      button.setAttribute("title", this.maximized ? "还原大小" : "最大化");
+      setIcon(button, this.maximized ? "minimize" : "maximize");
+    };
+    button.addEventListener("click", toggle);
+    button.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggle();
+    });
   }
 
   setSettings(sections: StyleSection[], issues: StyleIssue[]): void {
@@ -64,6 +87,7 @@ export class StyleSettingsModal extends Modal {
     this.runtime.unregisterPanel(this);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.panel?.dispose();
     this.preview?.destroy();
     this.panel = null;
     this.preview = null;

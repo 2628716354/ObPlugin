@@ -67,13 +67,20 @@ export class StyleSettingsRuntime {
   private parseTimer = 0;
   private startPromise: Promise<void> | null = null;
   private disposed = false;
+  /** 上次解析之后样式表是否又被改动过；没改动就不重扫（打开弹窗不再等一次全量解析） */
+  private cssDirty = true;
+  /** 每次解析 / 值变化都会失效：同一轮渲染里成百上千次 getCSSVar 只算一次 */
+  private readonly cssVarCache = new Map<string, CssVarValues>();
 
   constructor(private readonly host: StyleSettingsHost) {
     this.app = host.app;
     this.store = new StyleSettingsStore({
       getCSSVar: (id) => this.getCSSVar(id),
       writeValues: (values) => this.host.writeValues(values),
-      onCssChanged: () => this.app.workspace.trigger("css-change", { source: "style-settings" }),
+      onCssChanged: () => {
+        this.cssVarCache.clear();
+        this.app.workspace.trigger("css-change", { source: "style-settings" });
+      },
     });
   }
 
@@ -89,11 +96,16 @@ export class StyleSettingsRuntime {
 
     this.eventRefs.push(
       this.app.workspace.on("css-change", (data?: { source?: string }) => {
-        if (data?.source !== "style-settings") this.parseCSS();
+        if (data?.source === "style-settings") return;
+        this.cssVarCache.clear();
+        this.parseCSS();
       }),
     );
     this.eventRefs.push(
-      this.app.workspace.on("parse-style-settings" as never, () => this.parseCSS()),
+      this.app.workspace.on("parse-style-settings" as never, () => {
+        this.cssVarCache.clear();
+        this.parseCSS();
+      }),
     );
 
     this.lightEl = document.body.createDiv("theme-light style-settings-ref");
@@ -116,19 +128,24 @@ export class StyleSettingsRuntime {
 
     this.lightEl?.remove();
     this.darkEl?.remove();
+    this.cssVarCache.clear();
     document.body.classList.remove("css-settings-manager");
     this.store.cleanup();
     this.app.workspace.detachLeavesOfType(viewType);
   }
 
   getCSSVar(id: string): CssVarValues {
+    const cached = this.cssVarCache.get(id);
+    if (cached) return cached;
     const value = (element: HTMLElement): string =>
       element ? getComputedStyle(element).getPropertyValue(`--${id}`) : "";
-    return {
+    const resolved = {
       light: value(this.lightEl),
       dark: value(this.darkEl),
       current: value(document.body),
     };
+    this.cssVarCache.set(id, resolved);
+    return resolved;
   }
 
   registerPanel(panel: StyleSettingsPanelLike): void {
@@ -142,19 +159,29 @@ export class StyleSettingsRuntime {
 
   /** 去抖扫描所有已加载样式表 */
   parseCSS(): void {
+    this.cssDirty = true;
     window.clearTimeout(this.parseTimer);
     this.parseTimer = window.setTimeout(() => this.parseCSSNow(), 100);
   }
 
-  /** 打开面板前调用：跳过去抖立即重扫 */
-  async refreshNow(): Promise<void> {
+  /**
+   * 打开面板前调用：只在样式表真的变过（或还没解析过）时才重扫。
+   *
+   * 历史实现每次点「管理样式设置」都同步全量重扫 + 重注册命令 + 重写 style 标签，
+   * 主题很大时光这一下就要几百毫秒，弹窗迟迟不出来。现在这条路径通常是空操作。
+   */
+  async refreshIfNeeded(): Promise<void> {
     await this.start();
+    if (this.disposed) return;
+    if (this.sections.length && !this.cssDirty) return;
     window.clearTimeout(this.parseTimer);
     this.parseTimer = 0;
-    if (!this.disposed) this.parseCSSNow();
+    this.parseCSSNow();
   }
 
   private parseCSSNow(): void {
+    this.cssDirty = false;
+    this.cssVarCache.clear();
     this.sections = [];
     this.issues = [];
     for (const command of this.commandList) this.host.removeCommand(command.id);

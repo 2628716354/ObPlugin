@@ -44,6 +44,8 @@ export class StyleSettingsPreview {
   private readonly caption: HTMLElement;
   private readonly doc: HTMLElement;
   private readonly component = new Component();
+  private renderFrame = 0;
+  private destroyed = false;
 
   constructor(parent: HTMLElement) {
     this.component.load();
@@ -63,21 +65,31 @@ export class StyleSettingsPreview {
     this.doc = scroller.createDiv({
       cls: "markdown-preview-view markdown-rendered obplugin-style-preview-doc",
     });
-    void MarkdownRenderer.renderMarkdown(
-      SAMPLE_MARKDOWN,
-      this.doc,
-      "",
-      this.component,
-    ).catch(() => {
-      this.doc.createDiv({
-        cls: "obplugin-style-preview-error",
-        text: "预览渲染失败，请更新 Obsidian 后重试。",
+
+    // 渲染放下一帧：弹窗外壳先上屏，Markdown + 主题样式解析不阻塞打开动画。
+    this.renderFrame = window.requestAnimationFrame(() => {
+      this.renderFrame = 0;
+      if (this.destroyed) return;
+      void MarkdownRenderer.renderMarkdown(
+        SAMPLE_MARKDOWN,
+        this.doc,
+        "",
+        this.component,
+      ).catch(() => {
+        if (this.destroyed) return;
+        this.doc.createDiv({
+          cls: "obplugin-style-preview-error",
+          text: "预览渲染失败，请更新 Obsidian 后重试。",
+        });
       });
     });
   }
 
   /** 弹窗关闭时卸载渲染组件，避免 Obsidian 持有已销毁的 DOM。 */
   destroy(): void {
+    this.destroyed = true;
+    if (this.renderFrame) window.cancelAnimationFrame(this.renderFrame);
+    this.renderFrame = 0;
     this.component.unload();
   }
 

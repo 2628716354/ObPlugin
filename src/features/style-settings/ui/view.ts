@@ -30,6 +30,7 @@ export class StyleSettingsView extends ItemView {
   }
 
   onunload(): void {
+    this.panel?.dispose();
     this.panel = null;
   }
 
