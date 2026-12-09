@@ -66,49 +66,49 @@ export class SettingsMarkup extends Component {
 		}
 	}
 
-  displayErrors() {
-    const { containerEl, errorList } = this;
+	displayErrors() {
+		const { containerEl, errorList } = this;
 
-    const errors = errorList.filter((err) => (err.severity ?? 'error') === 'error');
-    const warnings = errorList.filter((err) => err.severity === 'warning');
+		const errors = errorList.filter((err) => (err.severity ?? 'error') === 'error');
+		const warnings = errorList.filter((err) => err.severity === 'warning');
 
-    errors.forEach((err) => {
-      containerEl.createDiv({ cls: 'style-settings-error' }, (wrapper) => {
-        wrapper.createDiv({
-          cls: 'style-settings-error-name',
-          text: `Error: ${err.name}`,
-        });
-        wrapper.createDiv({
-          cls: 'style-settings-error-desc',
-          text: err.error,
-        });
-      });
-    });
+		errors.forEach((err) => {
+			containerEl.createDiv({ cls: 'style-settings-error' }, (wrapper) => {
+				wrapper.createDiv({
+					cls: 'style-settings-error-name',
+					text: `Error: ${err.name}`,
+				});
+				wrapper.createDiv({
+					cls: 'style-settings-error-desc',
+					text: err.error,
+				});
+			});
+		});
 
-    // 校验告警都是「已自动修正」的类型（缺字段补默认值），默认收起，不抢占视线
-    if (!warnings.length) return;
+		// 校验告警都是「已自动修正」的类型（缺字段补默认值），默认收起，不抢占视线
+		if (!warnings.length) return;
 
-    // 同一个主题里同类告警常常几十条，按 (来源, 告警文本) 聚合成一行 ×N
-    const grouped = new Map<string, { name: string; error: string; count: number }>();
-    for (const warning of warnings) {
-      const key = `${warning.name}\u0000${warning.error}`;
-      const found = grouped.get(key);
-      if (found) found.count += 1;
-      else grouped.set(key, { name: warning.name, error: warning.error, count: 1 });
-    }
+		// 同一个主题里同类告警常常几十条，按 (来源, 告警文本) 聚合成一行 ×N
+		const grouped = new Map<string, { name: string; error: string; count: number }>();
+		for (const warning of warnings) {
+			const key = `${warning.name}\u0000${warning.error}`;
+			const found = grouped.get(key);
+			if (found) found.count += 1;
+			else grouped.set(key, { name: warning.name, error: warning.error, count: 1 });
+		}
 
-    const details = containerEl.createEl('details', { cls: 'style-settings-warnings' });
-    details.createEl('summary', {
-      cls: 'style-settings-warnings-summary',
-      text: `${grouped.size} 条配置提示（已自动修正，不影响使用）`,
-    });
-    for (const item of grouped.values()) {
-      details.createDiv({
-        cls: 'style-settings-warning',
-        text: `${item.name}：${item.error}${item.count > 1 ? ` ×${item.count}` : ''}`,
-      });
-    }
-  }
+		const details = containerEl.createEl('details', { cls: 'style-settings-warnings' });
+		details.createEl('summary', {
+			cls: 'style-settings-warnings-summary',
+			text: `${grouped.size} 条配置提示（已自动修正，不影响使用）`,
+		});
+		for (const item of grouped.values()) {
+			details.createDiv({
+				cls: 'style-settings-warning',
+				text: `${item.name}：${item.error}${item.count > 1 ? ` ×${item.count}` : ''}`,
+			});
+		}
+	}
 
 	displayEmpty() {
 		const { containerEl } = this;

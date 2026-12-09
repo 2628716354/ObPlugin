@@ -7,8 +7,12 @@
 
 - 仓库：https://github.com/community-archive/obsidian-style-settings
 - 提交：`8ecefa956cf663ed11cb015769b3959df6419c40`（2026-07-13）
-- 版本：`1.0.8`
-- 许可证：**GPL-3.0**（见上游 `LICENSE.md`）
+- 版本：`1.0.9`
+- 许可证：**GPL-3.0**（全文见同目录 `LICENSE.md`）
+
+除下面列出的接缝改动，`src/` 下的文件与上述提交逐字节一致；上游自带的 4 个测试套件
+（`SettingsManager` / `SettingsValidation` / `Utils` / `numericUtils`，共 59 例）
+已搬进本仓库 `tests/vendor/` 持续运行。
 
 ## 许可提示
 
@@ -35,5 +39,9 @@
 8. 去掉 Settings Search 插件的兼容注册（上游 `registerSettingsToSettingsSearch()`）：
    它把条目挂到「Style Settings 设置页」这个 tab 上，而本插件没有原生设置页，
    注册过去会变成点不开的搜索结果。
+9. `Utils.ts` 的 `ErrorList` 增加可选 `severity`，`SettingsMarkup.displayErrors`
+   据此把「已自动修正」的校验告警折叠成一行（详见顶部项目说明）；解析失败仍走红框。
+10. 上游的 `main.ts`（插件本体）不在 vendor 内实现，其行为由 `../runtime.ts` 复刻，
+    `vendor/main.ts` 只剩类型契约。
 
 除上述接缝外，解析、校验、CSS 变量下发、class 切换、导入导出、i18n 均保持上游实现不变。
