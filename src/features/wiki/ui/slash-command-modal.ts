@@ -98,13 +98,12 @@ export class SlashCommandModal extends Modal {
     // 左侧拖拽手柄；同时支持键盘上下键，避免只能用鼠标排序
     const handle = row.createSpan({
       cls: "obplugin-slash-drag",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": `拖拽排序 ${usage}`,
-      },
+      attr: { role: "button", tabindex: "0" },
     });
     setIcon(handle, "grip-vertical");
+    // 不用 aria-label：Obsidian 会把它做成悬浮提示，指针捕获后提示会钉在原地。
+    // 屏幕阅读器专用文本仍提供无障碍名称，但不会触发 tooltip。
+    handle.createSpan({ cls: "obplugin-sr-only", text: `拖拽排序 ${usage}` });
 
     const beginDrag = (event: PointerEvent): void => {
       if (event.button !== 0 || this.pointerDrag) return;

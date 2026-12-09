@@ -570,6 +570,20 @@
   height: 16px;
 }
 
+/* 手柄的无障碍名称：Obsidian 只给 aria-label / title 生成悬浮提示，
+   用隐藏文本既保留读屏名称，又不会在拖拽时留下钉住的 tooltip。 */
+.obplugin-slash-drag .obplugin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .obplugin-slash-pref-text {
   flex: 1;
   min-width: 0;
