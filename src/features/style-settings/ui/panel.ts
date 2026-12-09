@@ -13,6 +13,7 @@ import {
 } from "../core/scope";
 import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
+import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 
@@ -109,6 +110,8 @@ export class StyleSettingsPanel {
 
   private render(): void {
     this.rendered = true;
+    // 重渲染会把正在悬停的节点换掉，pointerleave 不会触发，先收起提示
+    hideTooltip(this.containerEl.ownerDocument);
     this.containerEl.empty();
     this.bodyEl = null;
     this.renderIssues();

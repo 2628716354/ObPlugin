@@ -80,7 +80,7 @@ export function wikiSettingsCard(): string {
         <span class="obplugin-row-title">自动打标签</span>
         <span class="obplugin-help" data-tip="开启后 /ingest 会让模型为每个页面生成 2~N 个标签&#10;标签写入页面 frontmatter 的 tags 字段，小写、不带 #、支持 主题/子主题&#10;关闭后只维护 Wiki 链接，不生成标签">?</span>
       </div>
-      <label class="obplugin-switch" title="自动打标签">
+      <label class="obplugin-switch" data-tip="自动打标签">
         <input type="checkbox" x-model="tagsEnabled" x-on:change="persistTags" />
         <span class="obplugin-slider"></span>
       </label>
@@ -121,7 +121,7 @@ export function wikiSettingsCard(): string {
         <div class="obplugin-section-title">运行时管理</div>
         <div class="obplugin-card-desc">安装后自动复用当前服务商密钥；同一时间只启用一个运行时。仅桌面端可用。</div>
       </div>
-      <label class="obplugin-switch" title="启用 ACP">
+      <label class="obplugin-switch" data-tip="启用 ACP">
         <input type="checkbox" x-model="acpEnabled" x-on:change="persistAcpMode" />
         <span class="obplugin-slider"></span>
       </label>
@@ -152,14 +152,14 @@ export function wikiSettingsCard(): string {
         <button
           class="obplugin-icon-btn"
           type="button"
-          title="打开安装目录"
-          aria-label="打开安装目录"
+          data-tip="打开安装目录"
           x-show="claudeInstalled"
           x-on:click="openClaudeFolder"
         >
           <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
             <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
           </svg>
+          <span class="obplugin-sr-only">打开安装目录</span>
         </button>
         <button
           class="obplugin-btn obplugin-btn--small"
@@ -208,14 +208,14 @@ export function wikiSettingsCard(): string {
         <button
           class="obplugin-icon-btn"
           type="button"
-          title="打开安装目录"
-          aria-label="打开安装目录"
+          data-tip="打开安装目录"
           x-show="dshInstalled"
           x-on:click="openDshFolder"
         >
           <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
             <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
           </svg>
+          <span class="obplugin-sr-only">打开安装目录</span>
         </button>
         <button
           class="obplugin-btn obplugin-btn--small"

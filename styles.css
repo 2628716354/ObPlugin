@@ -359,37 +359,6 @@
   border-color: var(--background-modifier-border-hover);
 }
 
-/* 提示气泡：用 data-tip 渲染，可自动换行（原生 title 只有单行） */
-.obplugin-help::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 100;
-  width: max-content;
-  max-width: 260px;
-  padding: var(--size-4-2) var(--size-4-3);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background-color: var(--background-primary-alt, var(--background-primary));
-  box-shadow: var(--shadow-s);
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-normal);
-  line-height: 1.55;
-  white-space: pre-line;
-  text-align: left;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.12s ease;
-}
-
-.obplugin-help:hover::after {
-  opacity: 1;
-  visibility: visible;
-}
-
 .obplugin-help--inline {
   margin-left: 2px;
 }
@@ -1865,23 +1834,6 @@
     margin-bottom: 0;
 }
 
-/* 上游 css/pickerOverrides.css */
-.style-settings-container .pcr-app {
-    display: none;
-}
-
-.style-settings-container .pcr-app.visible {
-    display: flex;
-}
-
-.pcr-app .pcr-swatches > button {
-    padding: 0;
-}
-
-.pickr .pcr-button {
-    margin-right: 0;
-}
-
 /* 双主题色：明暗左右并排 —— 上下堆叠时一项要占近 100px 高，主题几十个双主题色
    一屏只能看三四项；并排后每项高度减半，左边一个小标签区分明暗。 */
 .themed-color-wrapper {
@@ -1907,54 +1859,247 @@
     white-space: nowrap;
 }
 
-/* 色块固定 26px：Pickr 默认 2em 会随主题字号忽大忽小 */
-.themed-color-wrapper .picker .pcr-button {
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border-radius: var(--radius-s);
-}
-
-.obplugin-color-reset {
+/* 通用还原按钮：与控件同一行（见 controls.ts 的 addInlineReset） */
+.obplugin-reset-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
-    color: var(--icon-color, var(--text-muted));
+    border-radius: var(--radius-s);
+    color: var(--icon-color, var(--text-faint));
     background: transparent;
     box-shadow: none;
 }
 
-.obplugin-color-reset:hover {
+.obplugin-reset-btn:hover {
     color: var(--text-normal);
     background: var(--background-modifier-hover);
 }
 
-.obplugin-color-reset svg {
-    width: 13px;
-    height: 13px;
+.obplugin-reset-btn svg {
+    width: 14px;
+    height: 14px;
 }
 
-/* 取色面板：挂在文档 body 上，立即显形。
-   不依赖 0.3s 过渡 —— 某些环境里动画不推进时 opacity 会一直停在 0，
-   面板其实已经打开却完全看不见，表现为「点了色块没反应」。 */
-.pcr-app.obplugin-picker.visible {
+/* 控件 + 还原按钮同一行：下拉框 / 输入框不再把按钮挤到下一行 */
+.obplugin-control-row {
     display: flex;
-    opacity: 1;
-    visibility: visible;
-    transition: none;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
 }
 
-.pcr-app.obplugin-picker {
-    z-index: 10000;
+.obplugin-control-row > select,
+.obplugin-control-row > input[type="text"],
+.obplugin-control-row > input[type="number"],
+.obplugin-control-row > input[type="range"] {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
 }
 
-/* @simonwep/pickr nano 主题 */
-/*! Pickr 1.10.3 MIT | https://github.com/simonwep/pickr */
-.pickr{position:relative;overflow:visible;transform:translateY(0)}.pickr *{box-sizing:border-box;outline:none;border:none;-webkit-appearance:none}.pickr .pcr-button::before{position:absolute;content:"";top:0;left:0;width:100%;height:100%;background:url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="white" d="M1,0H2V1H1V0ZM0,1H1V2H0V1Z"/><path fill="gray" d="M0,0H1V1H0V0ZM1,1H2V2H1V1Z"/></svg>');background-size:.5em;border-radius:.15em;z-index:-1}.pickr .pcr-button{position:relative;height:2em;width:2em;padding:.5em;cursor:pointer;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Roboto","Helvetica Neue",Arial,sans-serif;border-radius:.15em;background:url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50" stroke="%2342445A" stroke-width="5px" stroke-linecap="round"><path d="M45,45L5,5"></path><path d="M45,5L5,45"></path></svg>') no-repeat center;background-size:0;transition:all .3s}.pickr .pcr-button::before{z-index:initial}.pickr .pcr-button::after{position:absolute;content:"";top:0;left:0;height:100%;width:100%;transition:background .3s;background:var(--pcr-color);border-radius:.15em}.pickr .pcr-button.clear{background-size:70%}.pickr .pcr-button.clear::before{opacity:0}.pickr .pcr-button.clear:focus{box-shadow:0 0 0 1px hsla(0,0%,100%,.85),0 0 0 3px var(--pcr-color)}.pickr .pcr-button.disabled{cursor:not-allowed}.pickr *,.pcr-app *{box-sizing:border-box;outline:none;border:none;-webkit-appearance:none}.pickr input:focus,.pickr input.pcr-active,.pickr button:focus,.pickr button.pcr-active,.pcr-app input:focus,.pcr-app input.pcr-active,.pcr-app button:focus,.pcr-app button.pcr-active{box-shadow:0 0 0 1px hsla(0,0%,100%,.85),0 0 0 3px var(--pcr-color)}.pickr .pcr-palette,.pickr .pcr-slider,.pcr-app .pcr-palette,.pcr-app .pcr-slider{transition:box-shadow .3s}.pickr .pcr-palette:focus,.pickr .pcr-slider:focus,.pcr-app .pcr-palette:focus,.pcr-app .pcr-slider:focus{box-shadow:0 0 0 1px hsla(0,0%,100%,.85),0 0 0 3px rgba(0,0,0,.25)}.pcr-app{position:fixed;display:flex;flex-direction:column;z-index:10000;border-radius:.1em;background:#fff;opacity:0;visibility:hidden;transition:opacity .3s,visibility 0s .3s;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Roboto","Helvetica Neue",Arial,sans-serif;box-shadow:0 .15em 1.5em 0 rgba(0,0,0,.1),0 0 1em 0 rgba(0,0,0,.03);left:0;top:0}.pcr-app.visible{transition:opacity .3s;visibility:visible;opacity:1}.pcr-app .pcr-swatches{display:flex;flex-wrap:wrap;margin-top:.75em}.pcr-app .pcr-swatches.pcr-last{margin:0}@supports(display: grid){.pcr-app .pcr-swatches{display:grid;align-items:center;grid-template-columns:repeat(auto-fit, 1.75em)}}.pcr-app .pcr-swatches>button::before{position:absolute;content:"";top:0;left:0;width:100%;height:100%;background:url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="white" d="M1,0H2V1H1V0ZM0,1H1V2H0V1Z"/><path fill="gray" d="M0,0H1V1H0V0ZM1,1H2V2H1V1Z"/></svg>');background-size:6px;border-radius:.15em;z-index:-1}.pcr-app .pcr-swatches>button{font-size:1em;position:relative;width:calc(1.75em - 5px);height:calc(1.75em - 5px);border-radius:.15em;cursor:pointer;margin:2.5px;flex-shrink:0;justify-self:center;transition:all .15s;overflow:hidden;background:rgba(0,0,0,0);z-index:1}.pcr-app .pcr-swatches>button::after{content:"";position:absolute;top:0;left:0;width:100%;height:100%;background:var(--pcr-color);border:1px solid rgba(0,0,0,.05);border-radius:.15em;box-sizing:border-box}.pcr-app .pcr-swatches>button:hover{filter:brightness(1.05)}.pcr-app .pcr-swatches>button:not(.pcr-active){box-shadow:none}.pcr-app .pcr-interaction{display:flex;flex-wrap:wrap;align-items:center;margin:0 -0.2em 0 -0.2em}.pcr-app .pcr-interaction>*{margin:0 .2em}.pcr-app .pcr-interaction input{letter-spacing:.07em;font-size:.75em;text-align:center;cursor:pointer;color:#75797e;background:#f1f3f4;border-radius:.15em;transition:all .15s;padding:.45em .5em;margin-top:.75em}.pcr-app .pcr-interaction input:hover{filter:brightness(0.975)}.pcr-app .pcr-interaction input:focus{box-shadow:0 0 0 1px hsla(0,0%,100%,.85),0 0 0 3px rgba(66,133,244,.75)}.pcr-app .pcr-interaction .pcr-result{color:#75797e;text-align:left;flex:1 1 8em;min-width:8em;transition:all .2s;border-radius:.15em;background:#f1f3f4;cursor:text}.pcr-app .pcr-interaction .pcr-result::selection{background:#4285f4;color:#fff}.pcr-app .pcr-interaction .pcr-type.active{color:#fff;background:#4285f4}.pcr-app .pcr-interaction .pcr-save,.pcr-app .pcr-interaction .pcr-cancel,.pcr-app .pcr-interaction .pcr-clear{color:#fff;width:auto}.pcr-app .pcr-interaction .pcr-save,.pcr-app .pcr-interaction .pcr-cancel,.pcr-app .pcr-interaction .pcr-clear{color:#fff}.pcr-app .pcr-interaction .pcr-save:hover,.pcr-app .pcr-interaction .pcr-cancel:hover,.pcr-app .pcr-interaction .pcr-clear:hover{filter:brightness(0.925)}.pcr-app .pcr-interaction .pcr-save{background:#4285f4}.pcr-app .pcr-interaction .pcr-clear,.pcr-app .pcr-interaction .pcr-cancel{background:#f44250}.pcr-app .pcr-interaction .pcr-clear:focus,.pcr-app .pcr-interaction .pcr-cancel:focus{box-shadow:0 0 0 1px hsla(0,0%,100%,.85),0 0 0 3px rgba(244,66,80,.75)}.pcr-app .pcr-selection .pcr-picker{position:absolute;height:18px;width:18px;border:2px solid #fff;border-radius:100%;user-select:none}.pcr-app .pcr-selection .pcr-color-palette,.pcr-app .pcr-selection .pcr-color-chooser,.pcr-app .pcr-selection .pcr-color-opacity{position:relative;user-select:none;display:flex;flex-direction:column;cursor:grab}.pcr-app .pcr-selection .pcr-color-palette:active,.pcr-app .pcr-selection .pcr-color-chooser:active,.pcr-app .pcr-selection .pcr-color-opacity:active{cursor:grabbing}.pcr-app[data-theme=nano]{width:14.25em;max-width:95vw}.pcr-app[data-theme=nano] .pcr-swatches{margin-top:.6em;padding:0 .6em}.pcr-app[data-theme=nano] .pcr-interaction{padding:0 .6em .6em .6em}.pcr-app[data-theme=nano] .pcr-selection{display:grid;grid-gap:.6em;grid-template-columns:1fr 4fr;grid-template-rows:5fr auto auto;align-items:center;height:10.5em;width:100%;align-self:flex-start}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-preview{grid-area:2/1/4/1;height:100%;width:100%;display:flex;flex-direction:row;justify-content:center;margin-left:.6em}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-preview .pcr-last-color{display:none}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-preview .pcr-current-color::before{position:absolute;content:"";top:0;left:0;width:100%;height:100%;background:url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="white" d="M1,0H2V1H1V0ZM0,1H1V2H0V1Z"/><path fill="gray" d="M0,0H1V1H0V0ZM1,1H2V2H1V1Z"/></svg>');background-size:.5em;border-radius:.15em;z-index:-1}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-preview .pcr-current-color{position:relative;background:var(--pcr-color);width:2em;height:2em;border-radius:50em;overflow:hidden}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-palette{grid-area:1/1/2/3;width:100%;height:100%;z-index:1}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-palette .pcr-palette{border-radius:.15em}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-palette .pcr-palette::before{position:absolute;content:"";top:0;left:0;width:100%;height:100%;background:url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="white" d="M1,0H2V1H1V0ZM0,1H1V2H0V1Z"/><path fill="gray" d="M0,0H1V1H0V0ZM1,1H2V2H1V1Z"/></svg>');background-size:.5em;border-radius:.15em;z-index:-1}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-palette .pcr-palette{width:100%;height:100%}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-chooser{grid-area:2/2/2/2}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-opacity{grid-area:3/2/3/2}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-chooser,.pcr-app[data-theme=nano] .pcr-selection .pcr-color-opacity{height:.5em;margin:0 .6em}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-chooser .pcr-picker,.pcr-app[data-theme=nano] .pcr-selection .pcr-color-opacity .pcr-picker{top:50%;transform:translateY(-50%)}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-chooser .pcr-slider,.pcr-app[data-theme=nano] .pcr-selection .pcr-color-opacity .pcr-slider{flex-grow:1;border-radius:50em}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-chooser .pcr-slider{background:linear-gradient(to right, hsl(0, 100%, 50%), hsl(60, 100%, 50%), hsl(120, 100%, 50%), hsl(180, 100%, 50%), hsl(240, 100%, 50%), hsl(300, 100%, 50%), hsl(0, 100%, 50%))}.pcr-app[data-theme=nano] .pcr-selection .pcr-color-opacity .pcr-slider{background:linear-gradient(to right, transparent, black),url('data:image/svg+xml;utf8, <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><path fill="white" d="M1,0H2V1H1V0ZM0,1H1V2H0V1Z"/><path fill="gray" d="M0,0H1V1H0V0ZM1,1H2V2H1V1Z"/></svg>');background-size:100%,.25em}
+.obplugin-control-row > .checkbox-container,
+.obplugin-control-row > .obplugin-swatch {
+    flex: 0 0 auto;
+}
+
+/* 色块：棋盘格 + 颜色覆盖层。用固定尺寸，不随主题字号变化 */
+.obplugin-swatch {
+    --obplugin-checker: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Cpath fill='%23ffffff' d='M1 0h1v1H1zM0 1h1v1H0z'/%3E%3Cpath fill='%23b0b0b0' d='M0 0h1v1H0zM1 1h1v1H1z'/%3E%3C/svg%3E");
+    position: relative;
+    display: inline-block;
+    width: 26px;
+    height: 26px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background-color: transparent;
+    background-image: var(--obplugin-checker);
+    background-size: 9px 9px;
+    box-shadow: none;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.obplugin-swatch::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--obplugin-swatch, transparent);
+    pointer-events: none;
+}
+
+.obplugin-swatch:hover {
+    border-color: var(--interactive-accent);
+}
+
+/* ---------- 自研取色面板（挂 document.body，固定定位） ---------- */
+.obplugin-cp {
+    --obplugin-checker: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 2 2'%3E%3Cpath fill='%23ffffff' d='M1 0h1v1H1zM0 1h1v1H0z'/%3E%3Cpath fill='%23b0b0b0' d='M0 0h1v1H0zM1 1h1v1H1z'/%3E%3C/svg%3E");
+    position: fixed;
+    z-index: 10050;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 240px;
+    padding: 10px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-m);
+    background: var(--background-secondary);
+    box-shadow: var(--shadow-l);
+    color: var(--text-normal);
+}
+
+.obplugin-cp-sv {
+    position: relative;
+    width: 100%;
+    height: 140px;
+    border-radius: var(--radius-s);
+    cursor: crosshair;
+    touch-action: none;
+    background:
+        linear-gradient(to top, #000000, rgba(0, 0, 0, 0)),
+        linear-gradient(to right, #ffffff, var(--obplugin-hue, hsl(0, 100%, 50%)));
+}
+
+.obplugin-cp-thumb {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+}
+
+.obplugin-cp-thumb.is-strip {
+    top: 50%;
+    margin-top: -7px;
+}
+
+.obplugin-cp-sliders {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.obplugin-cp-strip {
+    position: relative;
+    height: 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.obplugin-cp-hue {
+    background: linear-gradient(
+        to right,
+        hsl(0, 100%, 50%) 0%,
+        hsl(60, 100%, 50%) 17%,
+        hsl(120, 100%, 50%) 33%,
+        hsl(180, 100%, 50%) 50%,
+        hsl(240, 100%, 50%) 67%,
+        hsl(300, 100%, 50%) 83%,
+        hsl(360, 100%, 50%) 100%
+    );
+}
+
+.obplugin-cp-alpha {
+    background-image:
+        linear-gradient(
+            to right,
+            var(--obplugin-alpha-from, transparent),
+            var(--obplugin-alpha-to, #000000)
+        ),
+        var(--obplugin-checker);
+    background-size: 100% 100%, 9px 9px;
+}
+
+.obplugin-cp-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.obplugin-cp-swatch {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 4px;
+    background-image: var(--obplugin-checker);
+    background-size: 8px 8px;
+    box-shadow: none;
+    cursor: pointer;
+    overflow: hidden;
+}
+
+.obplugin-cp-swatch::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--obplugin-swatch, transparent);
+}
+
+.obplugin-cp-swatch.is-active {
+    outline: 2px solid var(--interactive-accent);
+    outline-offset: 1px;
+}
+
+.obplugin-cp-footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.obplugin-cp-preview {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s);
+    background-image: var(--obplugin-checker);
+    background-size: 9px 9px;
+    overflow: hidden;
+}
+
+.obplugin-cp-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--obplugin-swatch, transparent);
+}
+
+.obplugin-cp-hex {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    padding: 4px 6px;
+    font-family: var(--font-monospace);
+    font-size: 12px;
+    text-align: center;
+}
+
+.obplugin-cp-hex.is-invalid {
+    border-color: var(--text-error);
+}
+
+.obplugin-cp-btn {
+    flex: 0 0 auto;
+    height: 26px;
+    padding: 0 10px;
+    font-size: 12px;
+    box-shadow: none;
+}
 
 /* ---------- 样式设置弹窗（上游挂在设置页，这里用 Modal 承载） ---------- */
 /* 默认就开到接近整屏：左侧几百项配置 + 右侧预览，太小的话两边都要滚很久。
@@ -2189,9 +2334,9 @@
   min-width: 0;
   padding: 0;
 }
-.obplugin-scope-grid .setting-item-control input[type="text"],
-.obplugin-scope-grid .setting-item-control select,
-.obplugin-scope-grid .setting-item-control input[type="range"] {
+.obplugin-scope-grid .setting-item-control > input[type="text"],
+.obplugin-scope-grid .setting-item-control > select,
+.obplugin-scope-grid .setting-item-control > input[type="range"] {
   width: 100%;
   min-width: 0;
 }
@@ -2229,6 +2374,10 @@
   line-height: 1.5;
   box-shadow: var(--shadow-s);
   pointer-events: none;
+}
+
+.obplugin-tooltip-text {
+  white-space: pre-line;
 }
 
 .obplugin-tooltip-meta {

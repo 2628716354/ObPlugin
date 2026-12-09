@@ -8,6 +8,7 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { SortableList } from "../../../core/ui/sortable-list";
+import { attachTooltip } from "../../../core/ui/tooltip";
 import {
   defaultSlashCommandPrefs,
   normalizeSlashCommandPrefs,
@@ -134,7 +135,13 @@ export class SlashCommandModal extends Modal {
     const usage = row.el.querySelector<HTMLElement>(".obplugin-slash-pref-usage")?.textContent ?? "";
     if (eye) {
       setIcon(eye, visible ? "eye" : "eye-off");
-      eye.setAttribute("aria-label", `${visible ? "隐藏" : "显示"} ${usage}`);
+      // 统一走共享悬浮提示，不再写 aria-label（Obsidian 会再生成一层会残留的）。
+      // 可读屏名称用隐藏文本承载。
+      const text = `${visible ? "隐藏" : "显示"} ${usage}`;
+      attachTooltip(eye, text);
+      const sr = eye.querySelector<HTMLElement>(".obplugin-sr-only");
+      if (sr) sr.textContent = text;
+      else eye.createSpan({ cls: "obplugin-sr-only", text });
     }
   }
 

@@ -3,7 +3,9 @@ import { ItemView, WorkspaceLeaf } from "obsidian";
 import type { StyleSettingsRuntime } from "../runtime";
 import type { StyleIssue, StyleSection } from "../core/types";
 import { StyleSettingsPanel } from "./panel";
+import { closeColorPickers } from "./color-picker";
 import { StyleSettingsPreviewModal } from "./preview-modal";
+import { hideTooltip } from "../../../core/ui/tooltip";
 
 export const viewType = "obplugin-style-settings";
 
@@ -34,6 +36,8 @@ export class StyleSettingsView extends ItemView {
   onunload(): void {
     this.panel?.dispose();
     this.panel = null;
+    closeColorPickers(this.contentEl.ownerDocument);
+    hideTooltip(this.contentEl.ownerDocument);
   }
 
   setSettings(sections: StyleSection[], issues: StyleIssue[]): void {

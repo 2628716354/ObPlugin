@@ -14,11 +14,11 @@ import {
   MarkdownRenderer,
   Notice,
   setIcon,
-  setTooltip,
   TFile,
   WorkspaceLeaf,
 } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
+import { attachTooltip } from "../../../core/ui/tooltip";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
 import {
@@ -304,8 +304,9 @@ export class LlmChatView extends ItemView {
     this.backendMenu = model.createDiv({ cls: "obplugin-chat-backend-menu" });
 
     const archive = model.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
-    setTooltip(archive, "总结当前会话，归档到 Wiki 原始素材，并新建会话");
+    attachTooltip(archive, "总结当前会话，归档到 Wiki 原始素材，并新建会话");
     setIcon(archive, "archive");
+    archive.createSpan({ cls: "obplugin-sr-only", text: "总结并归档会话" });
     archive.addEventListener("click", () => void this.archiveSession());
     this.archiveButton = archive;
 
@@ -313,9 +314,9 @@ export class LlmChatView extends ItemView {
       cls: "obplugin-chat-addfile",
       type: "button",
     });
-    addFile.setAttribute("aria-label", "附加笔记");
-    setTooltip(addFile, "附加笔记");
+    attachTooltip(addFile, "附加笔记");
     setIcon(addFile, "paperclip");
+    addFile.createSpan({ cls: "obplugin-sr-only", text: "附加笔记" });
     addFile.addEventListener("click", () => this.pickNote());
 
     this.composerEl = card.createEl("textarea", { cls: "obplugin-chat-input" });
@@ -339,7 +340,6 @@ export class LlmChatView extends ItemView {
       cls: "obplugin-chat-send",
       type: "button",
     });
-    this.sendButton.setAttribute("aria-label", "发送");
     this.sendButton.addEventListener("click", () => {
       if (this.streaming) this.stop();
       else if (this.ingesting) this.cancelTask();
@@ -356,8 +356,9 @@ export class LlmChatView extends ItemView {
   ): HTMLButtonElement {
     const button = parent.createEl("button", { cls: "obplugin-chat-icon-btn", type: "button" });
     if (danger) button.addClass("is-danger");
-    setTooltip(button, tooltip);
+    attachTooltip(button, tooltip);
     setIcon(button, icon);
+    button.createSpan({ cls: "obplugin-sr-only", text: tooltip });
     button.addEventListener("click", handler);
     return button;
   }
@@ -417,23 +418,23 @@ export class LlmChatView extends ItemView {
     const stats = this.liveStats ?? this.statsBySession.get(sessionId);
 
     this.statSpeedEl.setText(stats?.speed ? `${Math.round(stats.speed)} tok/s` : "— tok/s");
-    setTooltip(this.statSpeedEl, "最近一次回复的生成速度（估算）");
+    attachTooltip(this.statSpeedEl, "最近一次回复的生成速度（估算）");
 
     // 中间项：直连后端显示缓存命中率；ACP 不回传 usage，改显示本次耗时（更有用）
     if (!stats) {
       this.statCacheEl.setText("耗时 —");
-      setTooltip(this.statCacheEl, "发送一次请求后显示缓存命中率或耗时");
+      attachTooltip(this.statCacheEl, "发送一次请求后显示缓存命中率或耗时");
     } else if (!stats.cacheSupported) {
       const seconds = stats.durationMs ? (stats.durationMs / 1000).toFixed(1) : null;
       this.statCacheEl.setText(seconds ? `耗时 ${seconds}s` : "耗时 —");
-      setTooltip(
+      attachTooltip(
         this.statCacheEl,
         "ACP 运行时不回传 usage，无法统计缓存命中率，这里显示本次回复耗时",
       );
     } else {
       const rate = cacheHitRate(stats.usage);
       this.statCacheEl.setText(rate === null ? "缓存 —" : `缓存 ${Math.round(rate * 100)}%`);
-      setTooltip(
+      attachTooltip(
         this.statCacheEl,
         rate === null
           ? "本次响应没有返回 usage"
@@ -443,7 +444,7 @@ export class LlmChatView extends ItemView {
 
     const { used, budget, ratio } = this.contextUsage();
     this.statContextEl.setText(`${Math.round(ratio * 100)}%`);
-    setTooltip(
+    attachTooltip(
       this.statContextEl,
       `上下文约 ${formatTokenCount(used)} / ${formatTokenCount(budget)} tokens`,
     );
@@ -518,7 +519,7 @@ export class LlmChatView extends ItemView {
 
     const label = button.querySelector<HTMLElement>(".obplugin-chat-backend-label");
     label?.setText(backendLabel(current));
-    setTooltip(button, backendLabel(current));
+    attachTooltip(button, backendLabel(current));
   }
 
   private toggleBackendMenu(force?: boolean): void {
@@ -885,7 +886,7 @@ export class LlmChatView extends ItemView {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "obplugin-chat-diff-btn";
-      setTooltip(button, "查看本次改动");
+      attachTooltip(button, "查看本次改动");
       setIcon(button, "eye");
       button.addEventListener("click", (event) => {
         event.preventDefault();
@@ -1060,8 +1061,10 @@ export class LlmChatView extends ItemView {
     if (!this.sendButton) return;
     const stoppable = this.streaming || this.ingesting;
     this.sendButton.empty();
+    const action = stoppable ? "停止" : "发送";
     setIcon(this.sendButton, stoppable ? "square" : "arrow-up");
-    this.sendButton.setAttribute("aria-label", stoppable ? "停止" : "发送");
+    this.sendButton.createSpan({ cls: "obplugin-sr-only", text: action });
+    attachTooltip(this.sendButton, action);
     this.sendButton.toggleClass("obplugin-chat-stop", stoppable);
     this.sendButton.disabled = this.cancelling;
   }

@@ -3,7 +3,9 @@ import { App, Modal } from "obsidian";
 import type { StyleIssue, StyleSection } from "../core/types";
 import type { StyleSettingsRuntime } from "../runtime";
 import { StyleSettingsPanel } from "./panel";
+import { closeColorPickers } from "./color-picker";
 import { StyleSettingsPreviewModal } from "./preview-modal";
+import { hideTooltip } from "../../../core/ui/tooltip";
 
 export class StyleSettingsModal extends Modal {
   private panel: StyleSettingsPanel | null = null;
@@ -71,11 +73,10 @@ export class StyleSettingsModal extends Modal {
     this.previewModal = null;
     this.panel?.dispose();
     this.panel = null;
-    // 取色面板挂在文档 body 上（脱离弹窗层叠上下文），弹窗关掉后它们不会随
-    // DOM 一起消失，这里按标记清理，免得下次打开飘出几个幽灵面板。
-    this.modalEl.ownerDocument
-      .querySelectorAll(".obplugin-picker")
-      .forEach((el) => el.remove());
+    // 取色面板与悬浮提示都挂在文档 body 上（脱离弹窗层叠上下文），不会随弹窗
+    // DOM 一起消失，这里统一清理，免得下次打开飘出几个幽灵面板 / 残留提示。
+    closeColorPickers(this.modalEl.ownerDocument);
+    hideTooltip(this.modalEl.ownerDocument);
     this.contentEl.empty();
   }
 }

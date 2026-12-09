@@ -27,6 +27,7 @@ import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-
 import { SlashCommandModal } from "../../features/wiki/ui/slash-command-modal";
 import { openStyleSettings } from "../../features/style-settings";
 import { SortableList } from "../ui/sortable-list";
+import { enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import type { ConflictMode } from "./config";
 import { normalizeFeatureOrder, orderFeatures } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
@@ -205,6 +206,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
     Alpine.data("obpluginSettings", () => this.createState());
     Alpine.initTree(root);
+    // 模板里所有 `[data-tip]` 统一接上共享的即时悬浮提示
+    enhanceTooltips(root);
   }
 
   hide(): void {
@@ -225,6 +228,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       this.clickHandler = null;
     }
     Alpine.destroyTree(this.containerEl);
+    hideTooltip(this.containerEl.ownerDocument);
   }
 
   private createState(): SettingsState {

@@ -51,6 +51,8 @@ const LABELS: Record<string, Record<string, string>> = {
     "Results": "条结果",
     "Default:": "默认值：",
     "Pick color": "点击取色",
+    Cancel: "取消",
+    Confirm: "确定",
     Light: "浅色",
     Dark: "深色",
     "Error:": "错误：",

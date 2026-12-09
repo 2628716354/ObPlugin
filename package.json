@@ -33,7 +33,6 @@
   },
   "dependencies": {
     "@alpinejs/csp": "^3.17.5",
-    "@simonwep/pickr": "^1.10.3",
     "alpinejs": "^3.17.5",
     "chroma-js": "^3.3.0",
     "detect-indent": "^7.0.2",
