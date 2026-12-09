@@ -98,7 +98,10 @@ export interface LLMModuleSettings {
 
 /** 「样式设置」工具模块：只存用户调整过的值，配置项本身来自 CSS 里的 @settings */
 export interface StyleSettingsModuleSettings {
+  /** 键为 `sectionId@@settingId`（主题颜色另有 `@@light` / `@@dark` 修饰） */
   values: Record<string, string | number | boolean>;
+  /** 是否已从独立 Style Settings 插件搬过数据；搬过就不再自动搬，避免用户重置后又长回来 */
+  migratedFromStandalone: boolean;
 }
 
 export interface ObPluginSettings {
@@ -165,6 +168,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   },
   styleSettings: {
     values: {},
+    migratedFromStandalone: false,
   },
 };
 
@@ -269,7 +273,10 @@ function styleSettings(value: unknown): StyleSettingsModuleSettings {
       (typeof item === "number" && Number.isFinite(item));
     if (valid) values[key] = item as string | number | boolean;
   }
-  return { values };
+  return {
+    values,
+    migratedFromStandalone: data.migratedFromStandalone === true,
+  };
 }
 
 /** 规整停用列表：只保留非空字符串并去重 */

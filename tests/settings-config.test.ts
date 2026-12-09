@@ -200,6 +200,12 @@ describe("normalizeSettings", () => {
     });
     expect(saved.styleSettings.values).toEqual({ "demo@@font": "Arial", "demo@@n": 12 });
     expect(normalizeSettings(null).styleSettings.values).not.toBe(fresh.styleSettings.values);
+    // 从独立 Style Settings 插件搬过一次就不再自动搬，避免重置后又长回来
+    expect(fresh.styleSettings.migratedFromStandalone).toBe(false);
+    expect(
+      normalizeSettings({ styleSettings: { migratedFromStandalone: true } }).styleSettings
+        .migratedFromStandalone,
+    ).toBe(true);
   });
 
   it("disabledFeatures 默认空、非法项丢弃并去重", () => {

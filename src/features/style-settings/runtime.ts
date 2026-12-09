@@ -27,6 +27,8 @@ import yaml from "js-yaml";
 /** 运行时需要宿主提供的能力（由 FeatureHost 适配而来） */
 export interface StyleSettingsHost {
   app: App;
+  /** 读值之前的准备工作（例如从独立 Style Settings 插件搬数据），只跑一次 */
+  beforeLoad?(): Promise<void>;
   /** 读取已保存的 `section@@setting` 值 */
   readValues(): Record<string, SettingValue>;
   /** 写回内存中的设置值（落盘由宿主自行合并/去抖） */
@@ -116,6 +118,9 @@ export class StyleSettingsRuntime implements CSSSettingsPlugin {
   }
 
   private async doStart(): Promise<void> {
+    // 先把「可能要搬的数据」处理完，再读值：否则首次启动会按空值加 body class
+    await this.host.beforeLoad?.();
+
     this.settingsManager = new CSSSettingsManager(this);
     await this.settingsManager.load();
 

@@ -39,9 +39,59 @@ function warnIfStandaloneEnabled(host: FeatureHost | null): void {
   const plugins = (host.app as unknown as { plugins?: { enabledPlugins?: Set<string> } }).plugins;
   if (!plugins?.enabledPlugins?.has("obsidian-style-settings")) return;
   new Notice(
-    "检测到独立的 Style Settings 插件也在启用状态：两者会同时改写同一批 CSS 变量，建议只保留一个。",
+    "检测到独立的 Style Settings 插件也在启用状态：两者会同时改写同一批 CSS 变量与 body class，建议只保留一个。",
     8000
   );
+}
+
+/**
+ * 首次启用时把独立 Style Settings 插件的值搬过来。
+ *
+ * 两边都用 `section@@setting` 的键，直接复制即可。不搬的话会出现很反直觉的现象：
+ * 本功能启动时 `removeClasses()` 会先把主题相关的 body class 全摘掉、再按「我们这边
+ * 保存的值」重加，而我们这边是空的 —— 用户在旧插件里调过的外观（文件夹颜色之类）
+ * 就会被默默重置回主题默认值。
+ */
+async function importStandaloneValues(plugin: FeatureHost): Promise<void> {
+  const state = plugin.settings.styleSettings;
+  if (state.migratedFromStandalone) return;
+  if (Object.keys(state.values).length > 0) {
+    state.migratedFromStandalone = true;
+    return;
+  }
+
+  const adapter = plugin.app.vault.adapter;
+  const path = `${plugin.app.vault.configDir}/plugins/obsidian-style-settings/data.json`;
+  try {
+    if (!(await adapter.exists(path))) return;
+    const raw = JSON.parse(await adapter.read(path)) as Record<string, unknown>;
+
+    const values: Record<string, string | number | boolean> = {};
+    for (const [key, item] of Object.entries(raw)) {
+      if (!key.includes("@@")) continue;
+      const valid =
+        typeof item === "string" ||
+        typeof item === "boolean" ||
+        (typeof item === "number" && Number.isFinite(item));
+      if (valid) values[key] = item as string | number | boolean;
+    }
+
+    const count = Object.keys(values).length;
+    state.migratedFromStandalone = true;
+    if (!count) {
+      await plugin.saveSettings();
+      return;
+    }
+
+    state.values = values;
+    await plugin.saveSettings();
+    new Notice(
+      `已从独立 Style Settings 插件导入 ${count} 条外观设置，外观不会变；建议停用该插件只保留这里。`,
+      10000
+    );
+  } catch (error) {
+    console.warn("[obplugin] 导入独立 Style Settings 的设置值失败", error);
+  }
 }
 
 /** 设置卡片按钮与命令共用的入口 */
@@ -72,6 +122,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
 
   const host: StyleSettingsHost = {
     app: plugin.app,
+    beforeLoad: () => importStandaloneValues(plugin),
     readValues: () => ({ ...plugin.settings.styleSettings.values }) as Record<string, SettingValue>,
     writeValues: (values) => {
       plugin.settings.styleSettings.values = values;
@@ -103,6 +154,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
     },
   });
 
+  // 先搬旧插件的数据再启动（在 runtime 的 beforeLoad 里），启动失败也不阻塞命令
   void instance.start().catch((error) => {
     console.error("[obplugin] 样式设置初始化失败", error);
   });
