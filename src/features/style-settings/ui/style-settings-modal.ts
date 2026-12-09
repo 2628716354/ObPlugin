@@ -112,14 +112,17 @@ export class StyleSettingsModal extends Modal {
           el.style.setProperty(prop, value, "important");
         }
       };
-      // 父容器：去掉留边，让子元素能撑满整个视口
-      write(container, { padding: "0", "align-items": "stretch", "justify-content": "stretch" });
-      // 弹窗本体：吃满视口，圆角归零
+      // 父容器：只切 class，由 CSS 清 padding（popout 里父节点是 body，一样命中）
+      container?.addClass("obplugin-modal-fullscreen");
+      // 弹窗本体：fixed + inset 0 直接贴着视口四边，
+      // 不依赖父容器的 flex / padding，也不会被主题的 width / max-width 限制。
       write(this.modalEl, {
-        width: "100vw",
-        "max-width": "100vw",
-        height: "100vh",
-        "max-height": "100vh",
+        position: "fixed",
+        inset: "0",
+        width: "auto",
+        height: "auto",
+        "max-width": "none",
+        "max-height": "none",
         margin: "0",
         "border-radius": "0",
       });
@@ -131,6 +134,7 @@ export class StyleSettingsModal extends Modal {
       }
       this.inlineBackup = [];
       this.modalEl.removeClass("is-maximized");
+      (this.containerEl ?? this.modalEl.parentElement)?.removeClass("obplugin-modal-fullscreen");
     }
 
     const button = this.modalEl.querySelector<HTMLElement>(".obplugin-style-settings-size");

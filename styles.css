@@ -1932,9 +1932,27 @@
   color: var(--icon-color, var(--text-muted));
 }
 
-/* 铺满时圆角归零（尺寸/边距由 JS 写内联 !important，主题规则压不掉） */
+/* 铺满：fixed + inset 0 直接贴住视口四边。
+   ① `!important` + 高特异性，压过主题的 `.theme-dark .modal { width: 80vw }` 甚至带 !important 的写法；
+   ② 走 class 而不是内联，这样即使运行中的 main.js 是旧版本（只切 class），也能正确铺满；
+   ③ 不依赖父容器的 flex / padding（popout 窗口里 `.modal` 直接挂在 body 上）。 */
 .modal.obplugin-style-settings-modal.is-maximized {
-  border-radius: 0;
+  position: fixed !important;
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  z-index: var(--layer-modal) !important;
+}
+
+.modal-container.obplugin-modal-fullscreen,
+body.obplugin-modal-fullscreen {
+  padding: 0 !important;
 }
 /* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
    叠在一起（能看到两页文字互相穿透）；用双类名压过 `.modal` 的背景声明 */
