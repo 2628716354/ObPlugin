@@ -149,6 +149,21 @@ export function parseExploreEssay(raw: string, fallbackTopic: string): ExploreEs
   return { title, body };
 }
 
+/**
+ * 对话里只保留入口，不存短篇全文：
+ * 正文已经在主窗口打开，ask / grill 也从文件读正文，
+ * 把全文留在会话消息里只会污染后续每轮对话的上下文。
+ */
+export function renderExploreChatEntry(meta: Pick<ExploreMeta, "path" | "title">): string {
+  return [
+    `📄 短篇已写入 [[${meta.path}|${meta.title}]]，正文已在主窗口打开。`,
+    "右键本条消息可 ask 提问 / grill me 拷打 / 写回短篇。",
+  ].join("\n");
+}
+
+/** 旧版探索消息把全文放在这个分隔符之后，读到时压缩成入口 */
+export const LEGACY_EXPLORE_ENTRY_MARK = "\n\n---\n📄 已写入 [[";
+
 export function renderExploreNote(essay: ExploreEssay, topic: string, at: number): string {
   const source = topic.trim() || "随机探索";
   return [

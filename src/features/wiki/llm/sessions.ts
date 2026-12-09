@@ -4,7 +4,12 @@
  * 持久化交给调用方（对话视图写到插件目录的 llm-sessions.json），
  * 这样单测不需要文件系统，也能自由替换时钟与 id 生成器。
  */
-import { cloneExploreMeta, normalizeExploreMeta } from "../logic/explore";
+import {
+  cloneExploreMeta,
+  LEGACY_EXPLORE_ENTRY_MARK,
+  normalizeExploreMeta,
+  renderExploreChatEntry,
+} from "../logic/explore";
 import type { ChatMessage, ChatRole } from "./types";
 
 export interface ChatSession {
@@ -81,7 +86,13 @@ function normalizeSession(value: unknown): ChatSession | null {
           if (data.kind === "ingest" || data.kind === "explore") message.kind = data.kind;
           if (message.kind === "explore") {
             const meta = normalizeExploreMeta(data.explore);
-            if (meta) message.explore = meta;
+            if (meta) {
+              message.explore = meta;
+              // 旧版把短篇全文塞在消息里：正文已落盘，恢复时压成入口，避免持续污染上下文
+              if (item.content.includes(LEGACY_EXPLORE_ENTRY_MARK)) {
+                message.content = renderExploreChatEntry(meta);
+              }
+            }
           }
           return message;
         })

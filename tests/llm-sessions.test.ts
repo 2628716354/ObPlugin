@@ -152,4 +152,29 @@ describe("SessionStore", () => {
     });
     expect(restored.get("old")?.messages[0].at).toBeUndefined();
   });
+
+  it("恢复旧探索消息时把短篇全文压缩成右键入口", () => {
+    const restored = SessionStore.fromSnapshot({
+      sessions: [
+        {
+          id: "s1",
+          messages: [
+            { role: "user", content: "/explore 潮汐" },
+            {
+              role: "assistant",
+              kind: "explore",
+              content: "# 潮汐\n\n很长很长的正文……\n\n---\n📄 已写入 [[AWiki/drafts/20261208-潮汐.md|潮汐]] · 右键本条消息可提问",
+              explore: { path: "AWiki/drafts/20261208-潮汐.md", title: "潮汐", rounds: [] },
+            },
+          ],
+        },
+      ],
+    });
+
+    const message = restored.get("s1")?.messages[1];
+    expect(message?.explore?.title).toBe("潮汐");
+    expect(message?.content).toContain("[[AWiki/drafts/20261208-潮汐.md|潮汐]]");
+    expect(message?.content).toContain("右键本条消息");
+    expect(message?.content).not.toContain("很长很长的正文");
+  });
 });

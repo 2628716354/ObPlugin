@@ -13,6 +13,7 @@ import {
   normalizeExploreMeta,
   parseExploreEssay,
   parseQuestions,
+  renderExploreChatEntry,
   renderExploreNote,
   renderExploreReview,
   stripExploreReview,
@@ -83,6 +84,16 @@ describe("/explore 短篇生成", () => {
     );
     expect(lines).toEqual(["- A（标签：t1、t2、t3）", "- B"]);
     expect(formatWikiTopics([{ title: "  " }])).toEqual([]);
+  });
+
+  it("对话消息只保留短篇入口，不塞全文", () => {
+    const entry = renderExploreChatEntry({
+      path: "AWiki/drafts/20261208-潮汐.md",
+      title: "潮汐",
+    });
+    expect(entry).toContain("[[AWiki/drafts/20261208-潮汐.md|潮汐]]");
+    expect(entry).toContain("右键本条消息");
+    expect(entry.length).toBeLessThan(120);
   });
 
   it("解析一级标题与正文，兼容代码围栏", () => {

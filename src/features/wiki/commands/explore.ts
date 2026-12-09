@@ -22,6 +22,7 @@ import {
   MAX_EXPLORE_QUESTIONS,
   parseExploreEssay,
   parseQuestions,
+  renderExploreChatEntry,
   renderExploreNote,
   stripExploreReview,
   type ExploreQA,
@@ -98,7 +99,8 @@ export async function runExplore(host: LlmChatView, session: ChatSession, arg: s
       await host.wiki.appendLog("explore", `${essay.title} → ${path}`);
 
       progress.explore = { path, title: essay.title, rounds: [], written: 0 };
-      progress.content = `${raw.trim()}\n\n---\n📄 已写入 [[${path}|${essay.title}]] · 右键本条消息可提问 / 拷打 / 写回短篇`;
+      // 正文已在主窗口打开，对话里只留右键追问的入口，别把全文塞进会话上下文
+      progress.content = renderExploreChatEntry(progress.explore);
       new Notice(`短篇已写入 ${path}`, 5000);
       await host.openWikiLink(path);
     } catch (error) {
