@@ -25,6 +25,7 @@ import {
 import { slashCommandSummary } from "../../features/wiki/logic/slash";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import { SlashCommandModal } from "../../features/wiki/ui/slash-command-modal";
+import { openStyleSettings } from "../../features/style-settings";
 import type { ConflictMode } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
 import { buildTemplate } from "./template";
@@ -104,6 +105,8 @@ interface SettingsState {
   testLlm(): Promise<void>;
   openAdvancedSettings(): void;
   openSlashCommandSettings(): void;
+  /** 打开样式设置面板 */
+  openStyleSettings(): void;
   persistAcpMode(): Promise<void>;
   persistRuntime(): Promise<void>;
   refreshRuntimes(): void;
@@ -478,6 +481,10 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new SlashCommandModal(plugin.app, plugin, () => {
           this.slashSummary = slashCommandSummary(plugin.settings.llm.slashCommands);
         }).open();
+      },
+
+      openStyleSettings(): void {
+        openStyleSettings();
       },
 
       /** 启用/关闭 ACP；未安装时也允许先打开，便于进入列表安装 */

@@ -26,7 +26,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 14;
+export const SETTINGS_SCHEMA_VERSION = 15;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -96,6 +96,11 @@ export interface LLMModuleSettings {
   slashCommands: SlashCommandPrefs;
 }
 
+/** 「样式设置」工具模块：只存用户调整过的值，配置项本身来自 CSS 里的 @settings */
+export interface StyleSettingsModuleSettings {
+  values: Record<string, string | number | boolean>;
+}
+
 export interface ObPluginSettings {
   schemaVersion: number;
   /** 插件级：启动时自动检查新版本 */
@@ -108,6 +113,8 @@ export interface ObPluginSettings {
   exportModule: ExportModuleSettings;
   /** 「LLM 对话」工具模块的配置 */
   llm: LLMModuleSettings;
+  /** 「样式设置」工具模块的配置 */
+  styleSettings: StyleSettingsModuleSettings;
 }
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -155,6 +162,9 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     },
     wikiRoot: "AWiki",
     slashCommands: defaultSlashCommandPrefs(),
+  },
+  styleSettings: {
+    values: {},
   },
 };
 
@@ -237,6 +247,22 @@ function tagSettings(value: unknown): LLMTagSettings {
     enabled: bool(data.enabled, defaults.enabled),
     max: clampNumber(data.max, defaults.max, 1, 20, true),
   };
+}
+
+/** 样式设置值只接受标量；具体键是否仍存在由功能侧的 CSS 解析结果决定 */
+function styleSettings(value: unknown): StyleSettingsModuleSettings {
+  const data = record(value);
+  const raw = record(data.values);
+  const values: Record<string, string | number | boolean> = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (!key.trim()) continue;
+    const valid =
+      typeof item === "string" ||
+      typeof item === "boolean" ||
+      (typeof item === "number" && Number.isFinite(item));
+    if (valid) values[key] = item as string | number | boolean;
+  }
+  return { values };
 }
 
 /** 规整停用列表：只保留非空字符串并去重 */
@@ -339,5 +365,6 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       wikiRoot: string(llm.wikiRoot, DEFAULT_SETTINGS.llm.wikiRoot),
       slashCommands: normalizeSlashCommandPrefs(llm.slashCommands),
     },
+    styleSettings: styleSettings(data.styleSettings),
   };
 }

@@ -1604,3 +1604,217 @@
   line-height: 1.5;
   resize: vertical;
 }
+
+/* ---------- 样式设置（兼容 CSS @settings） ---------- */
+.obplugin-ss-modal {
+  width: min(860px, 92vw);
+}
+
+.obplugin-ss-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.obplugin-ss-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.obplugin-ss-warnings {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.obplugin-ss-warnings-title {
+  color: var(--text-normal);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.obplugin-ss-empty {
+  color: var(--text-faint);
+  padding: 24px 0;
+  text-align: center;
+}
+
+.obplugin-ss-section {
+  border-top: 1px solid var(--background-modifier-border);
+  padding: 8px 0;
+}
+
+.obplugin-ss-section-title {
+  align-items: baseline;
+  cursor: pointer;
+  display: flex;
+  gap: 10px;
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+  padding: 6px 0;
+}
+
+.obplugin-ss-section-meta {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  font-weight: normal;
+}
+
+.obplugin-ss-section-body {
+  padding: 4px 0 8px;
+}
+
+.obplugin-ss-heading {
+  border-bottom: 1px solid var(--background-modifier-border);
+  margin: 12px 0 6px;
+  padding-bottom: 4px;
+}
+
+.obplugin-ss-heading-1 .obplugin-ss-heading-btn { font-size: var(--font-ui-larger); }
+.obplugin-ss-heading-2 .obplugin-ss-heading-btn { font-size: var(--font-ui-medium); }
+.obplugin-ss-heading-3 .obplugin-ss-heading-btn { font-size: var(--font-ui-small); }
+.obplugin-ss-heading-4 .obplugin-ss-heading-btn,
+.obplugin-ss-heading-5 .obplugin-ss-heading-btn,
+.obplugin-ss-heading-6 .obplugin-ss-heading-btn { font-size: var(--font-ui-smaller); }
+
+.obplugin-ss-heading-btn {
+  background: none;
+  border: 0;
+  color: var(--text-normal);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 2px 0;
+  text-align: left;
+}
+
+.obplugin-ss-row {
+  align-items: flex-start;
+  border-radius: 6px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 8px 6px;
+}
+
+.obplugin-ss-row:nth-child(even) {
+  background: var(--background-secondary-alt);
+}
+
+.obplugin-ss-row-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-ss-row-title {
+  color: var(--text-normal);
+  line-height: 1.4;
+}
+
+.obplugin-ss-row-desc {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.obplugin-ss-row-control {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+  max-width: 55%;
+}
+
+.obplugin-ss-input,
+.obplugin-ss-select {
+  max-width: 320px;
+}
+
+.obplugin-ss-input--number {
+  width: 90px;
+}
+
+.obplugin-ss-color {
+  cursor: pointer;
+  height: 28px;
+  padding: 0;
+  width: 34px;
+}
+
+.obplugin-ss-color-text {
+  width: 130px;
+}
+
+.obplugin-ss-slider {
+  max-width: 220px;
+}
+
+.obplugin-ss-toggle {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.obplugin-ss-toggle-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  min-width: 2em;
+}
+
+.obplugin-ss-unit,
+.obplugin-ss-readout,
+.obplugin-ss-readonly {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.obplugin-ss-themed {
+  display: flex;
+  gap: 12px;
+}
+
+.obplugin-ss-themed-item {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+
+.obplugin-ss-theme-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-ss-row--info {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.obplugin-ss-import {
+  font-family: var(--font-monospace);
+  min-height: 180px;
+  resize: vertical;
+  width: 100%;
+}
+
+.obplugin-ss-footer {
+  border-top: 1px solid var(--background-modifier-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.obplugin-ss-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -150,7 +150,7 @@ describe("normalizeSettings", () => {
 
   it("斜杠命令偏好默认全显示，已有配置规整后保留顺序与隐藏项", () => {
     const fresh = normalizeSettings(null);
-    expect(fresh.schemaVersion).toBe(14);
+    expect(fresh.schemaVersion).toBe(15);
     expect(fresh.llm.slashCommands.hidden).toEqual([]);
     expect(fresh.llm.slashCommands.order).toEqual([
       "ingest",
@@ -180,6 +180,19 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings(null).llm.slashCommands.order).not.toBe(
       fresh.llm.slashCommands.order,
     );
+  });
+
+  it("样式设置值默认空，非法值丢弃且每次返回独立对象", () => {
+    const fresh = normalizeSettings(null);
+    expect(fresh.styleSettings.values).toEqual({});
+
+    const saved = normalizeSettings({
+      styleSettings: {
+        values: { "demo/font": "Arial", "demo/x": null, "": 1, "demo/n": 12 },
+      },
+    });
+    expect(saved.styleSettings.values).toEqual({ "demo/font": "Arial", "demo/n": 12 });
+    expect(normalizeSettings(null).styleSettings.values).not.toBe(fresh.styleSettings.values);
   });
 
   it("disabledFeatures 默认空、非法项丢弃并去重", () => {
