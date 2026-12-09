@@ -80,7 +80,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
 - **LLM 协议层不依赖 obsidian / DOM**：`src/features/wiki/llm/` 只做类型、SSE 解析、上下文裁剪、会话与 HTTP 协议，单测可直接用 Node 的 `fetch` / `ReadableStream`；Obsidian API 与界面只在 `src/features/wiki/ui/` 出现
 - **LLM 会话落盘位置**：`<configDir>/plugins/obplugin/llm-sessions.json`（Vault adapter，桌面/移动通用），不要写进 `data.json`；`data.json` 只存设置与 API Key（本地明文，不加密，面板已注明）
-- **每条消息都带时间**：`ChatMessage.at`（epoch ms）在 `SessionStore.append()` 里用注入的时钟写入并随会话落盘，界面上 `.obplugin-chat-time` 紧跟角色名显示（当天 `HH:mm`、同年 `MM-DD HH:mm`、跨年带年份，格式化在 `ui/chat-utils.ts` 的 `formatMessageTime`）。旧会话没有 `at` 就**不显示时间**，不要回填伪造时间；`at` 也不随请求发给模型（协议层只发 `role` / `content`）
+- **时间戳只标在用户消息上**：`ChatMessage.at`（epoch ms）在 `SessionStore.append()` 里用注入的时钟写入并随会话落盘，界面上 `.obplugin-chat-time` 位于用户消息头部**最右侧**；助手消息不显示时间，避免长回复刷屏。格式统一 `YYYY-MM-DD HH:mm`（`ui/chat-utils.ts` 的 `formatMessageTime`）。旧会话没有 `at` 就**不显示时间**，不要回填伪造时间；`at` 也不随请求发给模型（协议层只发 `role` / `content`）
 - **会话本身是持久的**：`llm-sessions.json` 不会自动过期或按时间清理，只有手动删除会话 / 归档（把总结写进 raw 后删旧会话）/ 卸载插件才会消失；写入走串行队列，失败要提示而不是静默丢消息
 - **会话级后端选择**：每个会话用 `backend` 字段记住 `api:<preset>` / `acp:<runtimeId>`，对话框下拉切换只改当前会话、下一条消息生效；直连选项仅展示已配置密钥的服务商，ACP 运行时全部列出（未安装会标注）；未设置时跟随全局 `llm.mode`
 - **上下文裁剪规则**：系统消息始终保留；对话从最新往前保留，最新一条一定保留，裁剪后必须以 user 开头（见 `src/features/wiki/llm/context.ts`，行为被测试锁住）。默认 `contextTokenBudget = 1,000,000`（DeepSeek V4.1 Flash 官方 1M 上下文），schema 8 会把旧默认 32000 迁移成新值，其它自定义值保留
@@ -181,7 +181,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、frontmatter 属性链接识别与按属性名删除（`findFrontmatterLinks` / `removeFrontmatterKeys` / `stripAuthorLinks`）、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办；`lint(pages?)` 一次读盘返回 issues + pages，`cleanAuthorLinks(pages?)` 扫 wiki/raw/legacy 清掉作者属性链接并返回清理后的页面 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、每条消息的时间标签（`YYYY-MM-DD HH:mm`）、停止/取消（`streaming` 与 `ingesting` 共用发送按钮：流式走 `stop()`，斜杠指令走 `cancelTask()`）/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动）；`/explore` 生成短篇并在消息上挂右键菜单（ask / grill me / 写回短篇 / 打开短篇），问答轮次存在 `ChatMessage.explore` 随会话落盘、ingest/lint/init 通用前后快照与确定性清理 author 属性链接 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式渲染、执行中状态行（启动代理/工具/秒数）、用户消息右上角的时间标签（`YYYY-MM-DD HH:mm`）、停止/取消（`streaming` 与 `ingesting` 共用发送按钮：流式走 `stop()`，斜杠指令走 `cancelTask()`）/重新生成/复制/插入、@笔记上下文、会话落盘、会话级后端下拉（下一条消息生效）、批量 ingest 进度、ACP 代理直写 ingest（前后快照判定改动）；`/explore` 生成短篇并在消息上挂右键菜单（ask / grill me / 写回短篇 / 打开短篇），问答轮次存在 `ChatMessage.explore` 随会话落盘、ingest/lint/init 通用前后快照与确定性清理 author 属性链接 |
 | `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记、消息时间标签 `formatMessageTime`、取消哨兵 `TaskCancelledError` / `isTaskCancelled`），不依赖 obsidian，可单测 |
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 提问与 grill me 作答的多行输入）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |

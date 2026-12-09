@@ -756,11 +756,6 @@ export class LlmChatView extends ItemView {
     const row = container.createDiv({ cls: `obplugin-chat-msg obplugin-chat-msg--${message.role}` });
     const head = row.createDiv({ cls: "obplugin-chat-msg-head" });
     head.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
-    // 每条消息都标出产生时间（旧会话没有 at 字段，此时不显示）
-    if (message.at) {
-      const time = formatMessageTime(message.at);
-      if (time) head.createDiv({ cls: "obplugin-chat-time", text: time });
-    }
 
     // 探索短篇：右键进入 ask / grill me / 写回短篇闭环
     if (message.kind === "explore" && message.explore) {
@@ -805,6 +800,12 @@ export class LlmChatView extends ItemView {
         this.createMessageButton(actions, "复制", () => void this.copy(reply.content));
         this.createMessageButton(actions, "插入", () => this.insert(reply.content));
         this.createMessageButton(actions, "重新生成", () => void this.regenerate(index + 1));
+      }
+
+      // 时间戳只标在用户消息上，放在头部最右侧（旧会话没有 at 字段则不显示）
+      if (message.at) {
+        const time = formatMessageTime(message.at);
+        if (time) head.createDiv({ cls: "obplugin-chat-time", text: time });
       }
     }
   }

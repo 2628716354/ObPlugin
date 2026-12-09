@@ -908,9 +908,9 @@
   font-weight: var(--font-medium);
 }
 
-/* 消息时间：靠左贴住角色名，把右侧的复制/插入按钮顶到最右 */
+/* 消息时间：只出现在用户消息头部的最右侧 */
 .obplugin-chat-time {
-  margin-right: auto;
+  margin-left: auto;
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
