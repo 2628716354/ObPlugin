@@ -2,8 +2,8 @@
  * 「样式设置」功能入口。
  *
  * 全自研实现：扫描 Obsidian 已加载样式里的 `@settings` 注释块，把主题 / 片段暴露的
- * CSS 变量与 body class 渲染成一个面板，改动实时写入 `#css-settings-manager` 这一个
- * style 标签并派发 `css-change`。
+ * CSS 变量与 body class 渲染成左侧配置项、右侧实时预览的面板，改动实时写入
+ * `#css-settings-manager` 这一个 style 标签并派发 `css-change`。
  *
  * 解析/校验/CSS 下发在 core/，界面在 ui/；这里只负责生命周期接管、把设置值存进
  * ObPlugin 的 data.json、以及入口（卡片按钮 / 命令）。
@@ -14,12 +14,10 @@ import type { SettingValue } from "./core/types";
 import { StyleSettingsView, viewType } from "./ui/view";
 import { StyleSettingsRuntime, type StyleSettingsHost } from "./runtime";
 import { StyleSettingsModal } from "./ui/style-settings-modal";
-import { PaletteLabModal } from "./ui/palette-lab";
 import { styleSettingsCard } from "./settings-card";
 
 let runtime: StyleSettingsRuntime | null = null;
 let modal: StyleSettingsModal | null = null;
-let paletteLabModal: PaletteLabModal | null = null;
 let saveTimer = 0;
 let saveHost: FeatureHost | null = null;
 
@@ -119,25 +117,6 @@ export async function openStyleSettings(): Promise<void> {
   modal.open();
 }
 
-/** 配色实验室入口：与样式设置弹窗独立，避免把两个弹窗的滚动状态混在一起 */
-export async function openPaletteLab(): Promise<void> {
-  const current = runtime;
-  if (!current) {
-    new Notice("样式设置功能未启用，请先在功能管理中打开", 3000);
-    return;
-  }
-  try {
-    await current.refreshNow();
-  } catch (error) {
-    console.error("[obplugin] 打开配色实验室失败", error);
-    new Notice("解析样式设置失败，详见控制台", 5000);
-    return;
-  }
-  paletteLabModal?.close();
-  paletteLabModal = new PaletteLabModal(current.app, current);
-  paletteLabModal.open();
-}
-
 function register(plugin: FeatureHost): FeatureRegistration {
   saveHost = plugin;
 
@@ -149,20 +128,14 @@ function register(plugin: FeatureHost): FeatureRegistration {
       plugin.settings.styleSettings.values = values;
       scheduleSave();
     },
-    readLab: () => plugin.settings.styleSettings.lab,
-    writeLab: (state) => {
-      plugin.settings.styleSettings.lab = state;
-      scheduleSave();
-    },
     addCommand: (command) => plugin.addCommand(command),
     removeCommand: (commandId) => plugin.removeCommand(commandId),
-    registerView: (type, creator) => plugin.registerView(type, creator),
+    registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),
     addChild: (component) => plugin.addChild(component),
     removeChild: (component) => plugin.removeChild(component),
   };
 
   const instance = new StyleSettingsRuntime(host);
-  instance.paletteLabHandler = () => void openPaletteLab();
   runtime = instance;
 
   host.registerView(viewType, (leaf) => new StyleSettingsView(leaf, instance));
@@ -181,12 +154,6 @@ function register(plugin: FeatureHost): FeatureRegistration {
     },
   });
 
-  const labCommand = plugin.addCommand({
-    id: "open-palette-lab",
-    name: "打开配色实验室",
-    callback: () => void openPaletteLab(),
-  });
-
   // 先搬旧插件的数据再启动（在 runtime 的 beforeLoad 里），启动失败也不阻塞命令
   void instance.start().catch((error) => {
     console.error("[obplugin] 样式设置初始化失败", error);
@@ -197,11 +164,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
       window.clearTimeout(saveTimer);
       plugin.removeCommand(openCommand.id);
       plugin.removeCommand(viewCommand.id);
-      plugin.removeCommand(labCommand.id);
       modal?.close();
       modal = null;
-      paletteLabModal?.close();
-      paletteLabModal = null;
       instance.stop();
       runtime = null;
       saveHost = null;

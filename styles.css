@@ -1914,7 +1914,8 @@
 
 /* ---------- 样式设置弹窗（上游挂在设置页，这里用 Modal 承载） ---------- */
 .obplugin-style-settings-modal {
-  width: min(880px, 92vw);
+  width: min(1180px, 96vw);
+  height: min(760px, 88vh);
 }
 
 /* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
@@ -1940,8 +1941,47 @@
 
 .obplugin-style-settings-modal .modal-content {
   box-sizing: border-box;
-  height: min(72vh, 720px);
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 左侧：全部 @settings 配置项，独立滚动；右侧：设置后的仿真预览 */
+.obplugin-style-settings-layout {
+  display: grid;
+  grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+.obplugin-style-settings-controls {
+  min-height: 0;
+  padding: var(--size-4-3) var(--size-4-4) var(--size-4-4);
   overflow-y: auto;
+  border-right: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-style-settings-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 左侧紧凑化：设置项间距收紧，长列表也能一屏看到更多 */
+.obplugin-style-settings-controls .setting-item {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-top: 0;
+}
+
+.obplugin-style-settings-controls .style-settings-heading {
+  padding-top: 10px;
+}
+
+.obplugin-style-settings-controls .style-settings-container {
+  padding-left: 14px;
 }
 
 /* 校验提示（缺字段已自动补默认值）：收起成一行，不跟真错误抢视线 */
@@ -1969,347 +2009,24 @@
   word-break: break-word;
 }
 
-/* ---------- 配色实验室 ---------- */
+/* ---------- 样式设置：实时预览（只读，不改主题变量） ---------- */
 .style-settings-import,
-.style-settings-export,
-.obplugin-palette-lab-open {
+.style-settings-export {
   display: inline-block;
   margin-right: 10px;
 }
 
-.modal.obplugin-palette-lab-modal {
-  width: min(1180px, 96vw);
-  height: min(760px, 88vh);
-  background-color: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-palette-lab-modal .modal-content {
-  box-sizing: border-box;
-  height: 100%;
-  padding: 0;
-  overflow: hidden;
-}
-
-.obplugin-palette-lab-layout {
-  display: grid;
-  grid-template-columns: 302px minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-}
-
-/* 左侧：控制栏，独立滚动 */
-.obplugin-palette-lab-side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
-  min-height: 0;
-  padding: var(--size-4-3) var(--size-4-3) var(--size-4-4);
-  overflow-y: auto;
-  border-right: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-}
-
-.obplugin-palette-lab-theme-caption,
-.obplugin-palette-lab-section-title {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.obplugin-palette-lab-theme-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 5px;
-}
-
-.obplugin-palette-lab-theme-name {
-  color: var(--text-normal);
-  font-size: var(--font-ui-small);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.obplugin-palette-lab-theme-row .button {
-  flex: 0 0 auto;
-  padding: 4px 9px;
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-palette-lab-modes {
-  display: flex;
-  gap: var(--size-4-2);
-}
-
-.obplugin-palette-lab-modes button {
-  flex: 1 1 0;
-}
-
-.obplugin-palette-lab-modes button.is-active {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-.obplugin-palette-lab-base {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--size-4-2);
-}
-
-.obplugin-palette-lab-base-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.obplugin-palette-lab-base-swatch {
-  position: relative;
-  height: 44px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  overflow: hidden;
-}
-
-.obplugin-palette-lab-base-name {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-palette-lab-color-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.obplugin-palette-lab-base-hex {
-  color: var(--text-faint);
-  font-family: var(--font-monospace);
-  font-size: 11px;
-}
-
-.obplugin-palette-lab-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-4-2);
-}
-
-.obplugin-palette-lab-actions .button {
-  flex: 1 1 auto;
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-palette-lab-advanced {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background: var(--background-primary);
-}
-
-.obplugin-palette-lab-advanced-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--size-4-2) var(--size-4-3);
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.obplugin-palette-lab-advanced-head::before {
-  content: "›";
-  display: inline-block;
-  margin-right: 6px;
-  transition: transform 120ms ease;
-}
-
-.obplugin-palette-lab-advanced[open] .obplugin-palette-lab-advanced-head::before {
-  transform: rotate(90deg);
-}
-
-.obplugin-palette-lab-advanced-count {
-  margin-left: auto;
-  color: var(--text-faint);
-  font-weight: 400;
-}
-
-.obplugin-palette-lab-advanced-body {
-  padding: 0 var(--size-4-3) var(--size-4-3);
-}
-
-.obplugin-palette-lab-hint {
-  color: var(--text-faint);
-  font-size: 11px;
-  line-height: 1.5;
-  margin-bottom: var(--size-4-2);
-}
-
-.obplugin-palette-lab-targets {
-  max-height: 190px;
-  overflow-y: auto;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-}
-
-.obplugin-palette-lab-color-row {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-  padding: 5px 7px;
-}
-
-.obplugin-palette-lab-color-row + .obplugin-palette-lab-color-row {
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-palette-lab-swatch {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--background-modifier-border-strong);
-  border-radius: 4px;
-}
-
-.obplugin-palette-lab-color-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.obplugin-palette-lab-lock {
-  flex: 0 0 auto;
-  min-width: 42px;
-  padding: 2px 7px;
-  font-size: 11px;
-}
-
-.obplugin-palette-lab-lock.is-locked {
-  color: var(--text-on-accent);
-  background: var(--interactive-accent);
-}
-
-.obplugin-palette-lab-reset {
-  width: 100%;
-  margin-top: var(--size-4-2);
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-palette-lab-empty {
-  color: var(--text-faint);
-  padding: var(--size-4-3);
-}
-
-.obplugin-palette-lab-contrast {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.obplugin-palette-lab-check {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  font-family: var(--font-monospace);
-  font-size: 11px;
-  padding: 4px 8px;
-}
-
-.obplugin-palette-lab-check.is-pass {
-  color: var(--text-success);
-}
-
-.obplugin-palette-lab-check.is-fail {
-  color: var(--text-error);
-}
-
-.obplugin-palette-lab-footer {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--size-4-2);
-  margin-top: auto;
-  padding-top: var(--size-4-2);
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-palette-lab-footer .button {
-  flex: 1 1 0;
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-palette-lab-footer .obplugin-palette-lab-apply {
-  flex-basis: 100%;
-}
-
-.obplugin-palette-lab-status {
-  flex-basis: 100%;
-  color: var(--text-faint);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-/* 右侧：仿真舞台 */
-.obplugin-palette-lab-stage {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.obplugin-palette-lab-stage-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  background: var(--background-secondary);
-}
-
-.obplugin-palette-lab-stage-title {
-  color: var(--text-normal);
-  font-size: var(--font-ui-smaller);
-  font-weight: 600;
-}
-
-.obplugin-palette-lab-stage-tools {
-  display: flex;
-  gap: 6px;
-  overflow: hidden;
-}
-
-.obplugin-palette-lab-stage-tools span {
-  color: var(--text-muted);
-  font-size: 11px;
-  padding: 2px 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  white-space: nowrap;
-}
-
-.obplugin-palette-lab-preview {
-  --obplugin-lab-primary: var(--interactive-accent);
-  --obplugin-lab-accent: var(--text-accent);
-  --obplugin-lab-background: var(--background-primary);
-  --obplugin-lab-text: var(--text-normal);
-  --obplugin-lab-muted: var(--text-muted);
-  --obplugin-lab-faint: var(--text-faint);
-  --obplugin-lab-border: var(--background-modifier-border);
-  --obplugin-lab-surface: var(--background-primary);
-  --obplugin-lab-sidebar: var(--background-secondary);
+.obplugin-style-preview {
+  --obplugin-preview-primary: var(--interactive-accent);
+  --obplugin-preview-accent: var(--text-accent);
+  --obplugin-preview-background: var(--background-primary);
+  --obplugin-preview-text: var(--text-normal);
+  --obplugin-preview-muted: var(--text-muted);
+  --obplugin-preview-faint: var(--text-faint);
+  --obplugin-preview-border: var(--background-modifier-border);
+  --obplugin-preview-surface: var(--background-primary);
+  --obplugin-preview-surface-alt: var(--background-secondary);
+  --obplugin-preview-sidebar: var(--background-secondary);
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -2320,191 +2037,181 @@
   overflow: hidden;
 }
 
-.obplugin-palette-lab-preview-shell {
+.obplugin-style-preview-shell {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-columns: clamp(132px, 24%, 180px) minmax(0, 1fr);
   min-height: 0;
 }
 
-.obplugin-palette-lab-preview-files {
+.obplugin-style-preview-files {
   min-height: 0;
   overflow-y: auto;
   padding: 8px 0;
-  background: var(--obplugin-lab-sidebar);
-  border-right: 1px solid var(--obplugin-lab-border);
-  color: var(--obplugin-lab-text);
+  background: var(--obplugin-preview-sidebar);
+  border-right: 1px solid var(--obplugin-preview-border);
+  color: var(--obplugin-preview-text);
   font-size: 12px;
 }
 
-.obplugin-palette-lab-preview-files-title {
+.obplugin-style-preview-files-title {
   padding: 4px 12px 8px;
-  color: var(--obplugin-lab-faint);
+  color: var(--obplugin-preview-faint);
   font-size: 11px;
   letter-spacing: 0.04em;
 }
 
-.obplugin-palette-lab-file-group {
+.obplugin-style-preview-file-group {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  color: var(--obplugin-lab-muted);
+  color: var(--obplugin-preview-muted);
   font-weight: 600;
 }
 
-.obplugin-palette-lab-file-arrow {
-  color: var(--obplugin-lab-faint);
-}
+.obplugin-style-preview-file-arrow { color: var(--obplugin-preview-faint); }
+.obplugin-style-preview-file-icon { color: var(--obplugin-preview-accent); font-size: 10px; }
 
-.obplugin-palette-lab-file-icon {
-  color: var(--obplugin-lab-accent);
-  font-size: 10px;
-}
-
-.obplugin-palette-lab-file-item {
+.obplugin-style-preview-file-item {
   margin: 1px 6px 1px 20px;
   padding: 4px 8px;
   border-radius: 4px;
-  color: var(--obplugin-lab-muted);
+  color: var(--obplugin-preview-muted);
   cursor: default;
 }
 
-.obplugin-palette-lab-file-item.is-active {
-  color: var(--obplugin-lab-on-primary);
-  background: var(--obplugin-lab-primary);
+.obplugin-style-preview-file-item.is-active {
+  color: var(--obplugin-preview-on-primary, #fff);
+  background: var(--obplugin-preview-primary);
 }
 
-.obplugin-palette-lab-preview-editor {
+.obplugin-style-preview-editor {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--obplugin-lab-background);
+  background: var(--obplugin-preview-background);
 }
 
-.obplugin-palette-lab-preview-tabs {
+.obplugin-style-preview-tabs {
   display: flex;
   gap: 2px;
   padding: 0 12px;
-  border-bottom: 1px solid var(--obplugin-lab-border);
-  background: var(--obplugin-lab-surface);
+  border-bottom: 1px solid var(--obplugin-preview-border);
+  background: var(--obplugin-preview-surface);
 }
 
-.obplugin-palette-lab-preview-tab {
+.obplugin-style-preview-tab {
   padding: 9px 12px;
-  color: var(--obplugin-lab-faint);
+  color: var(--obplugin-preview-faint);
   font-size: 12px;
   border-bottom: 2px solid transparent;
   white-space: nowrap;
 }
 
-.obplugin-palette-lab-preview-tab.is-active {
-  color: var(--obplugin-lab-text);
-  border-bottom-color: var(--obplugin-lab-primary);
+.obplugin-style-preview-tab.is-active {
+  color: var(--obplugin-preview-text);
+  border-bottom-color: var(--obplugin-preview-primary);
 }
 
-.obplugin-palette-lab-preview-doc {
+.obplugin-style-preview-doc {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 22px 32px 36px;
-  color: var(--obplugin-lab-text);
+  padding: 22px 28px 36px;
+  color: var(--obplugin-preview-text);
   font-size: 13px;
 }
 
-.obplugin-palette-lab-doc-crumb {
-  color: var(--obplugin-lab-faint);
+.obplugin-style-preview-doc-crumb {
+  color: var(--obplugin-preview-faint);
   font-size: 11px;
   margin-bottom: 14px;
 }
 
-.obplugin-palette-lab-preview-doc h1,
-.obplugin-palette-lab-preview-doc h2,
-.obplugin-palette-lab-preview-doc h3 {
-  color: var(--obplugin-lab-primary);
+.obplugin-style-preview-doc h1,
+.obplugin-style-preview-doc h2,
+.obplugin-style-preview-doc h3 {
+  color: var(--obplugin-preview-primary);
   margin: 0.9em 0 0.45em;
   line-height: 1.3;
 }
 
-.obplugin-palette-lab-preview-doc h1 {
+.obplugin-style-preview-doc h1 {
   font-size: 1.55em;
-  border-left: 3px solid var(--obplugin-lab-primary);
+  border-left: 3px solid var(--obplugin-preview-primary);
   padding-left: 10px;
 }
-.obplugin-palette-lab-preview-doc h2 { font-size: 1.2em; }
-.obplugin-palette-lab-preview-doc h3 { font-size: 1.05em; }
+.obplugin-style-preview-doc h2 { font-size: 1.2em; }
+.obplugin-style-preview-doc h3 { font-size: 1.05em; }
 
-.obplugin-palette-lab-preview-doc p,
-.obplugin-palette-lab-preview-doc li {
-  line-height: 1.75;
-}
+.obplugin-style-preview-doc p,
+.obplugin-style-preview-doc li { line-height: 1.75; }
 
-.obplugin-palette-lab-preview-doc strong { color: var(--obplugin-lab-text); }
-.obplugin-palette-lab-preview-doc em { color: var(--obplugin-lab-accent); }
+.obplugin-style-preview-doc strong { color: var(--obplugin-preview-text); }
+.obplugin-style-preview-doc em { color: var(--obplugin-preview-accent); }
 
-.obplugin-palette-lab-preview-doc mark {
-  background: var(--obplugin-lab-highlight);
-  color: var(--obplugin-lab-text);
+.obplugin-style-preview-doc mark {
+  background: var(--obplugin-preview-highlight);
+  color: var(--obplugin-preview-text);
   padding: 1px 3px;
   border-radius: 3px;
 }
 
-.obplugin-palette-lab-preview-callout {
+.obplugin-style-preview-callout {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin: 12px 0 18px;
   padding: 11px 14px;
-  border-left: 3px solid var(--obplugin-lab-accent);
+  border-left: 3px solid var(--obplugin-preview-accent);
   border-radius: 4px;
-  background: var(--obplugin-lab-callout);
-  color: var(--obplugin-lab-text);
+  background: var(--obplugin-preview-callout);
+  color: var(--obplugin-preview-text);
 }
 
-.obplugin-palette-lab-callout-icon { color: var(--obplugin-lab-accent); }
+.obplugin-style-preview-callout-icon { color: var(--obplugin-preview-accent); }
 
-.obplugin-palette-lab-preview-outline,
-.obplugin-palette-lab-preview-tasks,
-.obplugin-palette-lab-preview-numbered {
+.obplugin-style-preview-outline,
+.obplugin-style-preview-tasks,
+.obplugin-style-preview-numbered {
   padding-left: 22px;
   margin: 6px 0 12px;
 }
 
-.obplugin-palette-lab-preview-outline li { color: var(--obplugin-lab-muted); }
+.obplugin-style-preview-outline li { color: var(--obplugin-preview-muted); }
 
-.obplugin-palette-lab-preview-tasks { list-style: none; padding-left: 4px; }
-.obplugin-palette-lab-task-check {
+.obplugin-style-preview-tasks { list-style: none; padding-left: 4px; }
+.obplugin-style-preview-task-check {
   display: inline-block;
   width: 18px;
-  color: var(--obplugin-lab-primary);
+  color: var(--obplugin-preview-primary);
 }
 
-.obplugin-palette-lab-preview-numbered li::marker {
-  color: var(--obplugin-lab-accent);
-}
+.obplugin-style-preview-numbered li::marker { color: var(--obplugin-preview-accent); }
 
-.obplugin-palette-lab-preview-code {
+.obplugin-style-preview-code {
   margin-top: 18px;
   padding: 12px 14px;
-  border: 1px solid var(--obplugin-lab-border);
+  border: 1px solid var(--obplugin-preview-border);
   border-radius: 4px;
-  background: var(--obplugin-lab-surface-alt, var(--obplugin-lab-surface));
-  color: var(--obplugin-lab-muted);
+  background: var(--obplugin-preview-surface-alt);
+  color: var(--obplugin-preview-muted);
   font-family: var(--font-monospace);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
 }
 
-.obplugin-palette-lab-code-lang {
-  color: var(--obplugin-lab-faint);
+.obplugin-style-preview-code-lang {
+  color: var(--obplugin-preview-faint);
   font-size: 10px;
   margin-bottom: 6px;
 }
 
 @media (max-width: 760px) {
-  .obplugin-palette-lab-layout { grid-template-columns: 1fr; }
-  .obplugin-palette-lab-side { border-right: 0; border-bottom: 1px solid var(--background-modifier-border); }
-  .obplugin-palette-lab-stage { min-height: 360px; }
+  .obplugin-style-settings-layout { grid-template-columns: 1fr; }
+  .obplugin-style-settings-controls { border-right: 0; border-bottom: 1px solid var(--background-modifier-border); }
+  .obplugin-style-settings-stage { min-height: 360px; }
 }

@@ -13,7 +13,6 @@ export interface PanelHost {
   app: import("obsidian").App;
   getCSSVar(id: string): CssVarValues;
   importValues(values: SettingValues): Promise<void> | void;
-  openPaletteLab(): void;
   rerenderPanels(): void;
 }
 
@@ -175,14 +174,6 @@ export class StyleSettingsPanel {
     }).addEventListener("click", (event) => {
       event.preventDefault();
       new StyleSettingsExportModal(this.host.app, "All settings", this.host.store.values).open();
-    });
-    toolbar.controlEl.createEl("a", {
-      cls: "obplugin-palette-lab-open",
-      text: "配色实验室",
-      href: "#",
-    }).addEventListener("click", (event) => {
-      event.preventDefault();
-      this.host.openPaletteLab();
     });
     toolbar.addSearch((search) => {
       search.setPlaceholder(label("Search settings"));

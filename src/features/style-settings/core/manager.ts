@@ -183,11 +183,22 @@ export class StyleSettingsStore {
   values: SettingValues = {};
   private config: StyleConfig = { settings: {}, gradients: {} };
   private readonly styleTag: HTMLStyleElement;
+  private readonly listeners = new Set<() => void>();
 
   constructor(private readonly host: StyleStoreHost) {
     this.styleTag = document.createElement("style");
     this.styleTag.id = STYLE_TAG_ID;
     document.head.appendChild(this.styleTag);
+  }
+
+  /** 值变化时通知预览等只读消费者；返回取消订阅函数。 */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private notify(): void {
+    for (const listener of this.listeners) listener();
   }
 
   loadValues(values: SettingValues | null | undefined): void {
@@ -206,6 +217,7 @@ export class StyleSettingsStore {
     }
     if (pruned) this.persist();
     this.refresh();
+    this.notify();
   }
 
   get(sectionId: string, settingId: string): SettingValue | undefined {
@@ -255,6 +267,7 @@ export class StyleSettingsStore {
 
   private persist(): void {
     this.host.writeValues({ ...this.values });
+    this.notify();
   }
 
   refreshClasses(): void {
