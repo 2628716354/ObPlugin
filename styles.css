@@ -503,11 +503,31 @@
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-slash-pref-list {
+/* 弹窗固定尺寸：拖拽排序 / 恢复默认 / 全部显示不应让窗口忽大忽小。
+   高度固定后仅列表区滚动，底部操作按钮始终留在原位。 */
+.obplugin-slash-modal {
+  width: min(680px, 92vw);
+  height: min(540px, 80vh);
+  max-height: none;
+}
+.obplugin-slash-modal .modal-content {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.obplugin-slash-modal .obplugin-advanced {
+  flex: 1;
+  min-height: 0;
+}
+
+.obplugin-slash-pref-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   gap: 6px;
-  max-height: 55vh;
+  min-height: 0;
+  max-height: none;
   overflow: auto;
 }
 
@@ -592,6 +612,7 @@
 
 .obplugin-slash-pref-actions {
   display: flex;
+  flex-shrink: 0;
   gap: var(--size-4-2);
 }
 

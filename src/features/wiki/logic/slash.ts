@@ -111,6 +111,17 @@ export function normalizeSlashCommandPrefs(value: unknown): SlashCommandPrefs {
   return { hidden, order };
 }
 
+/**
+ * 把弹窗里的行（含显隐状态）组装成偏好并规整。
+ * 弹窗关闭即保存时走这里，保证存储内容与"全部显示 / 恢复默认 / 拖拽排序"后的界面一致。
+ */
+export function prefsFromRows(rows: { name: WikiCommandName; visible: boolean }[]): SlashCommandPrefs {
+  return normalizeSlashCommandPrefs({
+    hidden: rows.filter((row) => !row.visible).map((row) => row.name),
+    order: rows.map((row) => row.name),
+  });
+}
+
 /** 按用户顺序返回可见命令，供输入框补全菜单使用 */
 export function visibleSlashCommands(prefs: SlashCommandPrefs): SlashCommandInfo[] {
   const result: SlashCommandInfo[] = [];

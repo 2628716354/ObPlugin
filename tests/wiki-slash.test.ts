@@ -3,6 +3,7 @@ import {
   defaultSlashCommandPrefs,
   normalizeSlashCommandPrefs,
   parseSlashCommand,
+  prefsFromRows,
   slashCommandSummary,
   SLASH_COMMANDS,
   visibleSlashCommands,
@@ -86,6 +87,26 @@ describe("斜杠命令显示偏好", () => {
     expect(prefs.hidden).toEqual(["query"]);
     expect(prefs.order).toEqual(["init", "query", "ingest", "explore", "lint"]);
     expect(normalizeSlashCommandPrefs(null)).toEqual(defaultSlashCommandPrefs());
+  });
+
+  it("关闭弹窗时按界面顺序与显隐生成偏好（关闭即保存）", () => {
+    const prefs = prefsFromRows([
+      { name: "lint", visible: true },
+      { name: "query", visible: false },
+      { name: "ingest", visible: true },
+      { name: "explore", visible: true },
+      { name: "init", visible: true },
+    ]);
+    expect(prefs.order).toEqual(["lint", "query", "ingest", "explore", "init"]);
+    expect(prefs.hidden).toEqual(["query"]);
+    // 全显示时 hidden 为空，顺序仍保留拖拽结果
+    expect(prefsFromRows([
+      { name: "init", visible: true },
+      { name: "ingest", visible: true },
+      { name: "query", visible: true },
+      { name: "lint", visible: true },
+      { name: "explore", visible: true },
+    ])).toEqual({ hidden: [], order: ["init", "ingest", "query", "lint", "explore"] });
   });
 
   it("把从未改过顺序的旧默认配置迁到新默认，用户自定义顺序保持不变", () => {

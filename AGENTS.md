@@ -151,7 +151,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / 「回滚最近一次 Wiki 指令」（id 仍为 `rollback-last-ingest`）命令与功能区图标；回滚时额外用 `restoreArchivedNotes()` 把 `moved` 里的素材从 legacy 搬回 raw |
 | `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） || `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
-| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认，保存到 `llm.slashCommands` |
+| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认；**固定宽高**（`.obplugin-slash-modal` + 列表区内部滚动，操作不引起窗口跳动），**关闭即保存**（`onClose` → `persist()` 静默写入 `llm.slashCommands`，无取消/保存按钮，不在 `save()` 里再 `close()` 以免递归） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
 | `src/features/wiki/runtime/` | 运行时管理：`node` Node 抽象 / 路径助手 / 解压校验，`detect` 三来源状态检测（官方 dsh.cmd → 系统 PATH → 自装），`install` 下载与镜像回退 / npm 安装 / 卸载，`launch` 启动参数与握手测试；`runtime.ts` 只 re-export 保持旧 import 路径 |
@@ -186,7 +186,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：提示词（全量目录 + 问题页优先的正文节选，4.5 万字符预算）、JSON 解析（pages / delete）、路径与删除目标校验（纯函数） |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
 | `src/features/wiki/commands/` | 斜杠命令**一文件一命令**：`ingest.ts` / `explore.ts` / `query.ts` / `lint.ts` / `init.ts` 各自持有提示词、执行流程与结果渲染，`index.ts` 的 `COMMAND_RUNNERS` 负责分派；命令通过 `host: LlmChatView` 使用 store/wiki/渲染/状态行/保存等宿主能力，view 只做会话准备与调用。新增命令：在 `commands/` 加文件 → `index.ts` 注册 runner → `logic/slash.ts` 补元数据，不要再往 view 里堆 `if (command.name === ...)` |
-| `src/features/wiki/logic/slash.ts` | `/ingest` `/explore` `/query` `/lint` `/init` 解析与提示（默认顺序即此序，旧默认顺序会自动迁移、用户自定义排序不动；`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序 |
+| `src/features/wiki/logic/slash.ts` | `/ingest` `/explore` `/query` `/lint` `/init` 解析与提示（默认顺序即此序，旧默认顺序会自动迁移、用户自定义排序不动；`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序，`prefsFromRows` 把弹窗行（顺序+显隐）组装成偏好供关闭即保存复用 |
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、frontmatter 属性链接识别与按属性名删除（`findFrontmatterLinks` / `removeFrontmatterKeys` / `stripAuthorLinks`）、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办；`lint(pages?)` 一次读盘返回 issues + pages，`cleanAuthorLinks(pages?)` 扫 wiki/raw/legacy 清掉作者属性链接并返回清理后的页面 |

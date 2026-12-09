@@ -9,6 +9,7 @@ import type { FeatureHost } from "../../../core/feature";
 import {
   defaultSlashCommandPrefs,
   normalizeSlashCommandPrefs,
+  prefsFromRows,
   SLASH_COMMANDS,
   type SlashCommandPrefs,
   type WikiCommandName,
@@ -42,7 +43,7 @@ export class SlashCommandModal extends Modal {
     const root = this.contentEl.createDiv({ cls: "obplugin-advanced" });
     root.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "拖拽左侧手柄调整顺序，点击右侧眼睛切换显示或隐藏；隐藏的命令仍可手动输入完整名称使用。",
+      text: "拖拽左侧手柄调整顺序，点击右侧眼睛切换显示或隐藏；隐藏的命令仍可手动输入完整名称使用。关闭窗口即自动保存。",
     });
 
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
@@ -70,15 +71,14 @@ export class SlashCommandModal extends Modal {
     quick.createEl("button", { text: "恢复默认" }).addEventListener("click", () => {
       this.buildRows(defaultSlashCommandPrefs());
     });
-
-    const actions = root.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
-    actions
-      .createEl("button", { text: "保存", cls: "mod-cta" })
-      .addEventListener("click", () => void this.save());
   }
 
+  /**
+   * 关闭即保存：点 X / Esc / 遮罩都会走到这里。
+   * 用 persist() 而不是原来的 save()，避免 save() 里的 this.close() 造成递归关闭。
+   */
   onClose(): void {
+    void this.persist();
     this.contentEl.empty();
   }
 
@@ -240,15 +240,15 @@ export class SlashCommandModal extends Modal {
     this.animateFrom(before);
   }
 
-  private async save(): Promise<void> {
-    const prefs: SlashCommandPrefs = normalizeSlashCommandPrefs({
-      hidden: this.rows.filter((row) => !row.visible).map((row) => row.name),
-      order: this.rows.map((row) => row.name),
-    });
-    this.plugin.settings.llm.slashCommands = prefs;
-    await this.plugin.saveSettings();
-    this.onSaved();
-    new Notice("斜杠命令设置已保存", 3000);
-    this.close();
+  /** 关闭时把当前顺序与显隐写回设置；静默保存，不再弹「已保存」提示 */
+  private async persist(): Promise<void> {
+    try {
+      this.plugin.settings.llm.slashCommands = prefsFromRows(this.rows);
+      await this.plugin.saveSettings();
+      this.onSaved();
+    } catch (error) {
+      console.error("[obplugin] 保存斜杠命令设置失败", error);
+      new Notice(`保存斜杠命令设置失败：${error instanceof Error ? error.message : String(error)}`, 6000);
+    }
   }
 }
