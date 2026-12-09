@@ -503,31 +503,21 @@
   font-size: var(--font-ui-smaller);
 }
 
-/* 弹窗固定尺寸：拖拽排序 / 恢复默认 / 全部显示不应让窗口忽大忽小。
-   高度固定后仅列表区滚动，底部操作按钮始终留在原位。 */
+/* 弹窗固定外框：拖拽排序 / 恢复默认 / 全部显示时窗口尺寸不变。
+   只固定 .modal 自身，不改 Obsidian 原生 .modal-content 的布局。
+   注意：不要把列表改成 flex:1 的撑满滚动容器——FLIP 拖拽依赖行坐标实时计算，
+   大容器里 insertBefore 会反复触发滚动条与重排，动画会错位且卡顿。 */
 .obplugin-slash-modal {
   width: min(680px, 92vw);
-  height: min(540px, 80vh);
+  height: min(480px, 80vh);
   max-height: none;
-}
-.obplugin-slash-modal .modal-content {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-}
-.obplugin-slash-modal .obplugin-advanced {
-  flex: 1;
-  min-height: 0;
 }
 
 .obplugin-slash-pref-list {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 6px;
-  min-height: 0;
-  max-height: none;
+  max-height: 46vh;
   overflow: auto;
 }
 
@@ -612,7 +602,6 @@
 
 .obplugin-slash-pref-actions {
   display: flex;
-  flex-shrink: 0;
   gap: var(--size-4-2);
 }
 

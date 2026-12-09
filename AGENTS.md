@@ -151,7 +151,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/save.ts` | 保存：统一入口 `saveExport`（Vault 相对 / 本地绝对 / 系统另存为）；目录逐级创建、同名覆盖或加序号；本地文件异步写入 |
 | `src/features/wiki/index.ts` | 注册对话视图、`open-llm-chat` / 「回滚最近一次 Wiki 指令」（id 仍为 `rollback-last-ingest`）命令与功能区图标；回滚时额外用 `restoreArchivedNotes()` 把 `moved` 里的素材从 legacy 搬回 raw |
 | `src/features/wiki/settings-card.ts` | 「Wiki 维护」主设置卡片（服务商 + API Key + 全局设置（含 Wiki 根目录/标签/斜杠命令入口）+ ACP 运行时） || `src/features/wiki/ui/advanced-settings-modal.ts` | 高级设置二级弹窗（协议/地址/模型/采样/系统提示词） |
-| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认；**固定宽高**（`.obplugin-slash-modal` + 列表区内部滚动，操作不引起窗口跳动），**关闭即保存**（`onClose` → `persist()` 静默写入 `llm.slashCommands`，无取消/保存按钮，不在 `save()` 里再 `close()` 以免递归） |
+| `src/features/wiki/ui/slash-command-modal.ts` | 全局设置里的斜杠命令二级弹窗：左侧手柄拖拽排序（dragover 时实时把行移到预测位置，FLIP 平滑过渡，键盘 ↑↓ 兜底）、右侧眼睛切换显示/隐藏、全部显示/恢复默认；**只固定外框**（`.obplugin-slash-modal` 设 width/height，**不要**把列表改成 `flex:1` + `min-height:0` 的撑满滚动容器——FLIP 拖拽依赖行坐标实时计算会导致错位与卡顿），**关闭即保存**（`onClose` → `persist()` 静默写入 `llm.slashCommands`，无取消/保存按钮，不在 `save()` 里再 `close()` 以免递归） |
 | `src/features/wiki/runtime/agent.ts` | ACP 运行时纯逻辑：运行时目录、平台资源、镜像地址、Node/dsh 配置、环境变量构建 |
 | `src/features/wiki/runtime/download.ts` | 分块下载器：重定向、镜像回退、进度回调、取消 |
 | `src/features/wiki/runtime/` | 运行时管理：`node` Node 抽象 / 路径助手 / 解压校验，`detect` 三来源状态检测（官方 dsh.cmd → 系统 PATH → 自装），`install` 下载与镜像回退 / npm 安装 / 卸载，`launch` 启动参数与握手测试；`runtime.ts` 只 re-export 保持旧 import 路径 |
