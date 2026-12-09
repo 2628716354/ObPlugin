@@ -56,17 +56,15 @@ export class StyleSettingsModal extends Modal {
   }
 
   private updatePreview(): void {
-    this.preview?.update(
-      this.sections,
-      this.runtime.store.values,
-      (id) => this.runtime.getCSSVar(id).current,
-    );
+    // 预览用真实 CSS 变量，值变了浏览器自动重绘；这里只更新预览标题。
+    this.preview?.update(this.sections);
   }
 
   onClose(): void {
     this.runtime.unregisterPanel(this);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.preview?.destroy();
     this.panel = null;
     this.preview = null;
     this.contentEl.empty();

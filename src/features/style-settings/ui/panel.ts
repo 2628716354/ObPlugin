@@ -36,12 +36,13 @@ function buildTree(section: StyleSection): TreeNode {
     type: SettingType.HEADING,
     title: section.name,
     level: 0,
-    collapsed: section.collapsed ?? true,
+    // 默认展开：主题声明的 collapsed 只是次要参考，用户打开面板就要看到配置项。
+    collapsed: false,
     resetFn: () => {
       // 由渲染层注入，避免纯树结构依赖 store
     },
   };
-  const root: TreeNode = { setting: rootSetting, children: [], collapsed: rootSetting.collapsed ?? true };
+  const root: TreeNode = { setting: rootSetting, children: [], collapsed: false };
   let current = root;
 
   for (const setting of section.settings) {
@@ -54,7 +55,7 @@ function buildTree(section: StyleSection): TreeNode {
       setting,
       children: [],
       parent: current,
-      collapsed: (setting as Heading).collapsed ?? true,
+      collapsed: false,
     };
     const currentLevel = headingLevel(current.setting);
     if (level > currentLevel) {
@@ -189,7 +190,7 @@ export class StyleSettingsPanel {
 
   private applyFilter(node: TreeNode): number {
     if (!this.filterText) {
-      node.collapsed = this.collapsedState.get(this.nodeKey(node)) ?? (node.setting as Heading).collapsed ?? true;
+      node.collapsed = this.collapsedState.get(this.nodeKey(node)) ?? false;
       for (const child of node.children) this.applyFilter(child);
       return node.children.length;
     }
