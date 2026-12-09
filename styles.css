@@ -1861,8 +1861,42 @@
   width: min(880px, 92vw);
 }
 
+/* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
+   叠在一起（能看到两页文字互相穿透）；用双类名压过 `.modal` 的背景声明 */
+.modal.obplugin-style-settings-modal {
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: var(--shadow-l);
+}
+
 .obplugin-style-settings-modal .modal-content {
   max-height: min(72vh, 720px);
   overflow-y: auto;
 }
+
+/* 校验提示（缺字段已自动补默认值）：收起成一行，不跟真错误抢视线 */
+.style-settings-warnings {
+  font-size: 13px;
+  background: var(--background-secondary);
+  border-left: 3px solid var(--text-warning);
+  border-radius: 6px;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+  padding: 8px 10px;
+}
+
+.style-settings-warnings-summary {
+  color: var(--text-warning);
+  cursor: pointer;
+  user-select: none;
+}
+
+.style-settings-warning {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 4px 0 0 8px;
+  word-break: break-word;
+}
+
 

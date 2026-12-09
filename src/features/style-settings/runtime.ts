@@ -261,9 +261,11 @@ export class StyleSettingsRuntime implements CSSSettingsPlugin {
     if (!match?.length) return;
 
     do {
-      const nameMatch = text.match(nameRegExp);
+      // 名字要取「当前这块」的 name：上游用的是整张样式表的第一个 name:，
+      // 一个 CSS 文件里有多个 @settings 块时，报错会挂到别的主题名下
+      const nameMatch = match[1].match(nameRegExp) ?? text.match(nameRegExp);
       if (!nameMatch) continue;
-      const name = nameMatch[1];
+      const name = nameMatch[1].trim();
 
       try {
         const result = this.parseCSSSettings(match[1].trim(), name);
@@ -275,12 +277,13 @@ export class StyleSettingsRuntime implements CSSSettingsPlugin {
               this.errorList.push({
                 name,
                 error: `[${warning.code}] ${warning.message}`,
+                severity: "warning",
               });
             }
           }
         }
       } catch (error) {
-        this.errorList.push({ name, error: `${error}` });
+        this.errorList.push({ name, error: `${error}`, severity: "error" });
       }
     } while ((match = settingRegExp.exec(text)) !== null);
   }

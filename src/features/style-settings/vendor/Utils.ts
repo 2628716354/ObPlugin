@@ -4,7 +4,19 @@ import Pickr from '@simonwep/pickr';
 
 export const settingRegExp = /\/\*!?\s*@settings[\r\n]+?([\s\S]+?)\*\//g;
 export const nameRegExp = /^name:\s*(.+)$/m;
-export type ErrorList = Array<{ name: string; error: string }>;
+/**
+ * 解析/校验问题清单。
+ *
+ * 上游只有一种（一律当错误红框）。这里加 `severity`：
+ * - `error`：YAML 语法错、整块读不出来 —— 真的需要用户去改 CSS；
+ * - `warning`：字段缺失但已自动补默认值（如 allowEmpty）—— 主题作者的事，
+ *   面板里不该拿红框糊一脸，收进可折叠的提示条。
+ */
+export type ErrorList = Array<{
+	name: string;
+	error: string;
+	severity?: 'error' | 'warning';
+}>;
 
 export function getTitle<T extends Meta>(config: T): string {
 	if (lang) {
