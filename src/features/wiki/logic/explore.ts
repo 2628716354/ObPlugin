@@ -22,13 +22,24 @@ export interface ExploreEssay {
   body: string;
 }
 
+/** 已有 Wiki 页面（随机选题时的出发点） */
+export interface WikiTopic {
+  title: string;
+  tags?: string[];
+}
+
 export interface ExplorePromptOptions {
   /** 用户指定主题；空串表示随机 */
   topic: string;
   /** 已写过的短篇标题，随机选题时用于避重 */
   avoidTitles: string[];
   at: number;
+  /** 已有 Wiki 页面；随机选题时从这些页面延伸，而不是凭空造一个新话题 */
+  wikiTopics?: WikiTopic[];
 }
+
+/** 塞进提示词的 Wiki 页面上限，避免长 Wiki 挤占预算 */
+export const MAX_WIKI_TOPICS = 40;
 
 export interface ExploreQA {
   question: string;
@@ -57,14 +68,53 @@ function clipBody(body: string): string {
     : body;
 }
 
+/** 把 Wiki 页面列表压成提示词里的候选清单（去重、截断、最多 3 个标签） */
+export function formatWikiTopics(topics: WikiTopic[], limit = MAX_WIKI_TOPICS): string[] {
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const item of topics) {
+    const title = item.title.trim();
+    if (!title || seen.has(title)) continue;
+    seen.add(title);
+    const tags = (item.tags ?? [])
+      .map((tag) => tag.trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    lines.push(tags.length > 0 ? `- ${title}（标签：${tags.join("、")}）` : `- ${title}`);
+    if (lines.length >= limit) break;
+  }
+  return lines;
+}
+
 export function buildExplorePrompt(options: ExplorePromptOptions): string {
   const topic = options.topic.trim();
+  const allTopics = options.wikiTopics ?? [];
+  const wikiTopics = formatWikiTopics(allTopics);
+  // 只有真的因为条数上限被截断才提示「其余略」，去重不算截断
+  const uniqueCount = new Set(
+    allTopics.map((item) => item.title.trim()).filter(Boolean),
+  ).size;
+  const trimmedHint = wikiTopics.length < uniqueCount ? "，其余略" : "";
+  const topicLines = topic
+    ? [`主题：${topic}`]
+    : wikiTopics.length > 0
+      ? [
+          "主题：请从下面这些「已有 Wiki 页面」里挑一个（或把两三个关系密切的页面串起来）做一次延伸探索，不要另起一个跟这些页面无关的全新话题。",
+          "- 优先挑只有雏形、缺关键解释的页面；把几个页面串起来时，讲清它们之间被忽略的联系。",
+          "- 正文第一段先用一句话点明出发点，例如「我们在《X》里记过它，但 Y 一直没讲透」。",
+          "- 已有页面只是跳板：正文必须写出页面里没有的新知识，不要复述笔记里已有的段落。",
+          "",
+          `可选的已有 Wiki 页面（共 ${wikiTopics.length} 个${trimmedHint}）：`,
+          ...wikiTopics,
+        ]
+      : [
+          "主题：请你自己随机挑一个具体、有趣且值得了解的主题。可以从科学、历史、技术、生活、心理、经济、艺术中任选，避免过于宽泛；这是一次随机探索，尽量选读者平时不太会主动去查的东西。",
+        ];
+
   const lines = [
     "你是一位擅长把复杂事物讲清楚的科普作者。请为一位好奇的读者写一篇中文探索短篇。",
     "",
-    topic
-      ? `主题：${topic}`
-      : "主题：请你自己随机挑一个具体、有趣且值得了解的主题。可以从科学、历史、技术、生活、心理、经济、艺术中任选，避免过于宽泛；这是一次随机探索，尽量选读者平时不太会主动去查的东西。",
+    ...topicLines,
     "",
     "写作要求：",
     "- 通俗易懂，像给聪明的中学生讲明白一件事；先讲清它是什么，再讲清它为什么值得知道。",
@@ -111,13 +161,15 @@ export function renderExploreNote(essay: ExploreEssay, topic: string, at: number
   ].join("\n");
 }
 
-/** 短篇文件名：日期 + 时间 + 标题 slug，便于按时间排序且不会撞主题 */
+/**
+ * 短篇文件名：`YYYYMMDD-标题.md`。
+ * 只精确到天：一天写多篇时按标题区分，重名由调用方追加 `-1` / `-2` 后缀；
+ * 具体生成时间记在正文的「生成于」里，文件名保持短、好读。
+ */
 export function exploreDraftFileName(title: string, at: number): string {
   const date = new Date(at);
   const pad = (value: number): string => value.toString().padStart(2, "0");
-  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(
-    date.getHours(),
-  )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
   return `${stamp}-${slugifyTitle(title, "探索")}.md`;
 }
 

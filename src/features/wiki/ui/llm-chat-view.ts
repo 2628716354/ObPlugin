@@ -135,6 +135,9 @@ export class LlmChatView extends ItemView {
   private pendingText = "";
   private pendingSince = 0;
   private pendingTimer: number | null = null;
+  /** 进度事件合帧用：ACP 一秒可能推上百条状态，不能每条都写 DOM + 触发一次滚动布局 */
+  private pendingFrame: number | null = null;
+  private pendingLabel = "";
   private pendingEl: HTMLElement | null = null;
   acp: AcpController | null = null;
   acpControllers = new Map<string, AcpController>();
@@ -655,6 +658,7 @@ export class LlmChatView extends ItemView {
 
     container.empty();
     this.pendingEl = null;
+    this.pendingLabel = "";
     const session = this.store.active();
     if (!session || session.messages.length === 0) {
       container.createDiv({
@@ -682,18 +686,46 @@ export class LlmChatView extends ItemView {
       this.pendingText = text;
       this.pendingSince = Date.now();
     }
-    this.renderPending();
+    // 进度事件一秒可能上百条：首次立即画出来，之后合并成 ~8fps
+    if (!this.pendingEl || !this.pendingEl.isConnected) this.renderPending();
+    else this.schedulePendingRender();
     if (this.pendingTimer === null) {
       this.pendingTimer = window.setInterval(() => this.renderPending(), 1000);
     }
   }
 
+  /** 只改状态文本、不重置计时：用于「已收到 N 字」这类高频进度 */
+  updatePendingText(text: string): void {
+    if (!text || text === this.pendingText) return;
+    this.pendingText = text;
+    if (!this.pendingEl || !this.pendingEl.isConnected) this.renderPending();
+    else this.schedulePendingRender();
+  }
+
+  /**
+   * 合并高频状态刷新。
+   * 每条进度都写 DOM + 读一次 scrollHeight（强制布局）会让长会话明显卡顿，
+   * 尤其 ACP 代理执行工具时状态变化非常密集。
+   */
+  private schedulePendingRender(): void {
+    if (this.pendingFrame !== null) return;
+    this.pendingFrame = window.setTimeout(() => {
+      this.pendingFrame = null;
+      this.renderPending();
+    }, 120);
+  }
+
   clearPending(): void {
     this.pendingText = "";
     this.pendingSince = 0;
+    this.pendingLabel = "";
     if (this.pendingTimer !== null) {
       window.clearInterval(this.pendingTimer);
       this.pendingTimer = null;
+    }
+    if (this.pendingFrame !== null) {
+      window.clearTimeout(this.pendingFrame);
+      this.pendingFrame = null;
     }
     this.pendingEl?.remove();
     this.pendingEl = null;
@@ -705,15 +737,21 @@ export class LlmChatView extends ItemView {
     if (!this.pendingText) {
       this.pendingEl?.remove();
       this.pendingEl = null;
+      this.pendingLabel = "";
       return;
     }
     if (!this.pendingEl || !this.pendingEl.isConnected) {
       this.pendingEl = container.createDiv({ cls: "obplugin-chat-pending" });
+      this.pendingLabel = "";
     } else if (this.pendingEl.parentElement !== container) {
       container.appendChild(this.pendingEl);
     }
     const seconds = this.pendingSince ? Math.round((Date.now() - this.pendingSince) / 1000) : 0;
-    this.pendingEl.setText(`⏳ ${this.pendingText}（${seconds}s）`);
+    const label = `⏳ ${this.pendingText}（${seconds}s）`;
+    // 文本没变就不要碰 DOM，更不要为了滚动去读 scrollHeight
+    if (label === this.pendingLabel) return;
+    this.pendingLabel = label;
+    this.pendingEl.setText(label);
     this.scrollToBottom();
   }
 
@@ -1198,6 +1236,7 @@ export class LlmChatView extends ItemView {
     backendId = this.currentBackendId(),
     onProgress?: (status: string) => void,
     maxTokens?: number,
+    onChars?: (chars: number) => void,
   ): Promise<string> {
     const llm = this.plugin.settings.llm;
     const backend = parseBackendId(backendId);
@@ -1207,7 +1246,7 @@ export class LlmChatView extends ItemView {
 
     let text = "";
     if (backend.kind === "acp") {
-      text = await this.collectAcpSummary(backend.id, prompt, onProgress, signal);
+      text = await this.collectAcpSummary(backend.id, prompt, onProgress, signal, onChars);
     } else {
       const preset = isPreset(backend.id) ? backend.id : llm.preset;
       const api = resolveApiBackend(llm, preset);
@@ -1229,8 +1268,11 @@ export class LlmChatView extends ItemView {
           maxTokens: maxTokens ?? Math.min(llm.maxTokens, 4096),
           signal,
         })) {
-          if (event.type === "text") text += event.text;
-          else if (event.type === "error") throw new Error(event.message);
+          if (event.type === "text") {
+            text += event.text;
+            // 让界面能显示「已收到 N 字」，长时间无输出时用户不会以为卡死
+            onChars?.(text.length);
+          } else if (event.type === "error") throw new Error(event.message);
         }
       } catch (error) {
         // 主动 abort 会以 AbortError 结束，统一换成「取消」语义
@@ -1247,6 +1289,7 @@ export class LlmChatView extends ItemView {
     prompt: string,
     onProgress?: (status: string) => void,
     signal?: AbortSignal,
+    onChars?: (chars: number) => void,
   ): Promise<string> {
     let controller = this.acpControllers.get(runtimeId);
     if (!controller) {
@@ -1264,6 +1307,7 @@ export class LlmChatView extends ItemView {
           if (content && content.type === "text" && typeof content.text === "string") {
             if (!text) onProgress?.("正在生成内容");
             text += content.text;
+            onChars?.(text.length);
           }
           continue;
         }

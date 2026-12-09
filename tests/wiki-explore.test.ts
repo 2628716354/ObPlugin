@@ -8,6 +8,7 @@ import {
   cloneExploreMeta,
   EXPLORE_REVIEW_MARKER,
   exploreDraftFileName,
+  formatWikiTopics,
   MAX_EXPLORE_QUESTIONS,
   normalizeExploreMeta,
   parseExploreEssay,
@@ -40,6 +41,50 @@ describe("/explore 短篇生成", () => {
     expect(random).toContain("熵增、海洋");
   });
 
+  it("随机主题优先从已有 Wiki 页面延伸，没有 Wiki 内容才退回自由随机", () => {
+    const grounded = buildExplorePrompt({
+      topic: "",
+      avoidTitles: [],
+      at: AT,
+      wikiTopics: [
+        { title: "瑞利散射", tags: ["物理", "光学"] },
+        { title: "潮汐锁定" },
+        { title: "  瑞利散射  " },
+      ],
+    });
+    expect(grounded).toContain("已有 Wiki 页面（共 2 个）");
+    expect(grounded).toContain("- 瑞利散射（标签：物理、光学）");
+    expect(grounded).toContain("- 潮汐锁定");
+    expect(grounded).not.toContain("随机挑一个");
+    expect(grounded).toContain("正文必须写出页面里没有的新知识");
+
+    const fallback = buildExplorePrompt({ topic: "", avoidTitles: [], at: AT, wikiTopics: [] });
+    expect(fallback).toContain("随机挑一个");
+
+    // 指定主题时不带候选清单，避免提示词被无关内容撑大
+    const specified = buildExplorePrompt({
+      topic: "熵",
+      avoidTitles: [],
+      at: AT,
+      wikiTopics: [{ title: "瑞利散射" }],
+    });
+    expect(specified).not.toContain("已有 Wiki 页面");
+  });
+
+  it("候选清单去重、限制条数与每页标签数", () => {
+    const lines = formatWikiTopics(
+      [
+        { title: "A", tags: ["t1", "t2", "t3", "t4"] },
+        { title: "A" },
+        { title: "B" },
+        { title: "C" },
+      ],
+      2,
+    );
+    expect(lines).toEqual(["- A（标签：t1、t2、t3）", "- B"]);
+    expect(formatWikiTopics([{ title: "  " }])).toEqual([]);
+  });
+
   it("解析一级标题与正文，兼容代码围栏", () => {
     const essay = parseExploreEssay("# 为什么天空是蓝的\n\n因为瑞利散射。", "光");
     expect(essay).toEqual({ title: "为什么天空是蓝的", body: "因为瑞利散射。" });
@@ -61,9 +106,7 @@ describe("/explore 短篇生成", () => {
     expect(note).toContain("2026-12-08 17:45");
     expect(note).toContain("月球引力。");
 
-    expect(exploreDraftFileName("为什么天空是蓝的？", AT)).toBe(
-      "20261208-174530-为什么天空是蓝的.md",
-    );
+    expect(exploreDraftFileName("为什么天空是蓝的？", AT)).toBe("20261208-为什么天空是蓝的.md");
   });
 });
 

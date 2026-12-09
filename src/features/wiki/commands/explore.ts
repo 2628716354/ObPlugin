@@ -57,11 +57,20 @@ export async function runExplore(host: LlmChatView, session: ChatSession, arg: s
     try {
       await host.wiki.ensure();
       const avoidTitles = await host.wiki.listDraftTitles();
-      host.setPending("正在创作短篇");
+      // 随机探索要从已有 Wiki 内容出发：只读 metadataCache，不逐篇读文件
+      const wikiTopics = topic ? [] : await host.wiki.listPageTopics();
+      host.setPending(
+        !topic && wikiTopics.length === 0
+          ? "正在创作短篇（Wiki 还没有页面，本次自由选题）"
+          : "正在创作短篇",
+      );
       const raw = await host.requestText(
-        buildExplorePrompt({ topic, avoidTitles, at: Date.now() }),
+        buildExplorePrompt({ topic, avoidTitles, at: Date.now(), wikiTopics }),
         host.currentBackendId(),
         (status) => host.setPending(status),
+        undefined,
+        // 生成过程通常几十秒，显示已收到的字数，避免界面看起来像卡死
+        (chars) => host.updatePendingText(`正在创作短篇 · 已收到 ${chars} 字`),
       );
       host.assertActive();
       if (!raw.trim()) throw new Error("模型没有返回短篇内容");
@@ -78,7 +87,14 @@ export async function runExplore(host: LlmChatView, session: ChatSession, arg: s
         );
         suffix += 1;
       }
-      await host.wiki.writeDraft(path, renderExploreNote(essay, topic, at));
+      await host.wiki.writeDraft(
+        path,
+        renderExploreNote(
+          essay,
+          topic || (wikiTopics.length > 0 ? "随机探索（从已有 Wiki 延伸）" : ""),
+          at,
+        ),
+      );
       await host.wiki.appendLog("explore", `${essay.title} → ${path}`);
 
       progress.explore = { path, title: essay.title, rounds: [], written: 0 };

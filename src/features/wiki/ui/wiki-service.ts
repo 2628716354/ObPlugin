@@ -5,6 +5,7 @@
  */
 import { App, TFile } from "obsidian";
 import { initWiki, type WikiIO, type WikiInitResult } from "../logic/scaffold";
+import type { WikiTopic } from "../logic/explore";
 import { renderIndex } from "../logic/indexgen";
 import { appendLogContent, formatLogEntry, type WikiLogKind } from "../logic/log";
 import { lintWiki, formatLintReport, type LintIssue } from "../logic/lint";
@@ -98,6 +99,26 @@ export class WikiService {
     const base = wikiDir(this.root(), "drafts");
     const files = await this.listMarkdown(base, 0);
     return files.map(titleFromPath).sort((a, b) => a.localeCompare(b, "zh-CN"));
+  }
+
+  /**
+   * `<wikiRoot>/wiki` 下页面的标题与标签，供 `/explore` 随机选题时当出发点。
+   * 走 metadataCache 取一级标题与 frontmatter 标签，不逐篇读文件——大 Wiki 也不会卡界面。
+   */
+  async listPageTopics(): Promise<WikiTopic[]> {
+    const base = wikiDir(this.root(), "wiki");
+    const paths = await this.listMarkdown(base, 0);
+    const topics: WikiTopic[] = [];
+    for (const path of paths) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
+      const heading = cache?.headings?.find((item) => item.level === 1)?.heading?.trim();
+      topics.push({
+        title: heading || titleFromPath(path),
+        tags: readCacheTags(cache?.frontmatter),
+      });
+    }
+    return topics;
   }
 
   /** 校验短篇路径必须位于 `<wikiRoot>/drafts` 且以 .md 结尾 */
@@ -316,4 +337,12 @@ export class WikiService {
 function detectTitle(path: string, content: string): string {
   const match = content.match(/^\s*#\s+(.+?)\s*$/m);
   return match ? match[1].trim() : titleFromPath(path);
+}
+
+/** frontmatter.tags 可能是数组，也可能是逗号 / 空格分隔的字符串，统一成字符串数组 */
+function readCacheTags(frontmatter: Record<string, unknown> | undefined): string[] {
+  const raw = frontmatter?.tags;
+  if (Array.isArray(raw)) return raw.filter((tag): tag is string => typeof tag === "string");
+  if (typeof raw === "string") return raw.split(/[,\s，、]+/).filter(Boolean);
+  return [];
 }
