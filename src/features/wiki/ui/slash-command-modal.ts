@@ -47,6 +47,8 @@ export class SlashCommandModal extends Modal {
 
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
     new SortableList(this.listEl, {
+      // 整行都可拖（更宽容），但眼睛按钮仍保持点击切换
+      ignoreSelector: ".obplugin-slash-eye",
       onReorder: (keys) => {
         const byKey = new Map(this.rows.map((row) => [row.name, row] as const));
         this.rows.length = 0;
@@ -89,7 +91,8 @@ export class SlashCommandModal extends Modal {
 
   private addRow(name: WikiCommandName, usage: string, description: string, visible: boolean): void {
     const row = this.listEl.createDiv({
-      cls: "obplugin-slash-pref-row obplugin-sort-row",
+      // 整行也是拖拽手柄；眼睛按钮由 ignoreSelector 排除
+      cls: "obplugin-slash-pref-row obplugin-sort-row obplugin-sort-handle",
       attr: { "data-sort-key": name },
     });
     const item: CommandRow = { name, el: row, visible };

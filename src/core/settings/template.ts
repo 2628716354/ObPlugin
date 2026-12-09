@@ -118,7 +118,7 @@ export function buildTemplate(features: FeatureCard[]): string {
   const cards = features
     .map(
       (feature) => `
-  <div class="obplugin-feature-block" x-show="isFeatureOn('${feature.id}')">
+  <div class="obplugin-feature-block" data-feature-id="${feature.id}" x-show="isFeatureOn('${feature.id}')">
 ${feature.html}
   </div>`,
     )

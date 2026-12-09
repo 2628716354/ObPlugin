@@ -87,6 +87,7 @@ interface SettingsState {
   featureEnabled: Record<string, boolean>;
   $watch?(path: string, callback: (value: boolean) => void): void;
   $refs?: Record<string, HTMLElement>;
+  $root?: HTMLElement;
   $nextTick?(callback: () => void): void;
   init(): void;
   check(): Promise<void>;
@@ -732,12 +733,23 @@ export class ObPluginSettingTab extends PluginSettingTab {
       /** 手柄点击落进 label 时不要连带切换开关 */
       noop(): void {},
 
-      /** 拖拽结束：同步 Alpine 列表顺序并写回设置；不重载卡片，等下次打开设置面板生效 */
+      /** 拖拽结束：同步菜单顺序、即时重排设置卡片并写回设置 */
       onFeatureReorder(this: SettingsState, keys: string[]): void {
         const order = normalizeFeatureOrder(keys);
         this.featureItems = orderFeatures(this.featureItems, order);
         plugin.settings.featureOrder = order;
         void plugin.saveSettings();
+
+        // 卡片由各功能自己的 settingsCard() 提供，这里只按 id 调整 DOM 顺序，
+        // 不重建 DOM：Alpine 的 x-show / x-model 绑定与开关状态都原样保留。
+        const root = this.$root;
+        if (!root) return;
+        for (const id of order) {
+          const block = root.querySelector<HTMLElement>(
+            `.obplugin-feature-block[data-feature-id="${id}"]`,
+          );
+          if (block) root.appendChild(block);
+        }
       },
     };
   }
