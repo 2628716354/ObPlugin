@@ -249,13 +249,20 @@ function tagSettings(value: unknown): LLMTagSettings {
   };
 }
 
-/** 样式设置值只接受标量；具体键是否仍存在由功能侧的 CSS 解析结果决定 */
+/**
+ * 样式设置值只接受标量；具体键是否仍存在由功能侧的 CSS 解析结果决定。
+ *
+ * 键格式固定为 `sectionId@@settingId`（与上游 Style Settings 一致，
+ * 主题颜色另加 `@@light` / `@@dark` 修饰）。v1.35.0 曾用 `config/setting/theme`
+ * 结构存过一批自研实现的值，那批键在新实现里读不到，这里直接丢掉。
+ */
 function styleSettings(value: unknown): StyleSettingsModuleSettings {
   const data = record(value);
   const raw = record(data.values);
   const values: Record<string, string | number | boolean> = {};
   for (const [key, item] of Object.entries(raw)) {
     if (!key.trim()) continue;
+    if (!key.includes("@@")) continue;
     const valid =
       typeof item === "string" ||
       typeof item === "boolean" ||

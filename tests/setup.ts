@@ -6,3 +6,16 @@ const globalObject = globalThis as unknown as { window?: unknown };
 if (typeof globalObject.window === "undefined") {
   globalObject.window = globalThis;
 }
+
+// 样式设置复刻自上游，其 lang 探测会读 window.localStorage（Node 下没有）
+const storageHost = globalThis as unknown as { localStorage?: Storage };
+if (typeof storageHost.localStorage === "undefined") {
+  storageHost.localStorage = {
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+    clear: () => undefined,
+    key: () => null,
+    length: 0,
+  } as unknown as Storage;
+}

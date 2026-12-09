@@ -188,10 +188,17 @@ describe("normalizeSettings", () => {
 
     const saved = normalizeSettings({
       styleSettings: {
-        values: { "demo/font": "Arial", "demo/x": null, "": 1, "demo/n": 12 },
+        values: {
+          "demo@@font": "Arial",
+          "demo@@x": null,
+          "": 1,
+          "demo@@n": 12,
+          // v1.35.0 自研实现留下的旧键（没有 @@），新实现读不到，直接丢弃
+          "demo/font": "Old",
+        },
       },
     });
-    expect(saved.styleSettings.values).toEqual({ "demo/font": "Arial", "demo/n": 12 });
+    expect(saved.styleSettings.values).toEqual({ "demo@@font": "Arial", "demo@@n": 12 });
     expect(normalizeSettings(null).styleSettings.values).not.toBe(fresh.styleSettings.values);
   });
 
