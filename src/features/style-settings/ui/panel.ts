@@ -54,6 +54,7 @@ export class StyleSettingsPanel {
   private issues: StyleIssue[] = [];
   private filterText = "";
   private bodyEl: HTMLElement | null = null;
+  private rendered = false;
   private renderFrame = 0;
   private readonly collapsedState = new Map<string, boolean>();
 
@@ -65,6 +66,12 @@ export class StyleSettingsPanel {
   setSettings(sections: StyleSection[], issues: StyleIssue[]): void {
     this.sections = sections;
     this.issues = issues;
+    // 首次渲染必须同步完成：交给下一帧的话，一旦这一帧没跑到（弹窗被立刻关掉 /
+    // 重复打开等边角情况）就会留下一个永远空白的面板。
+    if (!this.rendered) {
+      this.render();
+      return;
+    }
     this.scheduleRender();
   }
 
@@ -72,13 +79,17 @@ export class StyleSettingsPanel {
     this.scheduleRender();
   }
 
-  /**
-   * 一帧内只重排一次：弹窗刚打开时先让外壳与右侧预览绘制出来，
-   * 列表放到下一帧再填，避免「点开卡片后整窗空白几百毫秒」。
-   */
+  /** 已经渲染过时，后续更新合并到下一帧，避免阻塞点击等交互回调。 */
   private scheduleRender(): void {
     if (this.renderFrame) return;
-    this.renderFrame = window.requestAnimationFrame(() => {
+    // 必须用面板自己所在窗口的 rAF：弹窗开在 popout 时，主窗口可能被遮挡而暂停
+    // 渲染，挂在主窗口上的回调就永远不跑（表现为整个面板空白）。
+    const win = this.containerEl.ownerDocument.defaultView;
+    if (!win) {
+      this.render();
+      return;
+    }
+    this.renderFrame = win.requestAnimationFrame(() => {
       this.renderFrame = 0;
       this.render();
     });
@@ -86,11 +97,16 @@ export class StyleSettingsPanel {
 
   /** 弹窗关闭时调用：撤销未执行的重渲染，避免往已销毁的 DOM 里写。 */
   dispose(): void {
-    if (this.renderFrame) window.cancelAnimationFrame(this.renderFrame);
+    if (this.renderFrame) {
+      const win = this.containerEl.ownerDocument.defaultView;
+      win?.cancelAnimationFrame(this.renderFrame);
+    }
     this.renderFrame = 0;
+    this.rendered = false;
   }
 
   private render(): void {
+    this.rendered = true;
     this.containerEl.empty();
     this.bodyEl = null;
     this.renderIssues();
@@ -117,7 +133,7 @@ export class StyleSettingsPanel {
     list.empty();
     // 先在离屏节点里拼好再一次性挂上：几百个控件逐个 append 到已上屏的滚动区，
     // 每加一个都会触发一次样式重算，打开弹窗时肉眼可见地卡。
-    const staging = document.createElement("div");
+    const staging = this.containerEl.ownerDocument.createElement("div");
     if (this.filterText) {
       this.renderSearchResults(staging);
     } else {

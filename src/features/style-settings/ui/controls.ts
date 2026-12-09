@@ -133,7 +133,8 @@ function createPicker(
   });
   picker.on("cancel", (instance: Pickr) => instance.hide());
   picker.on("show", () => {
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+    const win = anchor.ownerDocument.defaultView ?? window;
+    win.requestAnimationFrame(() => win.requestAnimationFrame(() => {
       const root = picker.getRoot() as unknown as { interaction?: { result?: HTMLInputElement } };
       root.interaction?.result?.select();
     }));
@@ -177,7 +178,8 @@ function createLazyPicker(
       color = hex;
       onSave(hex, instance, target);
     });
-    window.requestAnimationFrame(() => picker?.show());
+    const win = anchor.ownerDocument.defaultView ?? window;
+    win.requestAnimationFrame(() => picker?.show());
   });
 
   return {
