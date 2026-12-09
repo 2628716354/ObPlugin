@@ -24,6 +24,7 @@ export class StyleSettingsView extends ItemView {
       store: this.runtime.store,
       getCSSVar: (id) => this.runtime.getCSSVar(id),
       importValues: (values) => this.runtime.importValues(values),
+      openPaletteLab: () => this.runtime.openPaletteLab(),
       rerenderPanels: () => this.runtime.rerenderPanels(),
     });
     this.panel.setSettings(this.sections, this.issues);

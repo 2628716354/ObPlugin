@@ -6,6 +6,7 @@
  */
 import type { App, Command, Component, EventRef, WorkspaceLeaf, View } from "obsidian";
 import { StyleSettingsStore, type CssVarValues } from "./core/manager";
+import { normalizePaletteLabState, type PaletteLabState } from "./core/palette";
 import { parseStyleSheet } from "./core/parse";
 import { SettingType } from "./core/types";
 import type {
@@ -22,6 +23,8 @@ export interface StyleSettingsHost {
   beforeLoad?(): Promise<void>;
   readValues(): SettingValues;
   writeValues(values: SettingValues): void;
+  readLab(): PaletteLabState;
+  writeLab(state: PaletteLabState): void;
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
@@ -57,6 +60,9 @@ class PanelHub implements StyleSettingsPanelLike {
 export class StyleSettingsRuntime {
   readonly app: App;
   readonly store: StyleSettingsStore;
+  labState: PaletteLabState;
+  /** index.ts 注入：从工具栏 / 命令打开配色实验室，避免 runtime 直接依赖弹窗 */
+  paletteLabHandler: (() => void) | null = null;
   sections: StyleSection[] = [];
   issues: StyleIssue[] = [];
   private readonly panels = new PanelHub();
@@ -70,6 +76,7 @@ export class StyleSettingsRuntime {
 
   constructor(private readonly host: StyleSettingsHost) {
     this.app = host.app;
+    this.labState = normalizePaletteLabState(host.readLab());
     this.store = new StyleSettingsStore({
       getCSSVar: (id) => this.getCSSVar(id),
       writeValues: (values) => this.host.writeValues(values),
@@ -119,6 +126,15 @@ export class StyleSettingsRuntime {
     document.body.classList.remove("css-settings-manager");
     this.store.cleanup();
     this.app.workspace.detachLeavesOfType(viewType);
+  }
+
+  setLabState(state: PaletteLabState): void {
+    this.labState = normalizePaletteLabState(state);
+    this.host.writeLab(this.labState);
+  }
+
+  openPaletteLab(): void {
+    this.paletteLabHandler?.();
   }
 
   getCSSVar(id: string): CssVarValues {

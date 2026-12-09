@@ -10,6 +10,11 @@
  * 写出时统一为当前结构，用户无需手动改配置。
  */
 import {
+  createDefaultPaletteLabState,
+  normalizePaletteLabState,
+  type PaletteLabState,
+} from "../../features/style-settings/core/palette";
+import {
   defaultSlashCommandPrefs,
   normalizeSlashCommandPrefs,
   type SlashCommandPrefs,
@@ -26,7 +31,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 16;
+export const SETTINGS_SCHEMA_VERSION = 17;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -102,6 +107,8 @@ export interface StyleSettingsModuleSettings {
   values: Record<string, string | number | boolean>;
   /** 是否已从独立 Style Settings 插件搬过数据；搬过就不再自动搬，避免用户重置后又长回来 */
   migratedFromStandalone: boolean;
+  /** 配色实验室：基础色与被锁定的颜色项 */
+  lab: PaletteLabState;
 }
 
 export interface ObPluginSettings {
@@ -172,6 +179,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   styleSettings: {
     values: {},
     migratedFromStandalone: false,
+    lab: createDefaultPaletteLabState(),
   },
 };
 
@@ -279,6 +287,7 @@ function styleSettings(value: unknown): StyleSettingsModuleSettings {
   return {
     values,
     migratedFromStandalone: data.migratedFromStandalone === true,
+    lab: normalizePaletteLabState(data.lab),
   };
 }
 
