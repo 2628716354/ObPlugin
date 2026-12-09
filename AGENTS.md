@@ -69,6 +69,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - **运行时下载必须可观测**：用 Node `https` 分块下载并显示百分比/已下载 MB，支持取消；不要退回 `requestUrl`（拿不到进度）。镜像列表在 `src/features/wiki/runtime/agent.ts`，下载器在 `download.ts`
 - **双传输**：ACP 走 `src/features/wiki/llm/acp/`；CLI stream-json 解析在 `src/features/wiki/llm/cli/stream.ts`（供后续 Codex/Gemini/Qwen）。对话层只应依赖统一的启动配置，不要把传输细节写回 UI
 - 面板结构：**顶部 hero 只放插件级信息**；每个工具模块一张卡片 = 标题 + 该模块说明（`.obplugin-card-header` / `.obplugin-card-desc`）+ 专属配置。新增工具只需在 `src/features/<功能>/settings-card.ts` 导出卡片并实现 `FeatureModule`，`settings/template.ts` 的 `buildTemplate()` 会自动包上启用状态；hero 名称后的齿轮浮层列出全部功能与开关，停用后整张卡片隐藏
+- **二级弹窗拖拽排序**：用 Pointer Events + 纯 `transform` 预览（见 `src/features/wiki/ui/slash-command-modal.ts`），松手时才重排一次 DOM。禁止在 `dragover` / `pointermove` 高频回调里 `insertBefore`、`getBoundingClientRect` 或跑 FLIP DOM 动画——历史上 HTML5 DnD + FLIP 让弹窗拖拽严重卡顿；列表容器也不要改成 `flex:1` 撑满滚动
 - **功能启停**：`disabledFeatures: string[]`（schema 11）记录停用 id，不在列表即启用，新增功能默认开启；`main.setFeatureEnabled(id, enabled)` 保存后立即注册/`dispose()`，无需重载插件。Obsidian 的 `registerView` 无法注销，视图只在首次启用时注册一次，停用时移除命令/功能区图标并 detach 已打开的面板
 - 渲染：节点分派统一在 `src/features/export/render/walk.ts`，DOCX / PDF / EPUB 只实现 `Renderer`；PDF/EPUB 共用 `render/html.ts`。**图片格式能力由各后端声明**（`DOCX_IMAGE_FORMATS`、`EPUB_IMAGE_FORMATS`），公共 `images/` 层只做识别，不要把后端限制写进公共解析层
 - **宁可不渲染效果，也绝不丢文本**：未支持的语法必须走 `fallbackText` / 原文兜底，不能因为「渲染不出来」就整块跳过节点。`==**粗**==` 这类跨行内节点的写法宁可不加高亮也要保留文字（`splitHighlight` 的行为已被测试锁住）

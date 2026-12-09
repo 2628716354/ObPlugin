@@ -3,6 +3,9 @@
  *
  * 原生 DOM，不把 Alpine 作用域带进 Modal（CSP 构建更稳）。
  * 隐藏只影响输入 `/` 时的补全菜单，手动输入完整命令仍然可用。
+ *
+ * 排序用 Pointer Events + 纯 transform 预览：拖动过程中不动 DOM、不跑 FLIP，
+ * 避免 dragover 高频回调里反复 getBoundingClientRect / insertBefore 导致卡顿。
  */
 import { App, Modal, Notice, setIcon } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
@@ -21,12 +24,19 @@ interface CommandRow {
   visible: boolean;
 }
 
+interface PointerDrag {
+  row: CommandRow;
+  pointerId: number;
+  startY: number;
+  fromIndex: number;
+  targetIndex: number;
+  step: number;
+}
+
 export class SlashCommandModal extends Modal {
   private readonly rows: CommandRow[] = [];
   private listEl!: HTMLElement;
-  private dragging: HTMLElement | null = null;
-  /** 上一次预览时拖拽行落在数组中的位置；位置没变就不动 DOM */
-  private dropIndex = -1;
+  private pointerDrag: PointerDrag | null = null;
 
   constructor(
     app: App,
@@ -49,21 +59,6 @@ export class SlashCommandModal extends Modal {
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
     this.buildRows(normalizeSlashCommandPrefs(this.plugin.settings.llm.slashCommands));
 
-    // 整块弹窗都声明「可放置」：否则鼠标移到行间隙或拖拽行自身时，
-    // 浏览器会因 dragover 没被取消而显示禁止图标
-    const allowDrop = (event: DragEvent): void => {
-      if (!this.dragging) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-    };
-    this.modalEl.addEventListener("dragenter", allowDrop);
-    this.modalEl.addEventListener("dragover", allowDrop);
-    this.modalEl.addEventListener("drop", (event) => {
-      if (!this.dragging) return;
-      event.preventDefault();
-      this.endDrag();
-    });
-
     const quick = root.createDiv({ cls: "obplugin-slash-pref-actions" });
     quick.createEl("button", { text: "全部显示" }).addEventListener("click", () => {
       for (const row of this.rows) this.setVisible(row, true);
@@ -83,10 +78,9 @@ export class SlashCommandModal extends Modal {
   }
 
   private buildRows(prefs: SlashCommandPrefs): void {
+    this.pointerDrag = null;
     this.listEl.empty();
     this.rows.length = 0;
-    this.dragging = null;
-    this.dropIndex = -1;
     for (const name of prefs.order) {
       const info = SLASH_COMMANDS.find((command) => command.name === name);
       if (info) {
@@ -98,6 +92,8 @@ export class SlashCommandModal extends Modal {
   private addRow(name: WikiCommandName, usage: string, description: string, visible: boolean): void {
     const row = this.listEl.createDiv({ cls: "obplugin-slash-pref-row" });
     row.dataset.name = name;
+    const item: CommandRow = { name, el: row, visible };
+    this.rows.push(item);
 
     // 左侧拖拽手柄；同时支持键盘上下键，避免只能用鼠标排序
     const handle = row.createSpan({
@@ -105,21 +101,57 @@ export class SlashCommandModal extends Modal {
       attr: {
         role: "button",
         tabindex: "0",
-        draggable: "true",
         "aria-label": `拖拽排序 ${usage}`,
       },
     });
     setIcon(handle, "grip-vertical");
-    handle.addEventListener("dragstart", (event) => {
-      this.dragging = row;
+
+    const beginDrag = (event: PointerEvent): void => {
+      if (event.button !== 0 || this.pointerDrag) return;
+      event.preventDefault();
+      const index = this.rows.indexOf(item);
+      if (index < 0) return;
+      const gap = Number.parseFloat(getComputedStyle(this.listEl).rowGap) || 6;
+      this.pointerDrag = {
+        row: item,
+        pointerId: event.pointerId,
+        startY: event.clientY,
+        fromIndex: index,
+        targetIndex: index,
+        step: row.offsetHeight + gap,
+      };
+      handle.setPointerCapture(event.pointerId);
       row.addClass("is-dragging");
-      if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = "move";
-        // Firefox 需要设置数据才会真正启动拖放
-        event.dataTransfer.setData("text/plain", name);
+    };
+
+    const onDragMove = (event: PointerEvent): void => {
+      const drag = this.pointerDrag;
+      if (!drag || drag.pointerId !== event.pointerId || drag.row !== item) return;
+      const min = -drag.fromIndex * drag.step;
+      const max = (this.rows.length - 1 - drag.fromIndex) * drag.step;
+      const offset = Math.max(min, Math.min(max, event.clientY - drag.startY));
+      // 只改 transform：合成层位移，不触发列表重排
+      row.style.transform = `translateY(${offset}px)`;
+      const target = drag.fromIndex + Math.round(offset / drag.step);
+      if (target !== drag.targetIndex) {
+        drag.targetIndex = target;
+        this.applyShift(drag.fromIndex, target, drag.step);
       }
-    });
-    handle.addEventListener("dragend", () => this.endDrag());
+    };
+
+    const endDrag = (event: PointerEvent): void => {
+      const drag = this.pointerDrag;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId);
+      this.pointerDrag = null;
+      this.clearDragVisuals();
+      if (drag.fromIndex !== drag.targetIndex) this.reorder(drag.fromIndex, drag.targetIndex);
+    };
+
+    handle.addEventListener("pointerdown", beginDrag);
+    handle.addEventListener("pointermove", onDragMove);
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
     handle.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       event.preventDefault();
@@ -135,8 +167,6 @@ export class SlashCommandModal extends Modal {
       cls: "obplugin-slash-eye",
       attr: { role: "button", tabindex: "0" },
     });
-    const item: CommandRow = { name, el: row, visible };
-    this.rows.push(item);
     this.setVisible(item, visible);
 
     const toggle = (): void => this.setVisible(item, !item.visible);
@@ -145,33 +175,6 @@ export class SlashCommandModal extends Modal {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       toggle();
-    });
-
-    row.addEventListener("dragover", (event) => {
-      if (!this.dragging || this.dragging === row) return;
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-
-      // 在「不含拖拽行」的列表里算出落点，直接把拖拽行移过去做实时预览
-      const others = this.rows.filter((item) => item.el !== this.dragging);
-      const target = others.findIndex((item) => item.el === row);
-      if (target < 0) return;
-      const after = event.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
-      const insertAt = target + (after ? 1 : 0);
-      if (insertAt === this.dropIndex) return;
-      this.dropIndex = insertAt;
-
-      const before = new Map(
-        this.rows.map((item) => [item.el, item.el.getBoundingClientRect()] as const),
-      );
-      this.listEl.insertBefore(this.dragging, others[insertAt]?.el ?? null);
-      this.syncRowsFromDom();
-      this.animateFrom(before);
-    });
-    row.addEventListener("drop", (event) => {
-      event.preventDefault();
-      // 顺序在 dragover 里已经预览到位，这里只收尾
-      this.endDrag();
     });
   }
 
@@ -186,58 +189,45 @@ export class SlashCommandModal extends Modal {
     }
   }
 
-  /** FLIP：让其它行从旧位置平滑滑到新位置，而不是瞬间跳变 */
-  private animateFrom(before: Map<HTMLElement, DOMRect>): void {
-    const moved: HTMLElement[] = [];
-    for (const row of this.rows) {
-      const previous = before.get(row.el);
-      if (!previous) continue;
-      const delta = previous.top - row.el.getBoundingClientRect().top;
-      if (Math.abs(delta) < 1) continue;
-      row.el.addClass("is-flipping");
-      row.el.style.transform = `translateY(${delta}px)`;
-      moved.push(row.el);
-    }
-    if (moved.length === 0) return;
-    requestAnimationFrame(() => {
-      for (const el of moved) {
-        el.removeClass("is-flipping");
+  /** 让被跨过的行用 transform 让位；同样不碰 DOM 顺序 */
+  private applyShift(from: number, to: number, step: number): void {
+    for (let i = 0; i < this.rows.length; i += 1) {
+      if (i === from) continue;
+      const el = this.rows[i].el;
+      let shift = 0;
+      if (from < to && i > from && i <= to) shift = -step;
+      else if (from > to && i >= to && i < from) shift = step;
+      if (shift === 0) {
+        el.removeClass("is-shifted");
         el.style.transform = "";
+      } else {
+        el.addClass("is-shifted");
+        el.style.transform = `translateY(${shift}px)`;
       }
-    });
-  }
-
-  private endDrag(): void {
-    this.dragging?.removeClass("is-dragging");
-    this.dragging = null;
-    this.dropIndex = -1;
-    this.syncRowsFromDom();
-  }
-
-  /** 按当前 DOM 顺序重排 rows，保存时直接取 rows 顺序 */
-  private syncRowsFromDom(): void {
-    const byElement = new Map(this.rows.map((row) => [row.el, row]));
-    const ordered: CommandRow[] = [];
-    for (const el of Array.from(this.listEl.children)) {
-      const row = byElement.get(el as HTMLElement);
-      if (row) ordered.push(row);
     }
-    this.rows.length = 0;
-    this.rows.push(...ordered);
+  }
+
+  private clearDragVisuals(): void {
+    for (const item of this.rows) {
+      item.el.removeClass("is-dragging", "is-shifted");
+      item.el.style.transform = "";
+    }
+  }
+
+  /** 松手时才真正重排一次 DOM；此时视觉位置已与最终顺序一致，无需补动画 */
+  private reorder(from: number, to: number): void {
+    const [moved] = this.rows.splice(from, 1);
+    if (!moved) return;
+    this.rows.splice(to, 0, moved);
+    for (const item of this.rows) this.listEl.appendChild(item.el);
   }
 
   private move(el: HTMLElement, delta: number): void {
-    const index = this.rows.findIndex((row) => row.el === el);
-    if (index < 0) return;
-    const target = index + delta;
-    if (target < 0 || target >= this.rows.length) return;
-    const before = new Map(
-      this.rows.map((item) => [item.el, item.el.getBoundingClientRect()] as const),
-    );
-    const sibling = this.rows[target].el;
-    this.listEl.insertBefore(el, delta < 0 ? sibling : sibling.nextSibling);
-    this.syncRowsFromDom();
-    this.animateFrom(before);
+    const from = this.rows.findIndex((item) => item.el === el);
+    if (from < 0) return;
+    const to = from + delta;
+    if (to < 0 || to >= this.rows.length) return;
+    this.reorder(from, to);
   }
 
   /** 关闭时把当前顺序与显隐写回设置；静默保存，不再弹「已保存」提示 */

@@ -505,8 +505,7 @@
 
 /* 弹窗固定外框：拖拽排序 / 恢复默认 / 全部显示时窗口尺寸不变。
    只固定 .modal 自身，不改 Obsidian 原生 .modal-content 的布局。
-   注意：不要把列表改成 flex:1 的撑满滚动容器——FLIP 拖拽依赖行坐标实时计算，
-   大容器里 insertBefore 会反复触发滚动条与重排，动画会错位且卡顿。 */
+   排序预览只用 transform，不插 DOM、不量坐标，所以列表保持普通 flex 即可。 */
 .obplugin-slash-modal {
   width: min(680px, 92vw);
   height: min(480px, 80vh);
@@ -530,21 +529,25 @@
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   background-color: var(--background-primary);
-  transition: transform 130ms ease, opacity 130ms ease;
-}
-
-/* FLIP 预览：先无动画地把行放回旧位置，下一帧再滑到新位置 */
-.obplugin-slash-pref-row.is-flipping {
-  transition: none;
 }
 
 .obplugin-slash-pref-row.is-hidden .obplugin-slash-pref-text {
   opacity: 0.5;
 }
 
+/* 被跨过的行只做合成层位移；拖拽行本身无 transition，严格跟手 */
+.obplugin-slash-pref-row.is-shifted {
+  transition: transform 120ms ease;
+  will-change: transform;
+}
+
 .obplugin-slash-pref-row.is-dragging {
+  z-index: 2;
   opacity: 0.5;
   border-color: var(--interactive-accent);
+  box-shadow: var(--shadow-elevation-medium);
+  transition: none;
+  will-change: transform;
 }
 
 .obplugin-slash-drag {
@@ -554,6 +557,8 @@
   justify-content: center;
   color: var(--text-faint);
   cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 
 .obplugin-slash-drag:active {
