@@ -18,6 +18,8 @@ export class StyleSettingsModal extends Modal {
     value: string;
     priority: string;
   }> = [];
+  /** 全屏被外部退出（ESC / F11）时同步回普通大小 */
+  private fullscreenListener: (() => void) | null = null;
 
   constructor(
     app: App,
@@ -60,6 +62,14 @@ export class StyleSettingsModal extends Modal {
     }
     this.updatePreview();
     this.addSizeButton();
+    // 全屏被 ESC / F11 / 系统手势退出时，把弹窗还原回普通大小，避免图标和实际状态对不上
+    const doc = this.modalEl.ownerDocument;
+    this.fullscreenListener = () => {
+      if (doc.fullscreenElement) return;
+      if (!this.modalEl.hasClass("is-maximized")) return;
+      this.setMaximized(false);
+    };
+    doc.addEventListener("fullscreenchange", this.fullscreenListener);
   }
 
   /**
@@ -90,11 +100,13 @@ export class StyleSettingsModal extends Modal {
   }
 
   /**
-   * 铺满 / 还原。
+   * 全屏 / 还原。
    *
-   * 不靠 class + CSS 选择器（主题常用 `.theme-dark .modal { width: 80vw }` 甚至带
-   * `!important`，稍不留神就被压掉，表现为“点了按钮毫无变化”），改成直接写内联样式
-   * 并带 `!important` —— 内联 !important 永远赢，和主题怎么写无关。还原时按记录逐条写回。
+   * 只有「铺满应用窗口」是不够的（Obsidian 窗口本身没最大化时，看起来还是没全屏），
+   * 所以这里做两层：
+   * ① 先把 `.modal` 写成 `position: fixed; inset: 0` 铺满应用窗口（主题规则压不掉，见 styles.css）；
+   * ② 再调浏览器的 `requestFullscreen()` —— Electron 会把整个窗口切到全屏，弹窗因此吃满**整块屏幕**，
+   *    连 Obsidian 自己的标题栏 / 侧栏都会被让出。全屏被拒时（版本或权限限制）静默降级，只剩 ①。
    */
   private setMaximized(on: boolean): void {
     if (on) {
@@ -127,7 +139,9 @@ export class StyleSettingsModal extends Modal {
         "border-radius": "0",
       });
       this.modalEl.addClass("is-maximized");
+      this.enterFullscreen();
     } else {
+      this.leaveFullscreen();
       for (const item of this.inlineBackup.reverse()) {
         if (item.value) item.el.style.setProperty(item.prop, item.value, item.priority);
         else item.el.style.removeProperty(item.prop);
@@ -139,8 +153,33 @@ export class StyleSettingsModal extends Modal {
 
     const button = this.modalEl.querySelector<HTMLElement>(".obplugin-style-settings-size");
     if (!button) return;
-    button.setAttribute("title", on ? "还原大小" : "最大化");
+    button.setAttribute("title", on ? "还原大小" : "全屏");
     setIcon(button, on ? "minimize" : "maximize");
+  }
+
+  /** 让整个窗口进入全屏（弹窗占满整块屏幕）。失败就静默保留“铺满应用窗口”。 */
+  private enterFullscreen(): void {
+    const doc = this.modalEl.ownerDocument;
+    if (doc.fullscreenElement) return;
+    const el = this.modalEl as HTMLElement & { requestFullscreen?: () => Promise<void> };
+    if (typeof el.requestFullscreen !== "function") return;
+    try {
+      const pending = el.requestFullscreen();
+      if (pending && typeof pending.catch === "function") pending.catch(() => undefined);
+    } catch {
+      // 被拒绝（旧版本 / 权限限制）：已经铺满应用窗口，不再打扰用户
+    }
+  }
+
+  private leaveFullscreen(): void {
+    const doc = this.modalEl.ownerDocument;
+    if (!doc.fullscreenElement) return;
+    try {
+      const pending = doc.exitFullscreen();
+      if (pending && typeof pending.catch === "function") pending.catch(() => undefined);
+    } catch {
+      // 忽略：退出失败时后续 class / 内联还原仍会把弹窗恢复成普通大小
+    }
   }
 
   setSettings(sections: StyleSection[], issues: StyleIssue[]): void {
@@ -164,6 +203,12 @@ export class StyleSettingsModal extends Modal {
     this.runtime.unregisterPanel(this);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    if (this.fullscreenListener) {
+      this.modalEl.ownerDocument.removeEventListener("fullscreenchange", this.fullscreenListener);
+      this.fullscreenListener = null;
+    }
+    // 关窗前先退出全屏，否则窗口会停在全屏状态、只剩桌面
+    this.leaveFullscreen();
     this.panel?.dispose();
     this.preview?.destroy();
     this.panel = null;

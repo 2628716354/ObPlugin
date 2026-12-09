@@ -1954,6 +1954,19 @@
 body.obplugin-modal-fullscreen {
   padding: 0 !important;
 }
+
+/* 真全屏（浏览器 Fullscreen API，Electron 会把窗口切到全屏）：
+   浏览器默认给全屏元素加黑色 ::backdrop，并且全屏时圆角/边框还在，这里一并抹平。 */
+.modal.obplugin-style-settings-modal:fullscreen {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background-color: var(--background-primary) !important;
+}
+
+.modal.obplugin-style-settings-modal::backdrop {
+  background-color: var(--background-primary);
+}
 /* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
    叠在一起（能看到两页文字互相穿透）；用双类名压过 `.modal` 的背景声明 */
 .modal.obplugin-style-settings-modal {
