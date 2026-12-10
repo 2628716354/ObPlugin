@@ -33,6 +33,21 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Node 的 fetch 会读 HTTPS_PROXY 等环境变量。WorkBuddy / CodeBuddy 会话可能注入一条
+// 指向本地服务代理（127.0.0.1:58344）的 HTTPS_PROXY，那条代理不通 github，会让所有
+// GitHub API 请求 ConnectTimeoutError。脚本内部的 API 一律直连（api.github.com 可直连），
+// git push / curl 上传各自显式走 resolveGithubProxy() 的代理，不依赖这些环境变量。
+for (const key of [
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+]) {
+  delete process.env[key];
+}
+
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const GITEE_REMOTE = process.env.GITEE_REMOTE || "origin";
 const GITHUB_REMOTE = process.env.GITHUB_REMOTE || "github";
@@ -314,60 +329,70 @@ async function ensureRelease(token, owner, repo, tag, body) {
   }
 }
 
+/** 走 curl + git config 代理上传（uploads.github.com 直连被重置时的回退通道）。
+ *  token 经 curl --config 的 stdin 传入，不落在命令行 / 进程列表里。 */
+function uploadAssetViaProxy(token, url, uploadName, data) {
+  const proxy = resolveGithubProxy();
+  if (!proxy) return null;
+  const tmp = join(projectRoot, `.obplugin-upload-${process.pid}-${Date.now()}.bin`);
+  writeFileSync(tmp, data);
+  try {
+    const config = [
+      `url = "${url}"`,
+      'header = "Accept: application/vnd.github+json"',
+      'header = "X-GitHub-Api-Version: 2022-11-28"',
+      `header = "Authorization: Bearer ${token}"`,
+      'header = "Content-Type: application/octet-stream"',
+      `upload-file = "${tmp.replace(/\\/g, "/")}"`,
+    ].join("\n");
+    const result = spawnSync(
+      "curl",
+      ["-sS", "--fail-with-body", "-w", "\n%{http_code}", "--config", "-", "-x", proxy],
+      { input: config, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+    if (result.error) throw result.error;
+    const raw = result.stdout || "";
+    const cut = raw.lastIndexOf("\n");
+    const body = cut >= 0 ? raw.slice(0, cut) : raw;
+    const status = Number(cut >= 0 ? raw.slice(cut + 1).trim() : NaN);
+    if (result.status !== 0 || !Number.isFinite(status) || status < 200 || status >= 300) {
+      throw new Error(
+        `经代理上传 ${uploadName} 失败（HTTP ${Number.isFinite(status) ? status : "?"}）：${body.slice(0, 300)}${result.stderr || ""}`,
+      );
+    }
+    const created = body ? JSON.parse(body) : {};
+    log(`已上传附件 ${uploadName}（${data.length} 字节，经代理）`);
+    return created;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
 async function uploadAsset(token, owner, repo, releaseId, uploadName, data) {
   const url = `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(uploadName)}`;
-  const proxy = resolveGithubProxy();
-  // uploads.github.com 在国内直连常被重置（api.github.com 则可直连），node 的 fetch
-  // 不会读 git config 的代理，所以有代理时改用 curl 走同一条代理通道上传。
-  // token 经 curl --config 的 stdin 传入，不落在命令行 / 进程列表里。
-  if (proxy) {
-    const tmp = join(projectRoot, `.obplugin-upload-${process.pid}-${Date.now()}.bin`);
-    writeFileSync(tmp, data);
-    try {
-      const config = [
-        `url = "${url}"`,
-        'header = "Accept: application/vnd.github+json"',
-        'header = "X-GitHub-Api-Version: 2022-11-28"',
-        `header = "Authorization: Bearer ${token}"`,
-        'header = "Content-Type: application/octet-stream"',
-        `upload-file = "${tmp.replace(/\\/g, "/")}"`,
-      ].join("\n");
-      const result = spawnSync(
-        "curl",
-        ["-sS", "--fail-with-body", "-w", "\n%{http_code}", "--config", "-"],
-        { input: config, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-      );
-      if (result.error) throw result.error;
-      const raw = result.stdout || "";
-      const cut = raw.lastIndexOf("\n");
-      const body = cut >= 0 ? raw.slice(0, cut) : raw;
-      const status = Number(cut >= 0 ? raw.slice(cut + 1).trim() : NaN);
-      if (result.status !== 0 || !Number.isFinite(status) || status < 200 || status >= 300) {
-        throw new Error(
-          `上传附件 ${uploadName} 失败（HTTP ${Number.isFinite(status) ? status : "?"}）：${body.slice(0, 400)}${result.stderr || ""}`,
-        );
-      }
-      const created = body ? JSON.parse(body) : {};
-      log(`已上传附件 ${uploadName}（${data.length} 字节，经代理）`);
-      return created;
-    } finally {
-      rmSync(tmp, { force: true });
-    }
+  // 直连优先：uploads.github.com 时通时不通，直连可用时最快且不依赖代理状态。
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        ...API_HEADERS,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/octet-stream",
+      },
+      body: data,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}：${(await response.text()).slice(0, 300)}`);
+    const created = await response.json().catch(() => ({}));
+    log(`已上传附件 ${uploadName}（${data.length} 字节，直连）`);
+    return created;
+  } catch (error) {
+    log(`直连上传 ${uploadName} 失败（${error.message}），尝试代理通道`);
   }
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      ...API_HEADERS,
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/octet-stream",
-    },
-    body: data,
-  });
-  if (!response.ok) {
-    throw new Error(`上传附件 ${uploadName} 失败（${response.status}）：${await response.text()}`);
+  // 回退：走 git config 代理（token 经 stdin，不进进程列表）
+  const created = uploadAssetViaProxy(token, url, uploadName, data);
+  if (!created) {
+    throw new Error(`上传附件 ${uploadName} 失败：直连不通且未配置代理`);
   }
-  const created = await response.json().catch(() => ({}));
-  log(`已上传附件 ${uploadName}（${data.length} 字节）`);
   return created;
 }
 
