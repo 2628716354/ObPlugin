@@ -155,7 +155,9 @@ function validatePayload(
       throw new Error(`插件 id 为 ${manifest.id}，与当前插件不符`);
     }
   } catch (error) {
-    throw new Error(`manifest.json 无效：${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`manifest.json 无效：${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
 }
 
@@ -243,6 +245,6 @@ export async function installRelease(
       failed.length > 0
         ? `，以下文件回滚失败：${failed.join("、")}；插件可能处于新旧混合状态，请用 BRAT 重新安装`
         : "，已回滚到更新前状态";
-    throw new Error(`写入更新文件失败（${message}）${rollbackNote}`);
+    throw new Error(`写入更新文件失败（${message}）${rollbackNote}`, { cause: error });
   }
 }

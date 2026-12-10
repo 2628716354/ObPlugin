@@ -15,7 +15,9 @@ const context = await esbuild.context({
   // Obsidian 运行时与 Electron/Node 内置模块不打包，交给宿主环境 require
   external: ["obsidian", "electron", "@electron/remote", ...builtins],
   format: "cjs",
-  target: "es2018",
+  // Obsidian 1.7+ / Electron 43（Chromium 150）完全支持 ES2022；升级后可直接使用
+  // toSorted / Promise.withResolvers / Error cause 等现代 API（无 polyfill）
+  target: "es2022",
   logLevel: "info",
   sourcemap: prod ? false : "inline",
   treeShaking: true,

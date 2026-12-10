@@ -120,6 +120,8 @@ export function renderPaletteBody(
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
+      // 中文方案名选字时按 Enter 是确认候选，不能保存
+      if (event.isComposing || event.keyCode === 229) return;
       save();
     }
   });

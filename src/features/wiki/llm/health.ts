@@ -20,8 +20,7 @@ export async function testConnection(
     return { ok: false, message: "请先在「高级设置」中填写 Base URL 与模型" };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const signal = AbortSignal.timeout(timeoutMs);
   const model = api.model.trim();
 
   try {
@@ -32,7 +31,7 @@ export async function testConnection(
       baseUrl: api.baseUrl.trim(),
       temperature: 0,
       maxTokens: 8,
-      signal: controller.signal,
+      signal,
     })) {
       if (event.type === "text") return { ok: true, message: `连接成功：${model}` };
       if (event.type === "error") return { ok: false, message: event.message };
@@ -43,9 +42,8 @@ export async function testConnection(
     const message = error instanceof Error ? error.message : String(error);
     return {
       ok: false,
-      message: controller.signal.aborted ? `连接超时（${timeoutMs}ms）` : message,
+      // AbortSignal.timeout 到期后 signal.aborted 为 true；错误名是 TimeoutError
+      message: signal.aborted ? `连接超时（${timeoutMs}ms）` : message,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }

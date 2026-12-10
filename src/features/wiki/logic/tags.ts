@@ -368,7 +368,7 @@ export function collectTags(pages: TaggedPage[]): CollectedTags {
 
   return {
     groups: [...groups.entries()]
-      .map(([tag, list]) => ({ tag, pages: list.slice().sort(sortPages) }))
+      .map(([tag, list]) => ({ tag, pages: list.toSorted(sortPages) }))
       .sort((a, b) => a.tag.localeCompare(b.tag, "zh-CN")),
     untagged: untagged.sort(sortPages),
   };

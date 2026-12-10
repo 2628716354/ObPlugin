@@ -56,6 +56,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 ## 3. 硬性约束
 
 - **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
+- **浏览器支持策略 / 构建目标**：参考环境是 Obsidian 1.7+ / Electron 43（Chromium 150），桌面端按 Baseline 现成 API 直接用、**不加 polyfill**。`tsconfig` 用 `target ES2022` + `lib [DOM, ES2024]`、`esbuild.config.mjs` 用 `target es2022`（原 ES2020/es2018 会在类型检查阶段挡住 `toSorted` / `Promise.withResolvers` / `Error cause`）。代码已用这些现代 API；移动端 iOS 需 17.4+ 才支持 `Promise.withResolvers`，若要兼容更老移动端需单独 feature-detect，不要为了它整体降级 target。文本输入回车提交一律先判 `event.isComposing || event.keyCode === 229` 再执行（Safari 有 `compositionend` 早于确认 `Enter` 的事件顺序 bug，只判 `isComposing` 不够），否则中文选字时按回车会误保存 / 误发送。
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；`register()` 必须返回 `FeatureRegistration`，在 `dispose()` 里撤销命令/功能区图标并关闭自己的视图，这样设置面板的齿轮才能运行时启停；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`
 - **版本检查必须并发读全部源、取最大版本号**，不能「第一个源成功就返回」：jsDelivr 对 `@main/manifest.json` 有约 12 小时 CDN 缓存（带 `?t=` 也绕不过）。发版脚本每次发布后 purge 三路径：文件 + `@main/` 目录 + 当前 commit
 - 设置面板用 **@alpinejs/csp**：模板表达式只支持属性访问 / 方法调用 / 简单比较与三元，复杂逻辑写成 state 方法

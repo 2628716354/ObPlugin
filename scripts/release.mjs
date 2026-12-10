@@ -456,16 +456,13 @@ async function purgeJsDelivrCache(owner, repo) {
     urls.push(`https://purge.jsdelivr.net/gh/${owner}/${repo}@${head}/manifest.json`);
   }
   for (const url of urls) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch(url, { signal: controller.signal });
+      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       log(`已刷新 jsDelivr 缓存：${url}`);
     } catch (error) {
+      // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
       log(`警告：刷新 jsDelivr 缓存失败（${url}，${error.message}）`);
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

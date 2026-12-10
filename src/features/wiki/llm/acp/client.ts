@@ -101,12 +101,11 @@ export class AcpClient {
     const queue: AcpSessionUpdate[] = [];
     let done = false;
     let failure: Error | null = null;
-    let wake: (() => void) | null = null;
+    let gate = Promise.withResolvers<void>();
 
     const notify = (): void => {
-      const handler = wake;
-      wake = null;
-      handler?.();
+      gate.resolve();
+      gate = Promise.withResolvers<void>();
     };
 
     const unsubscribe = this.peer.onNotification((method, params) => {
@@ -139,9 +138,7 @@ export class AcpClient {
           continue;
         }
         if (done) break;
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
+        await gate.promise;
       }
       await finished;
       if (failure) throw failure;

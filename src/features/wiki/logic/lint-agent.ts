@@ -52,7 +52,7 @@ export function buildLintPrompt(input: {
   for (const issue of issues) {
     issueCount.set(issue.path, (issueCount.get(issue.path) ?? 0) + 1);
   }
-  const ordered = [...pages].sort((a, b) => {
+  const ordered = pages.toSorted((a, b) => {
     const diff = (issueCount.get(b.path) ?? 0) - (issueCount.get(a.path) ?? 0);
     return diff !== 0 ? diff : a.path.localeCompare(b.path, "zh-CN");
   });

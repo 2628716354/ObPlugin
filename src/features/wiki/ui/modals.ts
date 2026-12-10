@@ -36,6 +36,9 @@ export class TextPromptModal extends Modal {
     });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
+        event.preventDefault();
+        // IME 选字时的 Enter 是确认候选，不能提交（Safari 需 keyCode 229 兜底）
+        if (event.isComposing || event.keyCode === 229) return;
         this.onSubmit(input.value);
         this.close();
       }
@@ -281,7 +284,7 @@ export class BranchModal extends Modal {
     });
 
     const list = this.contentEl.createDiv({ cls: "obplugin-chat-branch-list" });
-    for (const point of [...this.points].reverse()) {
+    for (const point of this.points.toReversed()) {
       const item = list.createEl("button", { cls: "obplugin-chat-branch-item", type: "button" });
       item.createSpan({
         cls: "obplugin-chat-branch-role",

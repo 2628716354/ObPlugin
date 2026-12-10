@@ -130,8 +130,8 @@ export function themeEntries(sections: StyleSection[]): PaletteEntry[] {
 
 /** 我的方案 → 列表行（新的在前） */
 export function customEntries(schemes: readonly StyleScheme[]): PaletteEntry[] {
-  return [...schemes]
-    .sort((a, b) => b.createdAt - a.createdAt)
+  return schemes
+    .toSorted((a, b) => b.createdAt - a.createdAt)
     .map((scheme) => ({
       id: scheme.id,
       name: scheme.name,

@@ -293,6 +293,8 @@ export function openColorPicker(
   hexInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
+      // IME 选字时的 Enter 不能提交（Safari 事件顺序 bug 用 keyCode 229 兜底）
+      if (event.isComposing || event.keyCode === 229) return;
       commit();
     } else if (event.key === "Escape") {
       event.preventDefault();

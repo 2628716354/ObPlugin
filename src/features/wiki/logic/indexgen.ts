@@ -46,8 +46,7 @@ export function renderIndex(
     lines.push(`## ${key}`, "");
     const list = groups
       .get(key)!
-      .slice()
-      .sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
+      .toSorted((a, b) => a.path.localeCompare(b.path, "zh-CN"));
     for (const page of list) {
       const title = page.title?.trim() || titleFromPath(page.path);
       const link = page.path.replace(/\.md$/i, "");
