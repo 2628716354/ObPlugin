@@ -272,7 +272,6 @@ export class StyleSettingsPanel {
     const key = `scope::${options.scope}`;
     let collapsed = this.collapsedState.get(key) ?? false;
     const apply = (): void => {
-      body.style.display = collapsed ? "none" : "";
       block.toggleClass("is-collapsed", collapsed);
     };
     head.addEventListener("click", () => {
@@ -345,7 +344,6 @@ export class StyleSettingsPanel {
     const key = `group::${group.key}`;
     let collapsed = this.collapsedState.get(key) ?? false;
     const apply = (): void => {
-      body.style.display = collapsed ? "none" : "";
       wrapper.toggleClass("is-collapsed", collapsed);
     };
     head.addEventListener("click", () => {

@@ -2189,7 +2189,8 @@
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s, 8px);
   background: var(--background-secondary);
-  overflow: hidden;
+  /* 不要 overflow:hidden：主题动辄两三百项，一个圆角裁剪会覆盖整棵子树，
+     滚动时每一帧都要按这个巨型裁剪区重绘。圆角改由 head / 卡片背景各自负责。 */
 }
 
 .obplugin-scope-block[data-scope="content"] .obplugin-scope-icon {
@@ -2207,8 +2208,19 @@
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
+/* 展开时 head 只圆上面两角，收起时整条都是圆角；卡片自身背景负责剩下的圆角 */
+.obplugin-scope-head {
+  border-radius: var(--radius-s, 8px) var(--radius-s, 8px) 0 0;
+}
+
 .obplugin-scope-head:hover { background: var(--background-modifier-hover); }
-.obplugin-scope-block.is-collapsed .obplugin-scope-head { border-bottom-color: transparent; }
+.obplugin-scope-block.is-collapsed .obplugin-scope-head {
+  border-bottom-color: transparent;
+  border-radius: var(--radius-s, 8px);
+}
+
+/* 收起用 class 控制，不再每次点都写 body.style */
+.obplugin-scope-block.is-collapsed .obplugin-scope-body { display: none; }
 
 .obplugin-scope-icon {
   display: flex;
@@ -2272,6 +2284,7 @@
 }
 .obplugin-scope-group-arrow svg { width: 10px; height: 10px; }
 .obplugin-scope-group.is-collapsed .obplugin-scope-group-arrow { transform: rotate(-90deg); }
+.obplugin-scope-group.is-collapsed .obplugin-scope-group-body { display: none; }
 .obplugin-scope-group-name {
   font-weight: 600;
   overflow: hidden;
@@ -2296,11 +2309,16 @@
 }
 .obplugin-scope-group-body { padding-top: 2px; }
 
-/* 两列参数网格：滑块 / 双主题色 / 说明文字占满整行 */
+/* 两列参数网格：滑块 / 双主题色 / 说明文字占满整行
+   每个网格单独跳过离屏渲染：主题几百项时，展开那一下只需要排布视口里的几组，
+   滚动时也是按组渐进排布，不会整块 500 行一起重算重绘。 */
 .obplugin-scope-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px var(--size-4-2);
+  content-visibility: auto;
+  /* auto：记住上次排出来的高度，滚动条不会来回跳 */
+  contain-intrinsic-size: auto 220px;
 }
 /* 只有滑块和说明文字需要整行；明暗双色左右并排后已经够窄，占一列即可，
    两列布局里一行能放两个颜色项 */
