@@ -448,21 +448,40 @@ async function syncAssets(token, owner, repo, releaseId) {
     }
   }
 
-  // 4) 暂存附件改为正式名；重命名失败就直接补传一份
+  // 4) 暂存附件改为正式名。重命名请求可能已生效但响应超时（fetch failed），
+  //    这时正式名其实已经存在，直接补传会撞 422 already_exists，所以先回读确认。
   for (const item of staged) {
+    let published = false;
     try {
       if (!item.id) throw new Error("上传响应缺少 asset id");
       await renameAsset(token, owner, repo, item.id, item.fileName);
+      published = true;
       log(`已发布附件 ${item.fileName}`);
     } catch (error) {
-      log(`警告：重命名 ${item.fileName} 失败（${error.message}），改为直接补传`);
-      await uploadAsset(token, owner, repo, releaseId, item.fileName, item.data);
-      if (item.id) {
-        try {
-          await githubApi(token, "DELETE", `${assetPath}/${item.id}`);
-        } catch {
-          /* 暂存附件清理失败不影响正式附件 */
+      log(`警告：重命名 ${item.fileName} 失败（${error.message}），先回读确认是否已生效`);
+      try {
+        const current = await githubApi(
+          token, "GET", `/repos/${owner}/${repo}/releases/${releaseId}/assets`,
+        );
+        if (current.some((asset) => asset.name === item.fileName)) {
+          published = true;
+          log(`已发布附件 ${item.fileName}（重命名实际已生效）`);
         }
+      } catch {
+        /* 回读失败就当没生效，走补传 */
+      }
+      if (!published) {
+        log(`正式名仍缺失，改为直接补传 ${item.fileName}`);
+        await uploadAsset(token, owner, repo, releaseId, item.fileName, item.data);
+        log(`已发布附件 ${item.fileName}（补传）`);
+      }
+    }
+    // 暂存附件（若还在）清理掉，不影响正式附件
+    if (item.id) {
+      try {
+        await githubApi(token, "DELETE", `${assetPath}/${item.id}`);
+      } catch {
+        /* 已被重命名 / 不存在都属正常 */
       }
     }
   }
