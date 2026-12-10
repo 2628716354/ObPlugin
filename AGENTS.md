@@ -51,7 +51,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 - GitHub 推送 token：仓库根 `.gh-token`（已 gitignore）或环境变量 `GITHUB_TOKEN`
 - token **必须带 workflow 权限**（fine-grained → Repository permissions → Workflows: Read and write；classic 需勾 `workflow`），否则推送 `.github/workflows/` 下的改动会被拒（`refusing to allow a Personal Access Token to create or update workflow`）。只改普通文件不受影响，但一旦动 CI 配置就会卡在推 main 这一步
-- `github.com` 直连被重置，需代理 `127.0.0.1:7897`（仓库级已配 `git config http.https://github.com.proxy`）；`api.github.com` / `cdn.jsdelivr.net` / `gitee.com` 可直连，但 **`uploads.github.com`（Release 附件上传）直连也会 `fetch failed`**。`scripts/release.mjs` 的 `uploadAsset()` 在检测到代理时改用 `curl --config -` 走同一条代理通道上传（token 经 stdin 传入，不进命令行 / 进程列表）；Node 原生 `fetch` 不读 git config 的代理，不要改回纯 fetch，否则发版卡在「创建 Release 并同步附件」
+- `github.com` 直连被重置，需代理 `127.0.0.1:7897`（仓库级已配 `git config http.https://github.com.proxy`）；`api.github.com` / `cdn.jsdelivr.net` / `gitee.com` 可直连，但 **`uploads.github.com`（Release 附件上传）直连也会 `fetch failed`**。`scripts/release.mjs` 的 `uploadAsset()` 在检测到代理时改用 `curl --config -` 走同一条代理通道上传（token 经 stdin 传入，不进命令行 / 进程列表）；Node 原生 `fetch` 不读 git config 的代理，不要改回纯 fetch，否则发版卡在「创建 Release 并同步附件」。另一个坑：**WorkBuddy / CodeBuddy 会话会往环境变量注入 `HTTPS_PROXY=http://127.0.0.1:58344`（另一条不通的服务代理），Node fetch 会读它并全部 `ConnectTimeoutError`**；在这种会话里跑发版要先 `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy npm run release -- --no-bump` 清掉注入变量，普通终端不需要
 
 ## 3. 硬性约束
 
