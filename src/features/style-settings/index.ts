@@ -11,6 +11,7 @@
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import type { SettingValue } from "./core/types";
+import { SCHEME_DIR_NAME, SchemeFileStore } from "./core/scheme-files";
 import { StyleSettingsView, viewType } from "./ui/view";
 import { StyleSettingsRuntime, type StyleSettingsHost } from "./runtime";
 import { StyleSettingsModal } from "./ui/style-settings-modal";
@@ -94,6 +95,25 @@ async function importStandaloneValues(plugin: FeatureHost): Promise<void> {
   }
 }
 
+/**
+ * 把旧版存在 data.json 里的方案搬成独立文件（只做一次）。
+ *
+ * 原因是 data.json 是整文件覆盖，两台机器同步同一个 vault 时会互相抹掉方案；
+ * 文件备份后把数组清空，后续只走 `style-schemes/` 目录。
+ */
+async function migrateSchemes(plugin: FeatureHost, store: SchemeFileStore): Promise<void> {
+  const state = plugin.settings.styleSettings;
+  const legacy = state.schemes ?? [];
+  if (!legacy.length) return;
+
+  const count = await store.migrate(legacy);
+  if (!count) return;
+
+  state.schemes = [];
+  await plugin.saveSettings();
+  new Notice(`已把 ${count} 套配色方案改为独立文件保存（跨设备同步更稳）`, 6000);
+}
+
 /** 设置卡片按钮与命令共用的入口 */
 export async function openStyleSettings(): Promise<void> {
   const current = runtime;
@@ -122,19 +142,23 @@ export async function openStyleSettings(): Promise<void> {
 function register(plugin: FeatureHost): FeatureRegistration {
   saveHost = plugin;
 
+  const schemeFiles = new SchemeFileStore(
+    plugin.app.vault.adapter,
+    `${plugin.app.vault.configDir}/plugins/${plugin.manifest.id}/${SCHEME_DIR_NAME}`,
+  );
+
   const host: StyleSettingsHost = {
     app: plugin.app,
-    beforeLoad: () => importStandaloneValues(plugin),
+    beforeLoad: async () => {
+      await migrateSchemes(plugin, schemeFiles);
+      await importStandaloneValues(plugin);
+    },
     readValues: () => ({ ...plugin.settings.styleSettings.values }) as Record<string, SettingValue>,
     writeValues: (values) => {
       plugin.settings.styleSettings.values = values;
       scheduleSave();
     },
-    readSchemes: () => [...plugin.settings.styleSettings.schemes],
-    writeSchemes: (schemes) => {
-      plugin.settings.styleSettings.schemes = schemes;
-      scheduleSave();
-    },
+    schemeFiles,
     addCommand: (command) => plugin.addCommand(command),
     removeCommand: (commandId) => plugin.removeCommand(commandId),
     registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),

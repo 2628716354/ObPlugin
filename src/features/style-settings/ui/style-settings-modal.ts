@@ -36,6 +36,7 @@ export class StyleSettingsModal extends Modal {
       rerenderPanels: () => this.runtime.rerenderPanels(),
       openPreview: (sections) => this.openPreview(sections),
       getSchemes: () => this.runtime.schemes,
+      reloadSchemes: () => this.runtime.reloadSchemes(),
       saveScheme: (name) => this.runtime.saveScheme(name),
       deleteScheme: (id) => this.runtime.deleteScheme(id),
       applyScheme: (id) => this.runtime.applyScheme(id),

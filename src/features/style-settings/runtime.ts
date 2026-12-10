@@ -8,6 +8,10 @@ import type { App, Command, Component, EventRef, WorkspaceLeaf, View } from "obs
 import { StyleSettingsStore, type CssVarValues } from "./core/manager";
 import { parseStyleSheet } from "./core/parse";
 import { createSchemeId, type StyleScheme } from "./core/schemes";
+import type { SchemeFileStore } from "./core/scheme-files";
+
+/** 只用到读写删三个方法；runtime 不关心底层是文件还是别的 */
+export type SchemeFiles = Pick<SchemeFileStore, "list" | "write" | "remove">;
 import { SettingType } from "./core/types";
 import type {
   ClassToggle,
@@ -23,9 +27,8 @@ export interface StyleSettingsHost {
   beforeLoad?(): Promise<void>;
   readValues(): SettingValues;
   writeValues(values: SettingValues): void;
-  /** 用户保存的整体配色方案（存在 data.json 的 styleSettings.schemes） */
-  readSchemes?(): StyleScheme[];
-  writeSchemes?(schemes: StyleScheme[]): void;
+  /** 用户保存的整体配色方案：一个方案一个文件（见 core/scheme-files.ts） */
+  schemeFiles?: SchemeFiles;
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
@@ -98,7 +101,7 @@ export class StyleSettingsRuntime {
   private async doStart(): Promise<void> {
     await this.host.beforeLoad?.();
     this.store.loadValues(this.host.readValues());
-    this.schemes = this.host.readSchemes?.() ?? [];
+    this.schemes = (await this.host.schemeFiles?.list()) ?? [];
     if (this.disposed) return;
 
     this.eventRefs.push(
@@ -243,7 +246,7 @@ export class StyleSettingsRuntime {
    * 快照是「全部值」而不是「改动项」：方案要能整体还原外观，缺项会被主题默认值
    * 覆盖，切来切去就会丢设置。空快照没有意义（等于全默认），返回 null 由 UI 提示。
    */
-  saveScheme(rawName: string): StyleScheme | null {
+  async saveScheme(rawName: string): Promise<StyleScheme | null> {
     const values = { ...this.store.values };
     if (!Object.keys(values).length) return null;
 
@@ -263,15 +266,30 @@ export class StyleSettingsRuntime {
       createdAt: Date.now(),
     };
     this.schemes = [...this.schemes, scheme];
-    this.persistSchemes();
+    await this.persistScheme(scheme);
+    this.rerenderPanels();
     return scheme;
   }
 
-  deleteScheme(id: string): void {
+  async deleteScheme(id: string): Promise<void> {
     const next = this.schemes.filter((scheme) => scheme.id !== id);
     if (next.length === this.schemes.length) return;
     this.schemes = next;
-    this.persistSchemes();
+    await this.host.schemeFiles?.remove(id);
+    this.rerenderPanels();
+  }
+
+  /**
+   * 重新从磁盘读方案列表。
+   *
+   * 打开「整体配色方案」弹窗时调用：另一台机器新存的方案同步过来后，
+   * 不用重启 Obsidian 就能看到（否则要等下一次 start()）。
+   */
+  async reloadSchemes(): Promise<void> {
+    const listed = await this.host.schemeFiles?.list();
+    if (!listed) return;
+    this.schemes = listed;
+    this.rerenderPanels();
   }
 
   /** 应用方案：整批覆盖设置值（等同导入一份配置），再让面板重新渲染以回显方案名 */
@@ -283,9 +301,15 @@ export class StyleSettingsRuntime {
     return true;
   }
 
-  private persistSchemes(): void {
-    this.host.writeSchemes?.(this.schemes.map((scheme) => ({ ...scheme, values: { ...scheme.values } })));
-    this.rerenderPanels();
+  private async persistScheme(scheme: StyleScheme): Promise<void> {
+    try {
+      await this.host.schemeFiles?.write({
+        ...scheme,
+        values: { ...scheme.values },
+      });
+    } catch (error) {
+      console.warn("[obplugin] 保存配色方案文件失败", error);
+    }
   }
 
   private registerSettingCommands(): void {

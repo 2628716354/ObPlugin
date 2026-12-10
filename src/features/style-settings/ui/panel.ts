@@ -27,10 +27,11 @@ export interface PanelHost {
   rerenderPanels(): void;
   /** 打开「实时预览」弹窗（预览已从主弹窗里拆出去） */
   openPreview(sections: StyleSection[]): void;
-  /** 用户保存的整体配色方案 */
+  /** 用户保存的整体配色方案（一个方案一个文件，跨设备同步） */
   getSchemes(): readonly StyleScheme[];
-  saveScheme(name: string): StyleScheme | null;
-  deleteScheme(id: string): void;
+  reloadSchemes(): Promise<void>;
+  saveScheme(name: string): Promise<StyleScheme | null>;
+  deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
 }
 

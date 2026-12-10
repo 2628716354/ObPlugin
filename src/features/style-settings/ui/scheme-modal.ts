@@ -10,9 +10,11 @@ import type { StyleScheme } from "../core/schemes";
 
 export interface SchemeHost {
   getSchemes(): readonly StyleScheme[];
+  /** 重新扫一遍方案文件：另一台机器新同步过来的方案不用重启就能看到 */
+  reloadSchemes(): Promise<void>;
   /** 返回 null 表示当前没有任何可保存的设置值 */
-  saveScheme(name: string): StyleScheme | null;
-  deleteScheme(id: string): void;
+  saveScheme(name: string): Promise<StyleScheme | null>;
+  deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
 }
 
@@ -59,6 +61,9 @@ export class StyleSchemeModal extends Modal {
     this.listEl = this.contentEl.createDiv({ cls: "obplugin-scheme-list" });
     this.renderList();
     this.nameInput?.inputEl.focus();
+
+    // 同步目录里可能刚多出别的设备存的方案，先刷新一次列表
+    void this.host.reloadSchemes().then(() => this.renderList());
   }
 
   onClose(): void {
@@ -68,14 +73,16 @@ export class StyleSchemeModal extends Modal {
   }
 
   private save(): void {
-    const scheme = this.host.saveScheme(this.nameInput?.getValue() ?? "");
-    if (!scheme) {
-      new Notice("当前还没有任何调整过的样式设置，先改几项再保存", 4000);
-      return;
-    }
-    this.nameInput?.setValue("");
-    this.renderList();
-    new Notice(`已保存配色方案「${scheme.name}」，可在「整体配色」下拉里选择`, 4000);
+    void (async () => {
+      const scheme = await this.host.saveScheme(this.nameInput?.getValue() ?? "");
+      if (!scheme) {
+        new Notice("当前还没有任何调整过的样式设置，先改几项再保存", 4000);
+        return;
+      }
+      this.nameInput?.setValue("");
+      this.renderList();
+      new Notice(`已保存配色方案「${scheme.name}」，可在「整体配色」下拉里选择`, 4000);
+    })();
   }
 
   private renderList(): void {
@@ -114,8 +121,9 @@ export class StyleSchemeModal extends Modal {
             }, 3000);
             return;
           }
-          this.host.deleteScheme(scheme.id);
-          this.renderList();
+          void this.host
+            .deleteScheme(scheme.id)
+            .then(() => this.renderList());
         });
       });
     }

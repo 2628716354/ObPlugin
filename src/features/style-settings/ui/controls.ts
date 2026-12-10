@@ -124,10 +124,13 @@ function controlKind(type: string): string {
   }
 }
 
-function optionEntries(options: Array<string | SelectOption>): Array<[string, string]> {
-  return options.map((option) =>
-    typeof option === "string" ? [option, option] : [option.value, option.label],
-  );
+/**
+ * 主题可以用「没有 value 的选项」当分组小标题（Blue Topaz 的
+ * `=↓😺 Created by Topaz Community 🐵↓=` 就是写成 `value: null` 的）。
+ * 这类选项只显示、不可选：选中的话会把字符串 "null" 当成 body class 写上。
+ */
+function isDividerOption(option: string | SelectOption): boolean {
+  return typeof option !== "string" && (option.value === null || option.value === undefined || option.value === "");
 }
 
 /**
@@ -145,7 +148,18 @@ function wireSelect(
   fallback: string,
   host: ControlHost,
 ): void {
-  for (const [value, text] of optionEntries(options)) dropdown.addOption(value, text);
+  for (const option of options) {
+    if (typeof option === "string") {
+      dropdown.addOption(option, option);
+    } else if (isDividerOption(option)) {
+      dropdown.selectEl.createEl("option", {
+        text: option.label,
+        attr: { disabled: "true" },
+      });
+    } else {
+      dropdown.addOption(option.value, option.label);
+    }
+  }
 
   const schemes = isSchemeSelector(setting) ? (host.schemes ?? []) : [];
   for (const scheme of schemes) {
