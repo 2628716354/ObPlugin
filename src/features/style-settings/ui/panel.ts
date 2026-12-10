@@ -20,6 +20,7 @@ import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { renderPaletteBody } from "./palette-block";
+import { GroupWindow } from "./group-window";
 
 export interface PanelHost {
   store: StyleSettingsStore;
@@ -62,6 +63,9 @@ function realSettings(settings: StyleSetting[]): StyleSetting[] {
   return settings.filter((s) => s.type !== SettingType.INFO_TEXT);
 }
 
+/** 搜索结果一次最多建这么多行；一个字能命中几百项，全建出来会拖死面板 */
+const SEARCH_RENDER_LIMIT = 160;
+
 export class StyleSettingsPanel {
   private sections: StyleSection[] = [];
   private issues: StyleIssue[] = [];
@@ -72,6 +76,8 @@ export class StyleSettingsPanel {
   private readonly collapsedState = new Map<string, boolean>();
   /** 面板重建时撤销上一轮的订阅（配色行的「当前」标记跟着值走，见 palette-block） */
   private disposers: Array<() => void> = [];
+  /** 只挂载视口附近的分组，滚远的拆掉（见 group-window） */
+  private groupWindow: GroupWindow | null = null;
 
   constructor(
     private readonly containerEl: HTMLElement,
@@ -119,6 +125,8 @@ export class StyleSettingsPanel {
     this.renderFrame = 0;
     this.rendered = false;
     this.disposeSubscriptions();
+    this.groupWindow?.disconnect();
+    this.groupWindow = null;
   }
 
   private disposeSubscriptions(): void {
@@ -130,6 +138,8 @@ export class StyleSettingsPanel {
     // 重渲染会把正在悬停的节点换掉，pointerleave 不会触发，先收起提示
     hideTooltip(this.containerEl.ownerDocument);
     this.disposeSubscriptions();
+    this.groupWindow?.disconnect();
+    this.groupWindow = new GroupWindow(this.containerEl.ownerDocument);
     this.containerEl.empty();
     this.bodyEl = null;
     this.renderIssues();
@@ -154,6 +164,9 @@ export class StyleSettingsPanel {
     const list = this.bodyEl;
     if (!list) return;
     this.disposeSubscriptions();
+    // 这一轮的分组全是新节点，旧的观察器已经没有意义，重建一个
+    this.groupWindow?.disconnect();
+    this.groupWindow = new GroupWindow(this.containerEl.ownerDocument);
     list.empty();
     // 先在离屏节点里拼好再一次性挂上：几百个控件逐个 append 到已上屏的滚动区，
     // 每加一个都会触发一次样式重算，打开弹窗时肉眼可见地卡。
@@ -352,10 +365,19 @@ export class StyleSettingsPanel {
       apply();
     });
 
-    const grid = body.createDiv({ cls: "obplugin-scope-grid" });
-    for (const setting of group.settings) {
-      this.renderSetting(grid, group.sectionId, setting);
-    }
+    // 控件不在这里直接建：先按两列估个高度占位，等分组进入视口附近再挂（见
+    // group-window）。展开一张 200 多项的卡片时只建眼前两三组，滚过去的组会
+    // 被拆掉，页面里同时存在的控件数因此有上限。
+    const count = realSettings(group.settings).length;
+    body.style.minHeight = `${Math.max(1, Math.ceil(count / 2)) * 58}px`;
+    const mount = (): void => {
+      const grid = body.createDiv({ cls: "obplugin-scope-grid" });
+      for (const setting of group.settings) {
+        this.renderSetting(grid, group.sectionId, setting);
+      }
+    };
+    if (this.groupWindow) this.groupWindow.observe(body, mount);
+    else mount();
     apply();
   }
 
@@ -371,22 +393,35 @@ export class StyleSettingsPanel {
     const body = block.createDiv({ cls: "obplugin-scope-body" });
 
     let total = 0;
+    let shown = 0;
     for (const section of this.sections) {
       const matched = section.settings.filter(
         (s) => s.type !== SettingType.HEADING && matchText(s, this.filterText),
       );
       if (!matched.length) continue;
+      total += matched.length;
+      if (shown >= SEARCH_RENDER_LIMIT) continue;
+
       const wrapper = body.createDiv({ cls: "obplugin-scope-group" });
       const groupHead = wrapper.createDiv({ cls: "obplugin-scope-group-head" });
       groupHead.createSpan({ cls: "obplugin-scope-group-name", text: section.name });
       groupHead.createSpan({ cls: "obplugin-scope-group-count", text: `${matched.length}` });
       const grid = wrapper.createDiv({ cls: "obplugin-scope-group-body" })
         .createDiv({ cls: "obplugin-scope-grid" });
-      for (const setting of matched) this.renderSetting(grid, section.id, setting);
-      total += matched.length;
+      for (const setting of matched) {
+        if (shown >= SEARCH_RENDER_LIMIT) break;
+        this.renderSetting(grid, section.id, setting);
+        shown += 1;
+      }
     }
     if (!total) {
       body.createDiv({ cls: "obplugin-scope-empty", text: "没有匹配的配置项" });
+    } else if (shown < total) {
+      // 一个字的查询能命中几百项，全建出来会把面板拖死；提示继续输入即可
+      body.createDiv({
+        cls: "obplugin-scope-empty",
+        text: `匹配 ${total} 项，先显示前 ${shown} 项。再输入几个字可以缩小范围。`,
+      });
     }
     head.createSpan({ cls: "obplugin-scope-count", text: `${total} 项` });
   }

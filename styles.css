@@ -2309,16 +2309,13 @@
 }
 .obplugin-scope-group-body { padding-top: 2px; }
 
-/* 两列参数网格：滑块 / 双主题色 / 说明文字占满整行
-   每个网格单独跳过离屏渲染：主题几百项时，展开那一下只需要排布视口里的几组，
-   滚动时也是按组渐进排布，不会整块 500 行一起重算重绘。 */
+/* 两列参数网格：滑块 / 双主题色 / 说明文字占满整行。
+   离屏分组不靠 CSS 跳过，而是在 group-window 里整组拆掉（只挂视口附近两三组），
+   所以这里不再需要 content-visibility；那玩意儿的占位高度会让滚动条来回跳。 */
 .obplugin-scope-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px var(--size-4-2);
-  content-visibility: auto;
-  /* auto：记住上次排出来的高度，滚动条不会来回跳 */
-  contain-intrinsic-size: auto 220px;
 }
 /* 只有滑块和说明文字需要整行；明暗双色左右并排后已经够窄，占一列即可，
    两列布局里一行能放两个颜色项 */
