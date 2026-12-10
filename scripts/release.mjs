@@ -297,7 +297,10 @@ function githubApiViaProxy(token, method, path, body) {
       'header = "Accept: application/vnd.github+json"',
       'header = "X-GitHub-Api-Version: 2022-11-28"',
       `header = "Authorization: Bearer ${token}"`,
-      ...(tmp ? [`data-binary = "${tmp.replace(/\\/g, "/")}"`] : []),
+      ...(tmp ? [
+        'header = "Content-Type: application/json"',
+        `data-binary = "${tmp.replace(/\\/g, "/")}"`,
+      ] : []),
     ].join("\n");
     if (tmp) writeFileSync(tmp, JSON.stringify(body));
     const args = [
