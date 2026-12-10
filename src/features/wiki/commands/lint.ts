@@ -19,9 +19,11 @@ import {
   titleFromPath,
 } from "../logic/paths";
 import {
-  buildLintPrompt,
+  buildLintOutlinePrompt,
+  buildLintRewritePrompt,
+  parseLintOutline,
   parseLintPlan,
-  type LintPlan,
+  planRewriteBatches,
   type LintPlanPage,
 } from "../logic/lint-agent";
 import { removeFrontmatterKeys } from "../logic/tags";
@@ -87,75 +89,93 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
       );
       const existingPaths = pages.map((page) => page.path);
 
-      // 多轮补齐：首轮给全量目录 + 重点页节选，模型把「要改但没给全文」的页面
-      // 放进 needFull，下一轮补全文再改一次。用户只敲一次 /lint，插件自己跑完，
-      // 不再出现「本轮不具备条件，留待下一轮」。
+      // 两阶段：① 只出计划（输出小、便宜，且不会改写没看全文的页）；
+      // ② 按预算分批把计划里要改的页面全文发过去改写。用户只敲一次 /lint。
       const applied = new Map<string, LintPlanPage>();
       const deleted = new Set<string>();
       const summaries: string[] = [];
-      const tried = new Set<string>();
-      const MAX_ROUNDS = 4;
-      let focus: string[] = [];
-      let round = 0;
       let roundsUsed = 0;
+      const digestOf = (page: (typeof pages)[number]) => ({
+        path: page.path,
+        title: page.title,
+        tags: page.tags,
+        body: page.body,
+      });
 
-      while (round < MAX_ROUNDS) {
-        round += 1;
-        const focusSet = new Set(focus);
-        const roundPages = round === 1 ? pages : pages.filter((page) => focusSet.has(page.path));
-        if (roundPages.length === 0) break;
-
-        const prompt = buildLintPrompt({
+      host.setPending("正在分析 Wiki 结构（只出调整计划）");
+      const outlineText = await host.requestText(
+        buildLintOutlinePrompt({
           root: host.wiki.root(),
           issues,
           index,
           maxTags,
-          round,
           maxChars: budgetChars,
-          pages: roundPages.map((page) => ({
-            path: page.path,
-            title: page.title,
-            tags: page.tags,
-            body: page.body,
-          })),
-        });
-        host.setPending(
-          round === 1
-            ? "正在进行全局体检"
-            : `正在补发全文（第 ${round} 轮 · ${roundPages.length} 页）`,
-        );
+          pages: pages.map(digestOf),
+        }),
+        host.currentBackendId(),
+        (status) => host.setPending(status),
+        // 计划只有路径与结论，不需要给到整页正文的输出上限
+        Math.min(maxTokens, 8192),
+      );
+      host.assertActive();
+      const outline = parseLintOutline(outlineText, host.wiki.root(), existingPaths);
+      roundsUsed = 1;
+      if (outline.summary) summaries.push(outline.summary);
+      for (const path of outline.delete) deleted.add(path);
 
-        let plan: LintPlan;
+      const byPath = new Map(pages.map((page) => [page.path, page] as const));
+      const targets = outline.rewrite
+        .map((path) => byPath.get(path))
+        .filter((page): page is (typeof pages)[number] => Boolean(page));
+      const allBatches = planRewriteBatches(targets.map(digestOf), budgetChars);
+      // 避免「要改的页太多」时无限调用：超出的批次明确告诉用户，而不是静默丢掉
+      const MAX_BATCHES = 6;
+      const batches = allBatches.slice(0, MAX_BATCHES);
+      const skipped = allBatches.slice(MAX_BATCHES).flat();
+      if (skipped.length > 0) {
+        summaries.push(
+          `还有 ${skipped.length} 页需要改写但超出本次批次上限（${MAX_BATCHES} 批），已先处理前 ${MAX_BATCHES} 批；可以再跑一次 /lint 继续。`,
+        );
+      }
+
+      for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
+        const batch = batches[batchIndex];
+        const allowed = new Set(batch.map((page) => page.path));
+        host.setPending(
+          batches.length > 1
+            ? `正在改写（第 ${batchIndex + 1}/${batches.length} 批 · ${batch.length} 页）`
+            : `正在改写 ${batch.length} 个页面`,
+        );
         try {
           const text = await host.requestText(
-            prompt,
+            buildLintRewritePrompt({
+              root: host.wiki.root(),
+              issues,
+              maxTags,
+              pages: batch,
+              batch: batchIndex + 1,
+              batches: batches.length,
+              maxChars: budgetChars,
+            }),
             host.currentBackendId(),
             (status) => host.setPending(status),
             maxTokens,
           );
           host.assertActive();
-          plan = parseLintPlan(text, host.wiki.root(), maxTags, existingPaths);
+          const plan = parseLintPlan(text, host.wiki.root(), maxTags, existingPaths);
+          roundsUsed += 1;
+          if (plan.summary) summaries.push(plan.summary);
+          // 只接受本批给了全文的页面，避免它凭目录改写没看过的页
+          for (const page of plan.pages) {
+            if (allowed.has(page.path)) applied.set(page.path, page);
+          }
+          for (const path of plan.delete) deleted.add(path);
         } catch (error) {
-          if (round === 1 || isTaskCancelled(error)) throw error;
-          // 补齐轮失败不能吞掉前面几轮的结果：记一笔，按已有改动应用
-          summaries.push(`补发全文未完成：${errorMessage(error)}`);
+          if (isTaskCancelled(error)) throw error;
+          // 某批失败不能吞掉已完成的批次：记一笔，按已有改动应用
+          summaries.push(`第 ${batchIndex + 1} 批改写未完成：${errorMessage(error)}`);
           break;
         }
-        roundsUsed = round;
-        if (plan.summary) summaries.push(plan.summary);
-        for (const page of plan.pages) {
-          // 补齐轮只接受本轮给了全文的页面，避免它凭目录改写没看过的页
-          if (round > 1 && !focusSet.has(page.path)) continue;
-          applied.set(page.path, page);
-        }
-        for (const path of plan.delete) deleted.add(path);
-
-        const next = plan.needFull.filter(
-          (path) => !applied.has(path) && !deleted.has(path) && !tried.has(path),
-        );
-        if (next.length === 0) break;
-        focus = next;
-        for (const path of next) tried.add(path);
       }
 
       // 同一页既更新又删除时以更新为准：删除是不可逆的，宁可少删
@@ -215,7 +235,10 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
         "",
       );
       if (roundsUsed > 1) {
-        lines.push(`为了让模型看到全文，本次体检分 ${roundsUsed} 轮完成。`, "");
+        lines.push(
+          `本次体检共调用模型 ${roundsUsed} 次（1 次出计划 + ${batches.length} 批改写）。`,
+          "",
+        );
       }
       if (cleanedPaths.length > 0) {
         lines.push(

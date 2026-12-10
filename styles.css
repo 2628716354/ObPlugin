@@ -2809,10 +2809,10 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 }
 
 .obplugin-palette-row.setting-item.is-active {
-  border-color: var(--interactive-accent);
-  background: var(--background-secondary-alt, var(--background-modifier-hover));
-  /* 淡强调色底 + 内描边比外扩一圈描边更服帖，不会显得框「涨出来」 */
-  background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-secondary));
+  /* 上面 base 的 border 带了 !important：这里必须同样带，否则当前行不会变强调色 */
+  border-color: var(--interactive-accent) !important;
+  /* 淡强调色底 + 内描边，比外扩一圈描边更服帖，也不会显得框「涨出来」 */
+  background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-secondary));
   box-shadow: inset 0 0 0 1px var(--interactive-accent), var(--shadow-elevation-low, none);
 }
 

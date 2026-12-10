@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { lintWiki } from "../src/features/wiki/logic/lint";
-import { buildLintPrompt } from "../src/features/wiki/logic/lint-agent";
+import {
+  buildLintOutlinePrompt,
+  buildLintRewritePrompt,
+} from "../src/features/wiki/logic/lint-agent";
 import {
   findFrontmatterLinks,
   removeFrontmatterKeys,
@@ -106,27 +109,35 @@ describe("lint 检查属性链接", () => {
   });
 
   it("提示词包含全量目录与禁止属性链接的约束", () => {
-    const prompt = buildLintPrompt({
+    const pages = [
+      {
+        path: "AWiki/wiki/git.md",
+        title: "Git 规范",
+        tags: ["clippings"],
+        body: "# Git 规范\n\n正文",
+      },
+    ];
+    const outline = buildLintOutlinePrompt({
       root: "AWiki",
-      pages: [
-        {
-          path: "AWiki/wiki/git.md",
-          title: "Git 规范",
-          tags: ["clippings"],
-          body: "# Git 规范\n\n正文",
-        },
-      ],
+      pages,
       issues: [],
       index: "",
       maxTags: 5,
     });
-    expect(prompt).toContain("页面目录");
-    expect(prompt).toContain("重点页面正文节选");
-    expect(prompt).toContain("frontmatter 的 author");
+    expect(outline).toContain("页面目录");
+    expect(outline).toContain("重点页面正文节选");
+    // 禁止属性链接写在改写阶段（真正产出正文的那一轮）
+    const rewrite = buildLintRewritePrompt({
+      root: "AWiki",
+      pages,
+      issues: [],
+      maxTags: 5,
+    });
+    expect(rewrite).toContain("frontmatter 的 author");
   });
 
   it("问题页优先获得正文节选", () => {
-    const prompt = buildLintPrompt({
+    const prompt = buildLintOutlinePrompt({
       root: "",
       pages: [
         { path: "wiki/a.md", title: "A", tags: [], body: "# A\n\n正常页面" },
