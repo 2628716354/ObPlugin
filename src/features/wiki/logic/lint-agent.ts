@@ -61,13 +61,19 @@ export function buildLintPrompt(input: LintPromptInput): string {
   const perPage = input.pageChars ?? (focus ? MAX_FOCUS_PAGE_CHARS : MAX_FIRST_PAGE_CHARS);
   const total = input.maxChars ?? MAX_TOTAL_CHARS;
 
+  // 补齐轮只重写本轮给了全文的页面：全量索引与别页的问题再也用不上，
+  // 带上只是白烧输入。只保留本轮页面的问题，让模型知道该修什么。
+  const focusPaths = focus ? new Set(pages.map((page) => page.path)) : null;
+  const scopedIssues = focusPaths
+    ? issues.filter((issue) => focusPaths.has(issue.path))
+    : issues;
   const issueLines =
-    issues.length > 0
-      ? issues.map((issue) => `- [${issue.kind}] ${issue.path}：${issue.detail}`).join("\n")
+    scopedIssues.length > 0
+      ? scopedIssues.map((issue) => `- [${issue.kind}] ${issue.path}：${issue.detail}`).join("\n")
       : "- 无";
 
   const issueCount = new Map<string, number>();
-  for (const issue of issues) {
+  for (const issue of scopedIssues) {
     issueCount.set(issue.path, (issueCount.get(issue.path) ?? 0) + 1);
   }
   const ordered = pages.toSorted((a, b) => {
@@ -128,15 +134,18 @@ export function buildLintPrompt(input: LintPromptInput): string {
         "9. 只读一遍就能定的问题（重复页合并、标签统一、删空页）必须这次改完，不要留到下一轮。",
       ];
 
-  return [
+  const sections: string[] = [
     ...intro,
     "",
-    "## 本地检查发现的问题",
+    "## 本地检查发现的问题（本轮相关）",
     issueLines,
     "",
-    "## 当前 Wiki 索引",
-    index.trim() || "（空）",
-    "",
+  ];
+  // 索引只在首轮给：结构判断用得上，补齐轮重写页面用不上
+  if (!focus) {
+    sections.push("## 当前 Wiki 索引", index.trim() || "（空）", "");
+  }
+  sections.push(
     `## 页面目录（根目录：${root || "Vault 根"}，共 ${pages.length} 个页面）`,
     catalog,
     "",
@@ -148,7 +157,8 @@ export function buildLintPrompt(input: LintPromptInput): string {
     "",
     "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
     '{"summary":"整体结论与本次调整说明","pages":[{"path":"...","title":"...","content":"完整正文（不含 frontmatter tags）","tags":["..."],"action":"update"}],"delete":["..."],"needFull":["..."]}',
-  ].join("\n");
+  );
+  return sections.join("\n");
 }
 
 function stripCodeFence(raw: string): string {

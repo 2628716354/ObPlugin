@@ -2775,8 +2775,8 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  /* 与冻结区的 border 之间留足空隙；同时禁止滚动链串到父窗口 */
-  padding: var(--size-4-3) var(--size-4-2) var(--size-4-3) var(--size-4-1);
+  /* 与冻结区的 border 之间留足空隙；左右也留 8px，卡片不贴着弹窗边框 */
+  padding: var(--size-4-3) var(--size-4-2);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* 切 tab 重画整棵列表后别让浏览器按旧行锚点把滚动位置调回去 */
@@ -2794,10 +2794,12 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   align-items: center;
   gap: 8px var(--size-4-2);
   margin: 0;
-  padding: 16px 20px;
+  /* 主题常拿 !important 压 .setting-item 的内边距 / 圆角（Blue Topaz 就是），
+     这里必须一起用 !important，否则用户看到的还是「文字贴着左边框」。 */
+  padding: 18px 22px !important;
   box-sizing: border-box;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-l, 14px);
+  border: 1px solid var(--background-modifier-border) !important;
+  border-radius: var(--radius-l, 14px) !important;
   background: var(--background-secondary);
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
