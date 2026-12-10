@@ -1,6 +1,6 @@
 {
   "name": "obsidian-docx-image-export",
-  "version": "1.40.20",
+  "version": "1.40.21",
   "description": "ObPlugin 插件工具箱：导出当前笔记为内嵌图片 DOCX 或带书签大纲的 PDF，支持面板内自更新",
   "main": "main.js",
   "scripts": {
