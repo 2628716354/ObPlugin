@@ -22,7 +22,7 @@ export class StyleSettingsPreviewModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("obplugin-style-preview-modal");
     this.titleEl.setText("实时预览");
-    this.preview = new StyleSettingsPreview(this.contentEl);
+    this.preview = new StyleSettingsPreview(this.contentEl, this.sections);
     this.preview.update(this.sections);
   }
 

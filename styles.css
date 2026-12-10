@@ -2419,6 +2419,16 @@
   color: var(--text-muted);
   font-size: 11px;
 }
+/* 卡片头部的「预览」入口：靠右，且不继承整块的可点击反馈 */
+button.obplugin-scope-head-action {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+button.obplugin-scope-head-action:hover { background: var(--background-modifier-hover); }
 .obplugin-scope-chevron {
   display: flex;
   flex: 0 0 auto;

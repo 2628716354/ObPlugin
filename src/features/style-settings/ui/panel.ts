@@ -225,19 +225,7 @@ export class StyleSettingsPanel {
     const toolbar = new Setting(this.containerEl);
     toolbar.setClass("obplugin-scope-toolbar");
 
-    // 「预览」：打开独立的预览弹窗（主弹窗现在只有配置项，腾出整屏宽度给列表）
-    const previewLink = toolbar.controlEl.createEl("a", {
-      cls: "style-settings-preview-link",
-      href: "#",
-    });
-    setIcon(previewLink.createSpan({ cls: "style-settings-preview-icon" }), "eye");
-    previewLink.createSpan({ cls: "style-settings-preview-text", text: "预览" });
-    previewLink.addEventListener("click", (event) => {
-      event.preventDefault();
-      this.host.openPreview(this.sections);
-    });
-
-    // 「配色」不再是单独弹窗：整体配色已是首页的一块卡片（renderPaletteBlock）
+    // 「预览」已移到「内容预览」卡片头部：改的就是可预览的内容，入口跟着内容走
 
     toolbar.controlEl.createEl("a", {
       cls: "style-settings-import",
@@ -274,6 +262,7 @@ export class StyleSettingsPanel {
   private createBlock(
     parent: HTMLElement,
     options: { scope: string; icon: string; title: string; desc: string; count: string },
+    action?: (head: HTMLElement) => void,
   ): HTMLElement {
     const block = parent.createDiv({ cls: "obplugin-scope-block" });
     block.dataset.scope = options.scope;
@@ -284,6 +273,7 @@ export class StyleSettingsPanel {
     const titles = head.createDiv({ cls: "obplugin-scope-titles" });
     titles.createDiv({ cls: "obplugin-scope-title", text: options.title });
     titles.createDiv({ cls: "obplugin-scope-desc", text: options.desc });
+    action?.(head);
     head.createSpan({ cls: "obplugin-scope-count", text: options.count });
     const chevron = head.createSpan({ cls: "obplugin-scope-chevron" });
     setIcon(chevron, "chevron-down");
@@ -303,6 +293,22 @@ export class StyleSettingsPanel {
     });
     apply();
     return body;
+  }
+
+  /** 预览入口放在「内容预览」卡片头部；点击/键盘都要拦住冒泡，别把卡片折叠了 */
+  private addPreviewAction(head: HTMLElement): void {
+    const button = head.createEl("button", {
+      cls: "style-settings-preview-link obplugin-scope-head-action",
+      attr: { type: "button" },
+    });
+    setIcon(button.createSpan({ cls: "style-settings-preview-icon" }), "eye");
+    button.createSpan({ cls: "style-settings-preview-text", text: "预览" });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.host.openPreview(this.sections);
+    });
+    button.addEventListener("keydown", (event) => event.stopPropagation());
   }
 
   /** 整体配色：主题内置下拉选项与我的方案，同一份列表（不放搜索里，避免重复列出） */
@@ -347,7 +353,7 @@ export class StyleSettingsPanel {
       title: meta.title,
       desc: meta.desc,
       count: `${count} 项`,
-    });
+    }, scope === "content" ? (head) => this.addPreviewAction(head) : undefined);
 
     if (!groups.length) {
       body.createDiv({ cls: "obplugin-scope-empty", text: "当前主题没有这类配置项" });

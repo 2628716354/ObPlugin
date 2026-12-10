@@ -1,43 +1,14 @@
 /**
- * 样式设置右侧的「真实预览」。
+ * 样式设置的「真实预览」。
  *
  * 不复制主题算法、不派生颜色、不伪造文件树：直接用 Obsidian 自己的 MarkdownRenderer
- * 渲染一段示例笔记。样式的唯一来源是当前主题的 CSS 变量（store 写入
+ * 渲染示例笔记。样式的唯一来源是当前主题的 CSS 变量（store 写入
  * #css-settings-manager 后全局生效），所以左侧改任意设置，这里和主窗口同步变化。
+ * 示例按内容分组的标题（含主题自带序号）逐条生成，见 core/preview-samples。
  */
 import { Component, MarkdownRenderer } from "obsidian";
+import { buildPreviewMarkdown } from "../core/preview-samples";
 import type { StyleSection } from "../core/types";
-
-const SAMPLE_MARKDOWN = [
-  "# 把重要的内容留下来",
-  "",
-  "这是**加粗文字**，这是*斜体文字*，还有值得记住的==高亮==。",
-  "",
-  "> [!note] 灵感",
-  "> 每一种颜色，都让同一篇笔记有了不同的气质。",
-  "",
-  "## 今日灵感",
-  "",
-  "尝试将主色用于强调，辅助色用于装饰，让文字和背景保持清楚的层次。",
-  "",
-  "- [x] 整理今天的笔记",
-  "- [ ] 完成一个小目标",
-  "- [ ] 给新的想法留一点空间",
-  "",
-  "1. 记录一个想法",
-  "2. 连接已有的知识",
-  "",
-  "```css",
-  "--accent: var(--interactive-accent);",
-  "--background: var(--background-primary);",
-  "```",
-  "",
-  "| 场景 | 建议 |",
-  "| --- | --- |",
-  "| 正文 | 保持足够对比度 |",
-  "| 强调 | 只用一种主色 |",
-  "",
-].join("\n");
 
 export class StyleSettingsPreview {
   readonly el: HTMLElement;
@@ -46,7 +17,7 @@ export class StyleSettingsPreview {
   private readonly component = new Component();
   private destroyed = false;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, sections: StyleSection[]) {
     this.component.load();
     this.el = parent.createDiv({ cls: "obplugin-style-preview" });
     const bar = this.el.createDiv({ cls: "obplugin-style-preview-bar" });
@@ -56,7 +27,7 @@ export class StyleSettingsPreview {
     });
     bar.createSpan({
       cls: "obplugin-style-preview-hint",
-      text: "主题真实渲染 · 随左侧设置变化",
+      text: "主题真实渲染 · 用例序号与设置列表一致",
     });
 
     const scroller = this.el.createDiv({ cls: "obplugin-style-preview-scroller" });
@@ -68,7 +39,7 @@ export class StyleSettingsPreview {
     // MarkdownRenderer 本身是异步的，不会挡住首帧；不要再额外延迟到下一帧，
     // 否则弹窗被立刻关掉 / 重复打开时会留下永远空着的预览区。
     void MarkdownRenderer.renderMarkdown(
-      SAMPLE_MARKDOWN,
+      buildPreviewMarkdown(sections),
       this.doc,
       "",
       this.component,
