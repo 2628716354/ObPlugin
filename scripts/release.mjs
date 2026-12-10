@@ -284,32 +284,88 @@ function pushToGithub(token, refs) {
   return run("git", [...args, "push", GITHUB_REMOTE, ...refs]);
 }
 
-async function githubApi(token, method, path, body) {
-  const response = await fetch(`https://api.github.com${path}`, {
-    method,
-    headers: {
-      ...API_HEADERS,
-      Authorization: `Bearer ${token}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await response.text();
-  let data = {};
+/** api.github.com 直连偶发 ConnectTimeout，回退到 curl + 已配置的 github 代理 */
+function githubApiViaProxy(token, method, path, body) {
+  const proxy = resolveGithubProxy();
+  if (!proxy) return null;
+  const tmp = body
+    ? join(projectRoot, `.obplugin-api-${process.pid}-${Date.now()}.json`)
+    : null;
   try {
-    data = text ? JSON.parse(text) : {};
+    const config = [
+      `url = "https://api.github.com${path}"`,
+      'header = "Accept: application/vnd.github+json"',
+      'header = "X-GitHub-Api-Version: 2022-11-28"',
+      `header = "Authorization: Bearer ${token}"`,
+      ...(tmp ? [`data-binary = "${tmp.replace(/\\/g, "/")}"`] : []),
+    ].join("\n");
+    if (tmp) writeFileSync(tmp, JSON.stringify(body));
+    const args = [
+      "-sS", "--fail-with-body", "-w", "\n%{http_code}",
+      "--config", "-", "-x", proxy,
+      ...(method === "GET" ? [] : ["-X", method]),
+    ];
+    const result = spawnSync("curl", args, { input: config, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    if (result.error) throw result.error;
+    const raw = result.stdout || "";
+    const cut = raw.lastIndexOf("\n");
+    const text = cut >= 0 ? raw.slice(0, cut) : raw;
+    const status = Number(cut >= 0 ? raw.slice(cut + 1).trim() : NaN);
+    if (!Number.isFinite(status) || status < 200 || status >= 300) {
+      const error = new Error(
+        `GitHub API ${method} ${path} 经代理失败（HTTP ${Number.isFinite(status) ? status : "?"}）：${text.slice(0, 300)}${result.stderr || ""}`,
+      );
+      error.status = status;
+      throw error;
+    }
+    return text ? JSON.parse(text) : {};
+  } finally {
+    if (tmp) rmSync(tmp, { force: true });
+  }
+}
+
+async function githubApi(token, method, path, body) {
+  let text;
+  try {
+    const response = await fetch(`https://api.github.com${path}`, {
+      method,
+      headers: {
+        ...API_HEADERS,
+        Authorization: `Bearer ${token}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      const raw = await response.text();
+      let parsed = {};
+      try {
+        parsed = raw ? JSON.parse(raw) : {};
+      } catch {
+        parsed = { raw };
+      }
+      const error = new Error(
+        `GitHub API ${method} ${path} 失败（${response.status}）：${parsed.message || raw}`,
+      );
+      error.status = response.status;
+      error.data = parsed;
+      throw error;
+    }
+    text = await response.text();
+  } catch (error) {
+    // 只有网络层失败才走代理；HTTP 4xx/5xx 要保持原状态给调用方（如 422 复用 Release）
+    if (error.status) throw error;
+    log(`GitHub API ${method} ${path} 直连失败，尝试代理通道`);
+    const proxied = githubApiViaProxy(token, method, path, body);
+    if (!proxied) throw error;
+    return proxied;
+  }
+  try {
+    return text ? JSON.parse(text) : {};
   } catch {
-    data = { raw: text };
+    return { raw: text };
   }
-  if (!response.ok) {
-    const error = new Error(
-      `GitHub API ${method} ${path} 失败（${response.status}）：${data.message || text}`,
-    );
-    error.status = response.status;
-    error.data = data;
-    throw error;
-  }
-  return data;
 }
 
 /** 创建 Release；已存在同一 tag 时复用 */
