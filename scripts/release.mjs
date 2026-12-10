@@ -28,7 +28,7 @@
  * 说明：国内网络下 github.com 常被重置，但 api.github.com 通常直连可用，
  * 因此 git 推送走代理 + Token，Release 创建/附件上传走 GitHub API。
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -316,6 +316,44 @@ async function ensureRelease(token, owner, repo, tag, body) {
 
 async function uploadAsset(token, owner, repo, releaseId, uploadName, data) {
   const url = `https://uploads.github.com/repos/${owner}/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(uploadName)}`;
+  const proxy = resolveGithubProxy();
+  // uploads.github.com 在国内直连常被重置（api.github.com 则可直连），node 的 fetch
+  // 不会读 git config 的代理，所以有代理时改用 curl 走同一条代理通道上传。
+  // token 经 curl --config 的 stdin 传入，不落在命令行 / 进程列表里。
+  if (proxy) {
+    const tmp = join(projectRoot, `.obplugin-upload-${process.pid}-${Date.now()}.bin`);
+    writeFileSync(tmp, data);
+    try {
+      const config = [
+        `url = "${url}"`,
+        'header = "Accept: application/vnd.github+json"',
+        'header = "X-GitHub-Api-Version: 2022-11-28"',
+        `header = "Authorization: Bearer ${token}"`,
+        'header = "Content-Type: application/octet-stream"',
+        `upload-file = "${tmp.replace(/\\/g, "/")}"`,
+      ].join("\n");
+      const result = spawnSync(
+        "curl",
+        ["-sS", "--fail-with-body", "-w", "\n%{http_code}", "--config", "-"],
+        { input: config, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      );
+      if (result.error) throw result.error;
+      const raw = result.stdout || "";
+      const cut = raw.lastIndexOf("\n");
+      const body = cut >= 0 ? raw.slice(0, cut) : raw;
+      const status = Number(cut >= 0 ? raw.slice(cut + 1).trim() : NaN);
+      if (result.status !== 0 || !Number.isFinite(status) || status < 200 || status >= 300) {
+        throw new Error(
+          `上传附件 ${uploadName} 失败（HTTP ${Number.isFinite(status) ? status : "?"}）：${body.slice(0, 400)}${result.stderr || ""}`,
+        );
+      }
+      const created = body ? JSON.parse(body) : {};
+      log(`已上传附件 ${uploadName}（${data.length} 字节，经代理）`);
+      return created;
+    } finally {
+      rmSync(tmp, { force: true });
+    }
+  }
   const response = await fetch(url, {
     method: "POST",
     headers: {
