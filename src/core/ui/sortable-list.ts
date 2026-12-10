@@ -9,14 +9,16 @@
  * 拖动期间只改 transform（合成层），不插 DOM、不量坐标；松手才重排一次。
  * 也支持手柄聚焦后按 ↑ / ↓ 排序。
  *
- * 监听器直接绑在每个手柄上（不用容器事件委托）：弹窗里的 pointer 事件未必稳定
- * 冒泡到列表容器，直接绑定最可靠；用 MutationObserver 自动接管 x-for / 重建的行。
+ * 事件全部委托到**文档的捕获阶段**，不在手柄上逐个绑（2026-12-10 教训）：
+ * 弹窗里的手柄能收到 pointerdown，却常常拿不到后续 pointermove / pointerup
+ * （指针一旦移出手柄那一小块就断流），看起来就是「拖不动」。文档捕获阶段
+ * 既不受行重建影响，也不怕别处的监听器半路截走事件。
  */
 export const SORT_ROW_CLASS = "obplugin-sort-row";
 export const SORT_HANDLE_CLASS = "obplugin-sort-handle";
 
 export interface SortableListOptions {
-  /** 默认 `.obplugin-sort-handle` */
+  /** 默认 `.obplugin-sort-handle`；可以传逗号选择器让整行也能起拖 */
   handleSelector?: string;
   /** 命中的元素不启动拖拽（例如眼睛开关），即使它落在可拖拽行内 */
   ignoreSelector?: string;
@@ -34,24 +36,38 @@ interface DragState {
   step: number;
 }
 
+/** 跨 popout 窗口不能用 instanceof：只看有没有 closest */
+function closestOf(target: EventTarget | null, selector: string): HTMLElement | null {
+  const node = target as { closest?: (selector: string) => HTMLElement | null } | null;
+  if (!node || typeof node.closest !== "function") return null;
+  return node.closest(selector);
+}
+
 export class SortableList {
   private drag: DragState | null = null;
   private readonly handleSelector: string;
-  private readonly boundHandles = new WeakSet<HTMLElement>();
-  private readonly observer: MutationObserver | null;
+  private readonly doc: Document;
 
   constructor(
     private readonly container: HTMLElement,
     private readonly options: SortableListOptions = {},
   ) {
     this.handleSelector = options.handleSelector ?? `.${SORT_HANDLE_CLASS}`;
-    this.bindHandles();
-    this.observer = new MutationObserver(() => this.bindHandles());
-    this.observer.observe(container, { childList: true, subtree: true });
+    this.doc = container.ownerDocument ?? document;
+    // capture: true —— 事件先到文档，再冒泡去元素；被谁 stopPropagation 都不影响
+    this.doc.addEventListener("pointerdown", this.onPointerDown, true);
+    this.doc.addEventListener("pointermove", this.onPointerMove, true);
+    this.doc.addEventListener("pointerup", this.onPointerUp, true);
+    this.doc.addEventListener("pointercancel", this.onPointerUp, true);
+    this.doc.addEventListener("keydown", this.onKeyDown, true);
   }
 
   destroy(): void {
-    this.observer?.disconnect();
+    this.doc.removeEventListener("pointerdown", this.onPointerDown, true);
+    this.doc.removeEventListener("pointermove", this.onPointerMove, true);
+    this.doc.removeEventListener("pointerup", this.onPointerUp, true);
+    this.doc.removeEventListener("pointercancel", this.onPointerUp, true);
+    this.doc.removeEventListener("keydown", this.onKeyDown, true);
     this.drag = null;
     this.clearVisuals();
   }
@@ -61,55 +77,40 @@ export class SortableList {
     return this.rows().map((row) => row.dataset.sortKey ?? "").filter(Boolean);
   }
 
-  /**
-   * 行是同步重建时立刻补绑手柄（MutationObserver 要等微任务，用户可能抢在回调前拖）。
-   * 弹窗初始化顺序应当是「先建行，再 new SortableList」；「恢复默认」等重建后调本方法。
-   */
-  refresh(): void {
-    this.bindHandles();
-  }
-
   private rows(): HTMLElement[] {
     return Array.from(this.container.querySelectorAll<HTMLElement>("[data-sort-key]")).filter(
       (row) => row.parentElement === this.container,
     );
   }
 
-  /** 给新增的手柄补绑事件；WeakSet 保证重复调用不会重复绑定 */
-  private bindHandles(): void {
-    const handles = Array.from(this.container.querySelectorAll<HTMLElement>(this.handleSelector));
-    for (const handle of handles) {
-      if (this.boundHandles.has(handle)) continue;
-      this.boundHandles.add(handle);
-      handle.addEventListener("pointerdown", this.onPointerDown);
-      handle.addEventListener("pointermove", this.onPointerMove);
-      handle.addEventListener("pointerup", this.onPointerUp);
-      handle.addEventListener("pointercancel", this.onPointerUp);
-      handle.addEventListener("lostpointercapture", this.onLostPointerCapture);
-      handle.addEventListener("keydown", this.onKeyDown);
-    }
-  }
-
-  private findHandle(target: EventTarget | null): HTMLElement | null {
-    if (!(target instanceof Element)) return null;
-    const handle = target.closest(this.handleSelector);
-    if (!(handle instanceof HTMLElement) || !this.container.contains(handle)) return null;
-    return handle;
-  }
-
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (this.drag || event.button !== 0) return;
+    // 列表被整块换掉（面板重排 / 弹窗关闭）后实例已无意义：文档级监听会把它留住，
+    // 在这里自清理，别让每次重开设置都积一份监听
+    if (!this.container.isConnected) {
+      this.destroy();
+      return;
+    }
+    if (event.button !== 0) return;
+    const target = event.target;
+    if (!this.container.contains(target as Node | null)) return;
+    if (!closestOf(target, this.handleSelector)) return;
     const ignore = this.options.ignoreSelector;
-    if (ignore && event.target instanceof Element && event.target.closest(ignore)) return;
-    const handle = this.findHandle(event.target);
-    if (!handle) return;
-    const row = handle.closest<HTMLElement>("[data-sort-key]");
+    if (ignore && closestOf(target, ignore)) return;
+    const row = closestOf(target, "[data-sort-key]");
     if (!row || row.parentElement !== this.container) return;
-
-    event.preventDefault();
     const fromIndex = this.rows().indexOf(row);
     if (fromIndex < 0) return;
+
+    // 上一次的 pointerup 丢了（拖出窗口 / 系统截走）时先把旧状态丢掉，别永久锁死
+    if (this.drag) {
+      if (this.drag.pointerId !== event.pointerId) return;
+      this.drag = null;
+      this.clearVisuals();
+    }
+
+    event.preventDefault();
     const gap = Number.parseFloat(getComputedStyle(this.container).rowGap) || 6;
+    const handle = closestOf(target, this.handleSelector) ?? row;
     this.drag = {
       row,
       handle,
@@ -119,11 +120,11 @@ export class SortableList {
       targetIndex: fromIndex,
       step: row.offsetHeight + gap,
     };
-    // 合成事件 / 指针刚抬起时 setPointerCapture 可能抛错；不能让一次失败把 drag 卡死
+    // 触摸要靠指针捕获才能持续收 move；鼠标有文档级监听兜底，失败也无所谓
     try {
       handle.setPointerCapture(event.pointerId);
     } catch {
-      // 没有捕获也能靠手柄自身监听继续拖，忽略即可
+      // 合成事件 / 指针刚抬起时可能抛错，忽略即可
     }
     row.classList.add("is-dragging");
   };
@@ -158,17 +159,11 @@ export class SortableList {
     if (drag.fromIndex !== drag.targetIndex) this.reorder(drag.fromIndex, drag.targetIndex);
   };
 
-  /** 捕获意外丢失（拖出窗口等）时复位，避免之后所有拖拽都被 this.drag 挡住 */
-  private readonly onLostPointerCapture = (event: PointerEvent): void => {
-    const drag = this.drag;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    this.drag = null;
-    this.clearVisuals();
-  };
-
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-    const handle = this.findHandle(event.target);
+    const target = event.target;
+    if (!this.container.contains(target as Node | null)) return;
+    const handle = closestOf(target, this.handleSelector);
     if (!handle) return;
     const row = handle.closest<HTMLElement>("[data-sort-key]");
     if (!row) return;

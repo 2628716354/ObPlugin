@@ -18,7 +18,12 @@ import {
   joinVaultPath,
   titleFromPath,
 } from "../logic/paths";
-import { buildLintPrompt, parseLintPlan } from "../logic/lint-agent";
+import {
+  buildLintPrompt,
+  parseLintPlan,
+  type LintPlan,
+  type LintPlanPage,
+} from "../logic/lint-agent";
 import { removeFrontmatterKeys } from "../logic/tags";
 import {
   ConfirmModal,
@@ -73,38 +78,92 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
       }
 
       const maxTags = host.plugin.settings.llm.tags.max;
-      const prompt = buildLintPrompt({
-        root: host.wiki.root(),
-        issues,
-        index,
-        maxTags,
-        pages: pages.map((page) => ({
-          path: page.path,
-          title: page.title,
-          tags: page.tags,
-          body: page.body,
-        })),
-      });
-
-      host.setPending("正在进行全局体检");
-      // 体检要输出完整页面内容，放宽输出上限，避免长结果被截断后反复重试
+      // 体检要输出整页正文，放宽输出上限，避免长结果被截断后反复重试
       const maxTokens = Math.max(8192, Math.min(host.plugin.settings.llm.maxTokens, 32768));
-      const text = await host.requestText(
-        prompt,
-        host.currentBackendId(),
-        (status) => host.setPending(status),
-        maxTokens,
+      // 输入预算跟着「上下文预算」走：默认 1M 时取上限 16 万字，够放几十页正文
+      const budgetChars = Math.max(
+        40_000,
+        Math.min(160_000, host.plugin.settings.llm.contextTokenBudget * 2),
       );
-      host.assertActive();
-      const plan = parseLintPlan(
-        text,
-        host.wiki.root(),
-        maxTags,
-        pages.map((page) => page.path),
-      );
+      const existingPaths = pages.map((page) => page.path);
 
-      if (plan.delete.length > 0 && !(await confirmLintDelete(host, plan.delete))) {
-        progress.content = `${plan.summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
+      // 多轮补齐：首轮给全量目录 + 重点页节选，模型把「要改但没给全文」的页面
+      // 放进 needFull，下一轮补全文再改一次。用户只敲一次 /lint，插件自己跑完，
+      // 不再出现「本轮不具备条件，留待下一轮」。
+      const applied = new Map<string, LintPlanPage>();
+      const deleted = new Set<string>();
+      const summaries: string[] = [];
+      const tried = new Set<string>();
+      const MAX_ROUNDS = 4;
+      let focus: string[] = [];
+      let round = 0;
+      let roundsUsed = 0;
+
+      while (round < MAX_ROUNDS) {
+        round += 1;
+        const focusSet = new Set(focus);
+        const roundPages = round === 1 ? pages : pages.filter((page) => focusSet.has(page.path));
+        if (roundPages.length === 0) break;
+
+        const prompt = buildLintPrompt({
+          root: host.wiki.root(),
+          issues,
+          index,
+          maxTags,
+          round,
+          maxChars: budgetChars,
+          pages: roundPages.map((page) => ({
+            path: page.path,
+            title: page.title,
+            tags: page.tags,
+            body: page.body,
+          })),
+        });
+        host.setPending(
+          round === 1
+            ? "正在进行全局体检"
+            : `正在补发全文（第 ${round} 轮 · ${roundPages.length} 页）`,
+        );
+
+        let plan: LintPlan;
+        try {
+          const text = await host.requestText(
+            prompt,
+            host.currentBackendId(),
+            (status) => host.setPending(status),
+            maxTokens,
+          );
+          host.assertActive();
+          plan = parseLintPlan(text, host.wiki.root(), maxTags, existingPaths);
+        } catch (error) {
+          if (round === 1 || isTaskCancelled(error)) throw error;
+          // 补齐轮失败不能吞掉前面几轮的结果：记一笔，按已有改动应用
+          summaries.push(`补发全文未完成：${errorMessage(error)}`);
+          break;
+        }
+        roundsUsed = round;
+        if (plan.summary) summaries.push(plan.summary);
+        for (const page of plan.pages) {
+          // 补齐轮只接受本轮给了全文的页面，避免它凭目录改写没看过的页
+          if (round > 1 && !focusSet.has(page.path)) continue;
+          applied.set(page.path, page);
+        }
+        for (const path of plan.delete) deleted.add(path);
+
+        const next = plan.needFull.filter(
+          (path) => !applied.has(path) && !deleted.has(path) && !tried.has(path),
+        );
+        if (next.length === 0) break;
+        focus = next;
+        for (const path of next) tried.add(path);
+      }
+
+      // 同一页既更新又删除时以更新为准：删除是不可逆的，宁可少删
+      const deletePaths = [...deleted].filter((path) => !applied.has(path));
+      const summary = summaries.join("\n\n");
+
+      if (deletePaths.length > 0 && !(await confirmLintDelete(host, deletePaths))) {
+        progress.content = `${summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
         return;
       }
       // 确认框期间也可能被停止：不要再写任何文件
@@ -117,7 +176,7 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
         issues.filter((issue) => issue.kind === "frontmatter-link").map((issue) => issue.path),
       );
       const authorKeys = ["author", "authors", "creator"];
-      const appliedPages = plan.pages.map((page) =>
+      const appliedPages = [...applied.values()].map((page) =>
         linkPaths.has(page.path)
           ? { ...page, content: removeFrontmatterKeys(page.content, authorKeys) }
           : page,
@@ -141,18 +200,23 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
         changeOf(page.path, beforeByPath.get(page.path) ?? "", page.content),
       );
       if (appliedPages.length > 0) await host.wiki.writePages(appliedPages, false);
-      if (plan.delete.length > 0) await host.wiki.deletePages(plan.delete);
-      if (appliedPages.length > 0 || plan.delete.length > 0) await host.wiki.refreshIndex();
+      if (deletePaths.length > 0) await host.wiki.deletePages(deletePaths);
+      if (appliedPages.length > 0 || deletePaths.length > 0) await host.wiki.refreshIndex();
       await host.wiki.appendLog(
         "lint",
-        `全局体检：更新 ${appliedPages.length} 页，删除 ${plan.delete.length} 页`,
+        `全局体检：更新 ${appliedPages.length} 页，删除 ${deletePaths.length} 页${
+          roundsUsed > 1 ? `（${roundsUsed} 轮）` : ""
+        }`,
       );
 
-      const lines = [plan.summary || "全局体检完成。", ""];
+      const lines = [summary || "全局体检完成。", ""];
       lines.push(
         issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题、属性链接等问题。",
         "",
       );
+      if (roundsUsed > 1) {
+        lines.push(`为了让模型看到全文，本次体检分 ${roundsUsed} 轮完成。`, "");
+      }
       if (cleanedPaths.length > 0) {
         lines.push(
           `已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（关系图谱不再出现孤立作者节点）：`,
@@ -171,12 +235,12 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
         }
         lines.push("");
       }
-      if (plan.delete.length > 0) {
+      if (deletePaths.length > 0) {
         lines.push("已删除的页面：");
-        lines.push(...plan.delete.map((path) => `- \`${path}\``));
+        lines.push(...deletePaths.map((path) => `- \`${path}\``));
         lines.push("");
       }
-      if (appliedPages.length === 0 && plan.delete.length === 0) {
+      if (appliedPages.length === 0 && deletePaths.length === 0) {
         lines.push("本次没有需要修改的页面。");
       }
       progress.content = lines.join("\n").trim();

@@ -27,12 +27,27 @@ describe("Wiki 全局体检提示词", () => {
   it("超长正文按预算截断", () => {
     const prompt = buildLintPrompt({
       root: "",
-      pages: [{ ...page, body: "x".repeat(2000) }],
+      pages: [{ ...page, body: "x".repeat(5000) }],
       issues: [],
       index: "",
       maxTags: 3,
     });
     expect(prompt).toContain("（已截断）");
+  });
+
+  it("补齐轮只给指定页面全文并要求 needFull 兜底", () => {
+    const prompt = buildLintPrompt({
+      root: "AWiki",
+      pages: [{ ...page, body: "y".repeat(4000) }],
+      issues: [],
+      index: "",
+      maxTags: 3,
+      round: 2,
+      pageChars: 12_000,
+    });
+    expect(prompt).toContain("补齐轮");
+    expect(prompt).not.toContain("（已截断）");
+    expect(prompt).toContain("needFull");
   });
 });
 
@@ -71,6 +86,28 @@ describe("Wiki 全局体检结果解析", () => {
     );
     expect(plan.pages).toEqual([]);
     expect(plan.delete).toEqual([]);
+    expect(plan.needFull).toEqual([]);
+  });
+
+  it("收集 needFull：只要存在、没改也没删的页面", () => {
+    const plan = parseLintPlan(
+      JSON.stringify({
+        summary: "需要全文",
+        pages: [{ path: "wiki/ai/agent.md", content: "# A" }],
+        delete: ["AWiki/wiki/ai/old.md"],
+        needFull: [
+          "wiki/ai/other.md",
+          "wiki/ai/agent.md",
+          "AWiki/wiki/ai/old.md",
+          "wiki/ai/missing.md",
+          "../evil.md",
+        ],
+      }),
+      "AWiki",
+      5,
+      ["AWiki/wiki/ai/agent.md", "AWiki/wiki/ai/old.md", "AWiki/wiki/ai/other.md"],
+    );
+    expect(plan.needFull).toEqual(["AWiki/wiki/ai/other.md"]);
   });
 
   it("拒绝越界路径与不存在的删除目标", () => {

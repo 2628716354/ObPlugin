@@ -48,11 +48,12 @@ export class SlashCommandModal extends Modal {
     });
 
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
-    // 与功能管理菜单用同一个 SortableList；先建行再实例化（同步建行时
-    // MutationObserver 要等微任务，别让用户抢在回调前拖），手柄只用左侧那一颗。
+    // 与功能管理菜单共用 SortableList（事件委托在文档捕获阶段，先建行后建实例都行）。
+    // 手柄选择器带上整行：左侧那颗 18px 的点太难点中，整行都能起拖更符合直觉；
+    // 眼睛开关由 ignoreSelector 排除，点它仍然只切显示。
     this.buildRows(normalizeSlashCommandPrefs(this.plugin.settings.llm.slashCommands));
     this.sortable = new SortableList(this.listEl, {
-      handleSelector: ".obplugin-slash-drag",
+      handleSelector: ".obplugin-slash-drag, .obplugin-slash-pref-row",
       ignoreSelector: ".obplugin-slash-eye",
       onReorder: (keys) => {
         const byKey = new Map(this.rows.map((row) => [row.name, row] as const));
@@ -70,7 +71,6 @@ export class SlashCommandModal extends Modal {
     });
     quick.createEl("button", { text: "恢复默认" }).addEventListener("click", () => {
       this.buildRows(defaultSlashCommandPrefs());
-      this.sortable?.refresh();
     });
   }
 
@@ -98,7 +98,7 @@ export class SlashCommandModal extends Modal {
 
   private addRow(name: WikiCommandName, usage: string, description: string, visible: boolean): void {
     const row = this.listEl.createDiv({
-      // 只有左侧手柄可拖（与功能管理一致），整行可拖会跟文字选择/眼睛点击打架
+      // 整行都能起拖（手柄选择器见 onOpen），左侧只留一颗视觉握把
       cls: "obplugin-slash-pref-row obplugin-sort-row",
       attr: { "data-sort-key": name },
     });
