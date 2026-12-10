@@ -288,27 +288,28 @@ function pushToGithub(token, refs) {
 function githubApiViaProxy(token, method, path, body) {
   const proxy = resolveGithubProxy();
   if (!proxy) return null;
-  const tmp = body
-    ? join(projectRoot, `.obplugin-api-${process.pid}-${Date.now()}.json`)
-    : null;
+  const configPath = join(projectRoot, `.obplugin-curl-${process.pid}-${Date.now()}.cfg`);
   try {
     const config = [
       `url = "https://api.github.com${path}"`,
       'header = "Accept: application/vnd.github+json"',
       'header = "X-GitHub-Api-Version: 2022-11-28"',
       `header = "Authorization: Bearer ${token}"`,
-      ...(tmp ? [
-        'header = "Content-Type: application/json"',
-        `data-binary = "${tmp.replace(/\\/g, "/")}"`,
-      ] : []),
+      ...(body ? ['header = "Content-Type: application/json"'] : []),
     ].join("\n");
-    if (tmp) writeFileSync(tmp, JSON.stringify(body));
+    // token 只写进 0600 的临时配置，不进进程列表；body 走 stdin
+    writeFileSync(configPath, config, { mode: 0o600 });
     const args = [
       "-sS", "--fail-with-body", "-w", "\n%{http_code}",
-      "--config", "-", "-x", proxy,
+      "--config", configPath, "-x", proxy,
       ...(method === "GET" ? [] : ["-X", method]),
+      ...(body ? ["--data-binary", "@-"] : []),
     ];
-    const result = spawnSync("curl", args, { input: config, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    const result = spawnSync("curl", args, {
+      input: body ? JSON.stringify(body) : "",
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
     if (result.error) throw result.error;
     const raw = result.stdout || "";
     const cut = raw.lastIndexOf("\n");
@@ -323,7 +324,7 @@ function githubApiViaProxy(token, method, path, body) {
     }
     return text ? JSON.parse(text) : {};
   } finally {
-    if (tmp) rmSync(tmp, { force: true });
+    rmSync(configPath, { force: true });
   }
 }
 
