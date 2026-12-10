@@ -2439,6 +2439,176 @@
   border-radius: var(--radius-s, 6px);
 }
 
+/* ---------- 主题分组头 + 两列参数网格 ----------
+   这批规则曾在「撤掉分页」时被整段误删，导致分组头点了不折叠、控件不右对齐、
+   输入框宽度随默认值长短变化。恢复时务必保留 .is-collapsed 的 display:none
+   （折叠只切 class，不写 inline style），且不要加 overflow / content-visibility。 */
+.obplugin-scope-group + .obplugin-scope-group { margin-top: var(--size-4-2); }
+.obplugin-scope-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  border-radius: var(--radius-s, 6px);
+}
+.obplugin-scope-group-arrow {
+  display: flex;
+  color: var(--text-faint);
+  transition: transform 120ms ease;
+}
+.obplugin-scope-group-arrow svg { width: 10px; height: 10px; }
+.obplugin-scope-group.is-collapsed .obplugin-scope-group-arrow { transform: rotate(-90deg); }
+.obplugin-scope-group.is-collapsed .obplugin-scope-group-body { display: none; }
+.obplugin-scope-group-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-group-from {
+  color: var(--text-faint);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-group-count {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 10px;
+  background: var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 0 6px;
+}
+.obplugin-scope-group-body { padding-top: 2px; }
+
+.obplugin-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px var(--size-4-2);
+}
+.obplugin-scope-grid .setting-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius-s, 6px);
+  background: var(--background-primary);
+}
+.obplugin-scope-grid .setting-item-info { flex: 0 0 auto; min-width: 0; }
+.obplugin-scope-grid .setting-item .setting-item-name {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-scope-grid .setting-item .setting-item-description { display: none; }
+/* 控件统一贴单元格右侧：开关 / 色块 / 下拉的右边缘对齐 */
+.obplugin-scope-grid .setting-item-control,
+.obplugin-scope-grid .obplugin-control-row {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+}
+/* 文本 / 数字 / 下拉等宽：撑满单元格（还原按钮另占 24px），不随默认值长短变化 */
+.obplugin-scope-grid .setting-item-control > input[type="text"],
+.obplugin-scope-grid .setting-item-control > input[type="number"],
+.obplugin-scope-grid .setting-item-control > select,
+.obplugin-scope-grid .setting-item-control > input[type="range"],
+.obplugin-scope-grid .obplugin-control-row > input[type="text"],
+.obplugin-scope-grid .obplugin-control-row > input[type="number"],
+.obplugin-scope-grid .obplugin-control-row > select,
+.obplugin-scope-grid .obplugin-control-row > input[type="range"] {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.obplugin-scope-grid .setting-item[data-control="info"] { background: transparent; padding: 2px 0; }
+.obplugin-scope-grid .setting-item[data-control="info"] .setting-item-name {
+  color: var(--text-faint);
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+/* ⓘ 图标：描述与默认值只放在悬浮提示里，不占行高 */
+.obplugin-setting-info {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  color: var(--text-faint);
+  cursor: help;
+  vertical-align: middle;
+}
+.obplugin-setting-info:hover { color: var(--text-accent); }
+.obplugin-setting-info svg { width: 12px; height: 12px; }
+
+/* 校验提示：收起成一行，不跟真错误抢视线 */
+.style-settings-warnings {
+  font-size: 13px;
+  background: var(--background-secondary);
+  border-left: 3px solid var(--text-warning);
+  border-radius: 6px;
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+  padding: 8px 10px;
+}
+.style-settings-warnings-summary {
+  color: var(--text-warning);
+  cursor: pointer;
+  user-select: none;
+}
+.style-settings-warning {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 4px 0 0 8px;
+  word-break: break-word;
+}
+
+/* 工具栏「预览」入口 */
+.style-settings-preview-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin-right: 10px;
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  text-decoration: none;
+}
+.style-settings-preview-link:hover { background-color: var(--background-modifier-hover); }
+.style-settings-preview-icon { display: inline-flex; }
+.style-settings-preview-icon svg {
+  width: var(--icon-s, 16px);
+  height: var(--icon-s, 16px);
+}
+
+.obplugin-scope-block[data-scope="palette"] .obplugin-scope-icon { color: var(--text-accent); }
+.obplugin-palette-actions { display: flex; justify-content: flex-end; }
+
+.obplugin-palette-modal .modal-content {
+  max-height: min(72vh, 720px);
+  padding: var(--size-4-4);
+  overflow-y: auto;
+}
+.obplugin-palette-modal .obplugin-palette-hint { margin-bottom: var(--size-4-3); }
+
 .obplugin-palette-create {
   display: flex;
   align-items: center;

@@ -19,7 +19,7 @@ import type { StyleScheme } from "../core/schemes";
 import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
-import { renderPaletteBody } from "./palette-block";
+import { PaletteManageModal } from "./palette-modal";
 
 export interface PanelHost {
   store: StyleSettingsStore;
@@ -318,7 +318,20 @@ export class StyleSettingsPanel {
         : `主题内置 ${themeCount} 套，还没存过自己的`,
       count: `${schemes.length + themeCount} 套`,
     });
-    this.disposers.push(renderPaletteBody(body, this.sections, this.host));
+    // 首页只留入口：21 套配色内联铺开会把「界面 / 内容预览」挤到屏幕外，
+    // 保存 / 应用 / 删除都放进二级弹窗（见 palette-modal）。
+    body.createDiv({
+      cls: "obplugin-palette-hint",
+      text: "保存当前配色、应用或删除方案，都在二级窗口里完成。",
+    });
+    const actions = body.createDiv({ cls: "obplugin-palette-actions" });
+    const manage = actions.createEl("button", {
+      cls: "mod-cta",
+      text: "管理配色方案",
+    });
+    manage.addEventListener("click", () => {
+      new PaletteManageModal(this.host.app, this.sections, this.host).open();
+    });
   }
 
   private renderScopeBlock(
