@@ -8,6 +8,7 @@
 import { App, ButtonComponent, Modal, Notice, TextAreaComponent } from "obsidian";
 import { parseSchemeValues, type StyleScheme } from "../core/schemes";
 import type { SettingValues } from "../core/types";
+import { addPasteButton } from "../../../core/ui/clipboard";
 
 export interface SchemeEditHost {
   updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
@@ -39,7 +40,10 @@ export class SchemeEditModal extends Modal {
     });
     nameInput.value = this.scheme.name;
 
-    this.contentEl.createDiv({
+    // 说明与「粘贴」图标同一行：AI 生成的 JSON 常常是整段覆盖，
+    // 没必要让用户手动全选删掉旧内容再按 Ctrl+V
+    const hintRow = this.contentEl.createDiv({ cls: "obplugin-scheme-edit-hint-row" });
+    hintRow.createDiv({
       cls: "obplugin-scheme-edit-hint",
       text: "方案就是一份设置快照，可直接改 JSON；键为「分类@@设置名」，值只支持字符串 / 数字 / 布尔。",
     });
@@ -48,6 +52,11 @@ export class SchemeEditModal extends Modal {
       JSON.stringify(this.scheme.values, null, 2),
     );
     json.inputEl.addClass("obplugin-scheme-edit-json");
+
+    addPasteButton(hintRow, json.inputEl, {
+      tip: "粘贴剪贴板里的 JSON（整段替换当前内容）",
+      onPasted: () => error.removeClass("active"),
+    });
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-scheme-edit-actions" });
     new ButtonComponent(actions).setButtonText("取消").onClick(() => this.close());

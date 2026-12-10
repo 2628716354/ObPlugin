@@ -3,6 +3,7 @@ import { App, ButtonComponent, Modal, Notice, Setting, TextAreaComponent, setIco
 import type { SettingValue, SettingValues } from "../core/types";
 import { label } from "../core/locale";
 import { attachTooltip } from "../../../core/ui/tooltip";
+import { addPasteButton } from "../../../core/ui/clipboard";
 
 export class StyleSettingsExportModal extends Modal {
   constructor(
@@ -74,7 +75,7 @@ export class StyleSettingsImportModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("modal-style-settings");
     this.titleEl.setText(label("Import style setting"));
-    new Setting(this.contentEl)
+    const head = new Setting(this.contentEl)
       .setName(label("Import style setting"))
       .setDesc("导入完整或部分配置；同名项会覆盖当前设置。");
 
@@ -82,6 +83,10 @@ export class StyleSettingsImportModal extends Modal {
     const textarea = new TextAreaComponent(this.contentEl).setPlaceholder(
       label("Paste config here"),
     );
+    addPasteButton(head.controlEl, textarea.inputEl, {
+      tip: "粘贴剪贴板里的配置 JSON（整段替换）",
+      onPasted: () => error.removeClass("active"),
+    });
 
     const apply = async (raw: string): Promise<void> => {
       try {

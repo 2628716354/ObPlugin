@@ -8,6 +8,7 @@
 import { App, Modal, Notice, Setting, TextAreaComponent } from "obsidian";
 import { sanitizeSettingValues, type StyleScheme } from "../core/schemes";
 import type { SettingValues } from "../core/types";
+import { addPasteButton } from "../../../core/ui/clipboard";
 
 export interface SchemeJsonHost {
   /** 当前主题真实存在的键（含 `@@light` / `@@dark`） */
@@ -30,7 +31,7 @@ export class SchemeJsonModal extends Modal {
     this.modalEl.addClass("modal-style-settings");
     this.titleEl.setText("从 JSON 新建配色方案");
 
-    new Setting(this.contentEl)
+    const head = new Setting(this.contentEl)
       .setName("粘贴 AI 返回的 JSON")
       .setDesc("支持 {\"name\",\"values\"} 或直接一段键值对象；不在当前主题里的 key 会被忽略。");
 
@@ -46,6 +47,11 @@ export class SchemeJsonModal extends Modal {
     area.inputEl.addClass("obplugin-scheme-json-text");
 
     const error = this.contentEl.createDiv({ cls: "style-settings-import-error" });
+    // 这个弹窗的用途就是接住「刚从 AI 那边复制的一段 JSON」，给个一键粘贴入口
+    addPasteButton(head.controlEl, area.inputEl, {
+      tip: "粘贴剪贴板里的 JSON（整段替换）",
+      onPasted: () => error.removeClass("active"),
+    });
     const actions = this.contentEl.createDiv({ cls: "obplugin-style-settings-actions" });
 
     const save = actions.createEl("button", { cls: "mod-cta", text: "保存为方案" });

@@ -2926,11 +2926,31 @@ button.obplugin-palette-keys:hover {
   min-width: 0;
 }
 
-.obplugin-scheme-edit-hint {
+.obplugin-scheme-edit-hint-row {
+  display: flex;
   flex: 0 0 auto;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+}
+
+.obplugin-scheme-edit-hint {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--text-faint);
   font-size: 11px;
   line-height: 1.5;
+}
+
+/* 一键粘贴图标：说明行 / 设置行右侧通用，别被行高带歪 */
+.obplugin-paste-button {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+}
+
+.obplugin-paste-button svg {
+  width: 16px;
+  height: 16px;
 }
 
 .obplugin-scheme-edit-modal textarea {

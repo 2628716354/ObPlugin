@@ -35,6 +35,12 @@ export function normalizePath(path: string): string {
   return path.replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\/+|\/+$/g, "");
 }
 
+/** 图标设置：Node 下没有 DOM，测试里只关心不抛错 */
+export function setIcon(el: unknown, icon: string): void {
+  void el;
+  void icon;
+}
+
 export class App {}
 export class Plugin {}
 export class TFile {}
