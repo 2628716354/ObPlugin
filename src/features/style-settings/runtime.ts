@@ -22,6 +22,13 @@ import type {
 } from "./core/types";
 import { StyleSettingsView, viewType } from "./ui/view";
 
+/** 方案列表指纹：只在真的变化时重排面板，避免渲染循环 */
+function schemesSignature(schemes: readonly StyleScheme[]): string {
+  return JSON.stringify(
+    schemes.map((scheme) => [scheme.id, scheme.name, scheme.createdAt, scheme.values]),
+  );
+}
+
 export interface StyleSettingsHost {
   app: App;
   beforeLoad?(): Promise<void>;
@@ -280,14 +287,17 @@ export class StyleSettingsRuntime {
   }
 
   /**
-   * 重新从磁盘读方案列表。
+   * 重新从磁盘读方案列表：另一台机器同步过来的方案不用重启就能看到。
    *
-   * 打开「整体配色方案」弹窗时调用：另一台机器新存的方案同步过来后，
-   * 不用重启 Obsidian 就能看到（否则要等下一次 start()）。
+   * ⚠️ 列表没变化时**绝不能**调 `rerenderPanels()`：整体配色卡片每次面板渲染都会
+   * 调本方法（见 palette-block），无条件重排会形成「渲染 → 重排 → 渲染」的循环，
+   * v1.40.0 起用户实测的卡顿、控件闪烁、折叠失效就是它造成的。只有列表真的变了
+   * （别的设备新增 / 改了方案）才重排一次，让主题「整体配色」下拉里的 🎨 项同步。
    */
   async reloadSchemes(): Promise<void> {
     const listed = await this.host.schemeFiles?.list();
     if (!listed) return;
+    if (schemesSignature(listed) === schemesSignature(this.schemes)) return;
     this.schemes = listed;
     this.rerenderPanels();
   }
