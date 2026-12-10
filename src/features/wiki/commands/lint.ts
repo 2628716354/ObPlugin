@@ -109,6 +109,8 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
           issues,
           index,
           maxTags,
+          // 阶段一自己会把正文压到 2.4 万字上限（见 lint-agent 的 MAX_OUTLINE_CHARS）；
+          // 这里传改写预算只是保证不超过用户设置的上下文预算
           maxChars: budgetChars,
           pages: pages.map(digestOf),
         }),

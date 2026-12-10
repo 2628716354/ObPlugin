@@ -43,6 +43,26 @@ describe("Wiki 全局体检 · 阶段一（出计划）", () => {
     expect(prompt).toContain("（已截断）");
   });
 
+  it("阶段一有自己的预算上限：传改写预算也不会读十几万字", () => {
+    const pages = Array.from({ length: 60 }, (_, i) => ({
+      path: `AWiki/wiki/p${i}.md`,
+      title: `P${i}`,
+      tags: ["t"],
+      body: "正".repeat(3000),
+    }));
+    const prompt = buildLintOutlinePrompt({
+      root: "AWiki",
+      pages,
+      issues: [],
+      index: "i".repeat(50_000),
+      maxTags: 5,
+      maxChars: 160_000,
+    });
+    // 目录 60 行 + 2.4 万字节选 + 8 千字索引；远小于 16 万字的改写预算
+    expect(prompt.length).toBeLessThan(40_000);
+    expect(prompt).toContain("索引过长，已截断");
+  });
+
   it("解析计划：只保留存在的页面，路径越界直接忽略", () => {
     const outline = parseLintOutline(
       JSON.stringify({

@@ -44,11 +44,24 @@ export interface LintOutline {
   delete: string[];
 }
 
-/** 首轮每页最多给多少字：够模型判断要不要改，长了就进 rewrite 由阶段二给全文 */
-const MAX_FIRST_PAGE_CHARS = 2500;
+/**
+ * 阶段一每页最多给多少字：只够判断主题与是否重复，细读留给阶段二。
+ * 给 2500 会让大 Wiki 的「出计划」变成一次几乎全量通读，代理要思考几分钟。
+ */
+const MAX_OUTLINE_PAGE_CHARS = 700;
+/**
+ * 阶段一正文总预算（硬上限）：计划阶段不该继承改写预算。
+ * 之前直接沿用 `contextTokenBudget×2`（默认 16 万字），阶段一光输入就十几万字符，
+ * 118 秒都算快的；这里压到 2.4 万字，目录仍然全量，够做结构判断。
+ */
+const MAX_OUTLINE_CHARS = 24_000;
+/** 阶段一 `index.md` 最多带多少字：索引只用来认主题分组，超长就截断 */
+const MAX_OUTLINE_INDEX_CHARS = 8_000;
+/** 阶段一最多列多少条本地问题：几百条断链会把提示词撑大，且对结构判断没增益 */
+const MAX_OUTLINE_ISSUES = 80;
 /** 改写轮每页给多少字：这一轮就是拿全文来重写的，尽量别再截断 */
 const MAX_FOCUS_PAGE_CHARS = 12_000;
-/** 正文节选总预算默认值：目录始终完整，只限制正文 */
+/** 改写轮正文预算默认值：目录始终完整，只限制正文 */
 const MAX_TOTAL_CHARS = 60_000;
 
 export interface LintPromptInput {
@@ -131,26 +144,39 @@ const PLAN_SCHEMA =
 export function buildLintOutlinePrompt(input: LintPromptInput): string {
   const { root, pages, issues, index, maxTags } = input;
   const ordered = orderPages(pages, issues);
+  // 阶段一有自己的上限：即使调用方按改写预算传进来，也不会让计划阶段读十几万字
+  const outlineChars = Math.min(input.maxChars ?? MAX_OUTLINE_CHARS, MAX_OUTLINE_CHARS);
   const { blocks, pages: shown } = excerptOf(
     ordered,
-    input.pageChars ?? MAX_FIRST_PAGE_CHARS,
-    input.maxChars ?? MAX_TOTAL_CHARS,
+    Math.min(input.pageChars ?? MAX_OUTLINE_PAGE_CHARS, MAX_OUTLINE_PAGE_CHARS),
+    outlineChars,
   );
+  const indexText = index.trim();
+  const indexBody = indexText
+    ? indexText.slice(0, MAX_OUTLINE_INDEX_CHARS) +
+      (indexText.length > MAX_OUTLINE_INDEX_CHARS ? "\n…（索引过长，已截断）" : "")
+    : "（空）";
+  // 问题清单按条数截断：几十条足够看出问题类型分布，几百条只会拖慢首字
+  const shownIssues = issues.slice(0, MAX_OUTLINE_ISSUES);
+  const hiddenIssues = issues.length - shownIssues.length;
+  const issueText =
+    issueLinesOf(shownIssues) +
+    (hiddenIssues > 0 ? `\n- …另有 ${hiddenIssues} 条同类问题，按上面的类型分布理解即可` : "");
 
   return [
     "你是 Wiki 的维护者。请从整体结构出发做一次全局体检。",
     "**这一轮只输出调整计划，不要写任何页面正文**：正文会在下一轮由插件把全文发给你再改写。",
     "",
     "## 本地检查发现的问题",
-    issueLinesOf(issues),
+    issueText,
     "",
     "## 当前 Wiki 索引",
-    index.trim() || "（空）",
+    indexBody,
     "",
     `## 页面目录（根目录：${root || "Vault 根"}，共 ${pages.length} 个页面）`,
     catalogOf(ordered),
     "",
-    `## 重点页面正文节选（问题页优先，共 ${shown} 页，可能被截断）`,
+    `## 重点页面正文节选（问题页优先，每页最多 ${MAX_OUTLINE_PAGE_CHARS} 字，共 ${shown} 页，其余页面只有目录）`,
     ...blocks,
     "",
     "## 你的任务",
@@ -158,8 +184,9 @@ export function buildLintOutlinePrompt(input: LintPromptInput): string {
     "2. `rewrite` 只放**确实需要改内容**的页面：内容重复要合并、结构要重排、标签要统一、断链要修、空洞/过时要补。合并重复页时，保留页写进 `rewrite`，被并入的源页写进 `delete`。",
     "3. `delete` 只放确认要删的页面（空页、无价值重复页、确认无用的断链页）。删除不可逆，宁可不删。",
     "4. 没有问题的页面不要放进来——不要为了整齐而大改正常页面。",
-    "5. 只读目录 + 节选就能定的结构问题（删空页、合并重复页、统一标签）现在就定下来，不要留到下一轮。",
-    `6. 路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；标签最多 ${maxTags} 个。`,
+    "5. **这一轮不要逐字精读正文**：靠目录的路径/标题/标签、索引、问题清单和上面少量节选判断结构即可。拿不准要不要改的页面，直接放进 `rewrite`，下一轮会给全文由那一轮决定改不改。",
+    "6. 只读目录 + 节选就能定的结构问题（删空页、合并重复页、统一标签）现在就定下来，不要留给下一轮。",
+    `7. 路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；标签最多 ${maxTags} 个。`,
     "",
     "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
     OUTLINE_SCHEMA,
