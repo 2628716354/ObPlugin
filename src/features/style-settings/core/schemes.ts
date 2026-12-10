@@ -38,6 +38,10 @@ export function schemeIdFromOption(value: string): string | null {
  * 只认 class-select / variable-select：两类的效果都是切 body class 或变量。
  * 先看 id（`color-scheme-options`、`xxx-palette`），再退回本地化标题
  * （`整体配色选择`、`Color palette`）。
+ *
+ * ⚠️ Blue Topaz 还有「彩色文件夹 → Folder Color Palette」，id / 标题同样带
+ * palette / color palette，但它是文件夹配色小工具，不是整体外观。必须显式排除，
+ * 否则「主题配色」tab 会多出 Style 1~6、Custom 等主题下拉里根本没有的项。
  */
 export function isSchemeSelector(setting: StyleSetting): boolean {
   if (
@@ -48,8 +52,6 @@ export function isSchemeSelector(setting: StyleSetting): boolean {
   }
 
   const id = setting.id.toLowerCase();
-  if (/(^|[-_.])scheme([-_.]|$)|(^|[-_.])palette([-_.]|$)/.test(id)) return true;
-
   const titles = [
     setting.title,
     setting["title.zh"],
@@ -58,6 +60,9 @@ export function isSchemeSelector(setting: StyleSetting): boolean {
     .filter((text): text is string => Boolean(text))
     .join(" ")
     .toLowerCase();
+  const signature = `${id} ${titles}`;
+  if (/folder|colorful|文件夹|彩色文件夹/.test(signature)) return false;
+  if (/(^|[-_.])scheme([-_.]|$)|(^|[-_.])palette([-_.]|$)/.test(id)) return true;
   return /整体配色|配色选择|color scheme|color palette/.test(titles);
 }
 

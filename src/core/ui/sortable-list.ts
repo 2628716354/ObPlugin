@@ -61,6 +61,14 @@ export class SortableList {
     return this.rows().map((row) => row.dataset.sortKey ?? "").filter(Boolean);
   }
 
+  /**
+   * 行是同步重建时立刻补绑手柄（MutationObserver 要等微任务，用户可能抢在回调前拖）。
+   * 弹窗初始化顺序应当是「先建行，再 new SortableList」；「恢复默认」等重建后调本方法。
+   */
+  refresh(): void {
+    this.bindHandles();
+  }
+
   private rows(): HTMLElement[] {
     return Array.from(this.container.querySelectorAll<HTMLElement>("[data-sort-key]")).filter(
       (row) => row.parentElement === this.container,
@@ -111,7 +119,12 @@ export class SortableList {
       targetIndex: fromIndex,
       step: row.offsetHeight + gap,
     };
-    handle.setPointerCapture(event.pointerId);
+    // 合成事件 / 指针刚抬起时 setPointerCapture 可能抛错；不能让一次失败把 drag 卡死
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // 没有捕获也能靠手柄自身监听继续拖，忽略即可
+    }
     row.classList.add("is-dragging");
   };
 
@@ -133,8 +146,12 @@ export class SortableList {
   private readonly onPointerUp = (event: PointerEvent): void => {
     const drag = this.drag;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (drag.handle.hasPointerCapture(event.pointerId)) {
-      drag.handle.releasePointerCapture(event.pointerId);
+    try {
+      if (drag.handle.hasPointerCapture(event.pointerId)) {
+        drag.handle.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      // 捕获可能已被系统释放，照常完成排序
     }
     this.drag = null;
     this.clearVisuals();

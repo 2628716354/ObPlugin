@@ -27,6 +27,7 @@ interface CommandRow {
 export class SlashCommandModal extends Modal {
   private readonly rows: CommandRow[] = [];
   private listEl!: HTMLElement;
+  private sortable: SortableList | null = null;
 
   constructor(
     app: App,
@@ -47,8 +48,11 @@ export class SlashCommandModal extends Modal {
     });
 
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
-    new SortableList(this.listEl, {
-      // 整行都可拖（更宽容），但眼睛按钮仍保持点击切换
+    // 与功能管理菜单用同一个 SortableList；先建行再实例化（同步建行时
+    // MutationObserver 要等微任务，别让用户抢在回调前拖），手柄只用左侧那一颗。
+    this.buildRows(normalizeSlashCommandPrefs(this.plugin.settings.llm.slashCommands));
+    this.sortable = new SortableList(this.listEl, {
+      handleSelector: ".obplugin-slash-drag",
       ignoreSelector: ".obplugin-slash-eye",
       onReorder: (keys) => {
         const byKey = new Map(this.rows.map((row) => [row.name, row] as const));
@@ -59,7 +63,6 @@ export class SlashCommandModal extends Modal {
         }
       },
     });
-    this.buildRows(normalizeSlashCommandPrefs(this.plugin.settings.llm.slashCommands));
 
     const quick = root.createDiv({ cls: "obplugin-slash-pref-actions" });
     quick.createEl("button", { text: "全部显示" }).addEventListener("click", () => {
@@ -67,6 +70,7 @@ export class SlashCommandModal extends Modal {
     });
     quick.createEl("button", { text: "恢复默认" }).addEventListener("click", () => {
       this.buildRows(defaultSlashCommandPrefs());
+      this.sortable?.refresh();
     });
   }
 
@@ -75,6 +79,8 @@ export class SlashCommandModal extends Modal {
    * 用 persist() 而不是原来的 save()，避免 save() 里的 this.close() 造成递归关闭。
    */
   onClose(): void {
+    this.sortable?.destroy();
+    this.sortable = null;
     void this.persist();
     this.contentEl.empty();
   }
@@ -92,8 +98,8 @@ export class SlashCommandModal extends Modal {
 
   private addRow(name: WikiCommandName, usage: string, description: string, visible: boolean): void {
     const row = this.listEl.createDiv({
-      // 整行也是拖拽手柄；眼睛按钮由 ignoreSelector 排除
-      cls: "obplugin-slash-pref-row obplugin-sort-row obplugin-sort-handle",
+      // 只有左侧手柄可拖（与功能管理一致），整行可拖会跟文字选择/眼睛点击打架
+      cls: "obplugin-slash-pref-row obplugin-sort-row",
       attr: { "data-sort-key": name },
     });
     const item: CommandRow = { name, el: row, visible };

@@ -16,7 +16,7 @@ import { collectThemePalettes } from "../core/palettes";
 import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
 import type { StyleScheme } from "../core/schemes";
-import { attachTooltip, hideTooltip } from "../../../core/ui/tooltip";
+import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
@@ -337,27 +337,26 @@ export class StyleSettingsPanel {
     // 保存 / 应用 / 删除都放进二级弹窗（见 palette-modal）。
     // 「配置列数」与「管理配色方案」是两件事，各占一行，不挤在同一行。
     const row = body.createDiv({ cls: "obplugin-manage-row obplugin-manage-columns-row" });
-    const picker = row.createDiv({ cls: "obplugin-manage-columns" });
-    picker.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
-    const select = picker.createEl("select", { cls: "obplugin-manage-select" });
+    row.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
+    const select = row.createEl("select", { cls: "obplugin-manage-select" });
     for (const count of [1, 2, 3, 4]) {
       const option = select.createEl("option", { text: `${count} 列` });
       option.value = String(count);
     }
     select.value = String(columns);
-    attachTooltip(select, "决定下方「界面 / 内容预览」里配置项的排布列数");
     select.addEventListener("change", () => {
       this.host.setGridColumns(Number(select.value));
     });
 
+    // 说明直接写在左侧，不再挂悬浮提示；形式与下面「整体配色选择 → 下拉」一致
     const actions = body.createDiv({
       cls: "obplugin-manage-row obplugin-manage-palette-row",
     });
+    actions.createSpan({ cls: "obplugin-manage-label", text: "配色方案" });
     const manage = actions.createEl("button", {
-      cls: "mod-cta",
-      text: "管理配色方案",
+      cls: "mod-cta obplugin-manage-button",
+      text: "管理",
     });
-    attachTooltip(manage, "保存 / 应用 / 修改 / 删除配色方案");
     manage.addEventListener("click", () => {
       new PaletteManageModal(this.host.app, this.sections, this.host).open();
     });

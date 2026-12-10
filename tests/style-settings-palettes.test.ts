@@ -85,6 +85,20 @@ describe("collectThemePalettes", () => {
     expect(new Set(palettes.map((p) => p.id)).size).toBe(palettes.length);
   });
 
+  it("文件夹调色板不是整体配色，不能混进主题配色 tab", () => {
+    const palettes = collectThemePalettes([
+      blueSection,
+      section("Blue Topaz Theme", "blue", [
+        classSelect("folder-colorful-palette", "Folder Color Palette", [
+          "Style 2 (low transparency)",
+          "Custom",
+        ]),
+      ]),
+    ]);
+    // 只有整体配色下拉的 3 项，文件夹调色板的 Style 2 / Custom 不出现
+    expect(palettes.map((p) => p.name)).toEqual(["Default", "Avocado", "Pink"]);
+  });
+
   it("allowEmpty 的下拉补一条「不套用」，variable-select 标成变量", () => {
     const palettes = collectThemePalettes([
       section("Theme", "t", [
