@@ -3,8 +3,8 @@
  *
  * 不依赖 Obsidian，可单测；CSS 扫描在 runtime 层完成，这里只处理字符串。
  */
-import detectIndent from "detect-indent";
 import yaml from "js-yaml";
+import { detectIndent } from "./indent";
 import { validateSetting } from "./validate";
 import type { StyleSection, StyleSetting, ValidationWarning } from "./types";
 

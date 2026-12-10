@@ -1,8 +1,8 @@
 /**
  * 颜色变量生成：把用户选中的颜色按主题作者声明的 format 展开成一个或多个 CSS 变量。
- * 纯函数，不碰 DOM，便于测试；chroma-js 仅作为第三方颜色计算库使用。
+ * 纯函数，不碰 DOM，便于测试；颜色解析/转换走自研 core/color.ts。
  */
-import chroma from "chroma-js";
+import { CssColor, mixColors, parseColor } from "./color";
 import type { AltColorFormat, ColorFormat } from "./types";
 
 export interface VariableKV {
@@ -27,7 +27,7 @@ export function isValidSavedColor(value: unknown): value is string {
   return isValidColor(value) && !/NaN/i.test(value);
 }
 
-type Color = ReturnType<typeof chroma>;
+type Color = CssColor;
 
 function hexVars(key: string, colorText: string): VariableKV[] {
   // hex 格式保留作者/用户写的原串（大小写、简写都尊重），只做有效性校验
@@ -105,12 +105,8 @@ export function generateColorVariables(
   opacity: boolean | undefined = false,
   alternateFormats: AltColorFormat[] = [],
 ): VariableKV[] {
-  let color: Color;
-  try {
-    color = chroma(colorText);
-  } catch {
-    return [];
-  }
+  const color = parseColor(colorText);
+  if (!color) return [];
 
   const alts = alternateFormats.flatMap((alt) =>
     generateColorVariables(alt.id, alt.format, colorText, opacity),
@@ -147,11 +143,13 @@ export function generateGradientVariables(
   step: number,
   pad = 0,
 ): VariableKV[] {
-  const scale = chroma.scale([from.trim(), to.trim()]).domain([0, 100]);
+  const fromColor = parseColor(from.trim());
+  const toColor = parseColor(to.trim());
+  if (!fromColor || !toColor) return [];
   const out: VariableKV[] = [];
   for (let i = 0; i <= 100; i += 1) {
     if (i % step !== 0) continue;
-    const color = scale(i);
+    const color = mixColors(fromColor, toColor, i / 100);
     out.push(
       ...generateColorVariables(
         `${key}-${i.toString().padStart(pad, "0")}`,
@@ -163,6 +161,8 @@ export function generateGradientVariables(
   }
   return out;
 }
+
+export { parseColor } from "./color";
 
 /** 兼容旧命名的别名 */
 export const isValidDefaultColor = isValidColor;

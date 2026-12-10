@@ -9,7 +9,7 @@
  * - 打开即聚焦 hex 输入框，Esc / 点别处 / 滚动 / 缩放都会立即关闭
  * - 关闭时移除全部监听器；弹窗关闭再用 `closeColorPickers()` 兜底清理
  */
-import chroma from "chroma-js";
+import { parseColor as parseCssColor } from "../core/color";
 import { label } from "../core/locale";
 import { attachTooltip } from "../../../core/ui/tooltip";
 
@@ -45,12 +45,10 @@ function clamp01(value: number): number {
 }
 
 function parseColor(text: string): Rgb {
-  try {
-    const [r, g, b, a] = chroma(text).rgba();
-    return { r, g, b, a: a === undefined ? 1 : clamp01(a) };
-  } catch {
-    return { r: 0, g: 0, b: 0, a: 1 };
-  }
+  const color = parseCssColor(text);
+  if (!color) return { r: 0, g: 0, b: 0, a: 1 };
+  const [r, g, b, a] = color.rgba();
+  return { r, g, b, a: clamp01(a) };
 }
 
 /** 只接受 #rgb / #rgba / #rrggbb / #rrggbbaa（# 可省略） */

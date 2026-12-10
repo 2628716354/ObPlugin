@@ -19,7 +19,6 @@
   "author": "zinbox",
   "license": "MIT",
   "devDependencies": {
-    "@types/chroma-js": "^2.4.5",
     "@types/js-yaml": "^4.0.9",
     "@types/mdast": "^4.0.4",
     "@types/node": "^20.14.0",
@@ -34,11 +33,8 @@
   "dependencies": {
     "@alpinejs/csp": "^3.17.5",
     "alpinejs": "^3.17.5",
-    "chroma-js": "^3.3.0",
-    "detect-indent": "^7.0.2",
     "docx": "^9.0.0",
     "fflate": "^0.8.3",
-    "fuzzysort": "^2.0.4",
     "js-yaml": "^4.3.3",
     "remark": "^15.0.1",
     "remark-gfm": "^4.0.0"

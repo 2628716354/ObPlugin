@@ -4,7 +4,7 @@
  * 「整体配色」是第三块，把主题内置配色与我的方案放在同一层管理（见 palette-block）。
  */
 import { Setting, debounce, setIcon } from "obsidian";
-import fuzzysort from "fuzzysort";
+import { fuzzyMatches } from "../core/fuzzy";
 import type { CssVarValues, StyleSettingsStore } from "../core/manager";
 import { label, localizedDescription, localizedTitle } from "../core/locale";
 import {
@@ -74,8 +74,7 @@ function matchText(setting: StyleSetting, query: string): boolean {
   if (!query) return true;
   const title = localizedTitle(setting);
   const description = localizedDescription(setting) ?? "";
-  const score = (text: string): number => fuzzysort.single(query, text)?.score ?? Number.NEGATIVE_INFINITY;
-  return score(title) > -100000 || score(description) > -100000;
+  return fuzzyMatches(query, title) || fuzzyMatches(query, description);
 }
 
 function realSettings(settings: StyleSetting[]): StyleSetting[] {
