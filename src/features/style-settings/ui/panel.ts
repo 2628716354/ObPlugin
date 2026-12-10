@@ -76,7 +76,7 @@ export class StyleSettingsPanel {
   private readonly collapsedState = new Map<string, boolean>();
   /** 面板重建时撤销上一轮的订阅（配色行的「当前」标记跟着值走，见 palette-block） */
   private disposers: Array<() => void> = [];
-  /** 只挂载视口附近的分组，滚远的拆掉（见 group-window） */
+  /** 视口附近的分组才建控件，建过就留着（见 group-window） */
   private groupWindow: GroupWindow | null = null;
 
   constructor(
@@ -366,8 +366,8 @@ export class StyleSettingsPanel {
     });
 
     // 控件不在这里直接建：先按两列估个高度占位，等分组进入视口附近再挂（见
-    // group-window）。展开一张 200 多项的卡片时只建眼前两三组，滚过去的组会
-    // 被拆掉，页面里同时存在的控件数因此有上限。
+    // group-window）。展开一张 200 多项的卡片时只建眼前两三组；建过的组不再
+    // 拆掉，避免出现挂拆抖动（控件闪烁）。
     const count = realSettings(group.settings).length;
     body.style.minHeight = `${Math.max(1, Math.ceil(count / 2)) * 58}px`;
     const mount = (): void => {
