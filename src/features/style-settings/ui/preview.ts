@@ -30,9 +30,10 @@ export class StyleSettingsPreview {
       text: "主题真实渲染 · 用例序号与设置列表一致",
     });
 
-    const scroller = this.el.createDiv({ cls: "obplugin-style-preview-scroller" });
     // 用 Obsidian 原生 class，主题里的 .markdown-preview-view 规则会直接命中。
-    this.doc = scroller.createDiv({
+    // 它本身就带 `overflow-y:auto`；不要再套一层滚动 div —— 两级滚动容器会轮流
+    // 接管滚轮事件，表现就是「有时滚动顺滑、有时一卡一卡」。
+    this.doc = this.el.createDiv({
       cls: "markdown-preview-view markdown-rendered obplugin-style-preview-doc",
     });
 

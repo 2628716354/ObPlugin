@@ -13,6 +13,7 @@ export class StyleSettingsView extends ItemView {
   private panel: StyleSettingsPanel | null = null;
   private sections: StyleSection[] = [];
   private issues: StyleIssue[] = [];
+  private previewModal: StyleSettingsPreviewModal | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -28,18 +29,27 @@ export class StyleSettingsView extends ItemView {
       getCSSVar: (id) => this.runtime.getCSSVar(id),
       importValues: (values) => this.runtime.importValues(values),
       rerenderPanels: () => this.runtime.rerenderPanels(),
-      openPreview: (sections) => new StyleSettingsPreviewModal(this.app, sections).open(),
+      openPreview: (sections) => {
+        // 侧边栏里反复点预览不要叠出多个 Markdown 渲染实例（滚动会互相抢）
+        if (this.previewModal?.containerEl?.isConnected) return;
+        this.previewModal = new StyleSettingsPreviewModal(this.app, sections);
+        this.previewModal.open();
+      },
       getSchemes: () => this.runtime.schemes,
       reloadSchemes: () => this.runtime.reloadSchemes(),
       saveScheme: (name) => this.runtime.saveScheme(name),
       updateScheme: (id, name, values) => this.runtime.updateScheme(id, name, values),
       deleteScheme: (id) => this.runtime.deleteScheme(id),
       applyScheme: (id) => this.runtime.applyScheme(id),
+      getGridColumns: () => this.runtime.getGridColumns(),
+      setGridColumns: (columns) => this.runtime.setGridColumns(columns),
     });
     this.panel.setSettings(this.sections, this.issues);
   }
 
   onunload(): void {
+    this.previewModal?.close();
+    this.previewModal = null;
     this.panel?.dispose();
     this.panel = null;
     closeColorPickers(this.contentEl.ownerDocument);

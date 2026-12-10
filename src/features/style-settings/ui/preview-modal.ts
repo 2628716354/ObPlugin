@@ -20,6 +20,7 @@ export class StyleSettingsPreviewModal extends Modal {
   }
 
   onOpen(): void {
+    if (this.preview) return; // 同一实例重复 open 不重复渲染，避免两个 Markdown 组件抢滚动
     this.modalEl.addClass("obplugin-style-preview-modal");
     this.titleEl.setText("实时预览");
     this.preview = new StyleSettingsPreview(this.contentEl, this.sections);

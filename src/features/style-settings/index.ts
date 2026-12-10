@@ -159,6 +159,11 @@ function register(plugin: FeatureHost): FeatureRegistration {
       scheduleSave();
     },
     schemeFiles,
+    readGridColumns: () => plugin.settings.styleSettings.gridColumns,
+    writeGridColumns: (columns) => {
+      plugin.settings.styleSettings.gridColumns = columns;
+      scheduleSave();
+    },
     addCommand: (command) => plugin.addCommand(command),
     removeCommand: (commandId) => plugin.removeCommand(commandId),
     registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),

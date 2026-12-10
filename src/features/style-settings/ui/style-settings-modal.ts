@@ -41,6 +41,8 @@ export class StyleSettingsModal extends Modal {
       updateScheme: (id, name, values) => this.runtime.updateScheme(id, name, values),
       deleteScheme: (id) => this.runtime.deleteScheme(id),
       applyScheme: (id) => this.runtime.applyScheme(id),
+      getGridColumns: () => this.runtime.getGridColumns(),
+      setGridColumns: (columns) => this.runtime.setGridColumns(columns),
     });
 
     try {

@@ -16,7 +16,7 @@ import { collectThemePalettes } from "../core/palettes";
 import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
 import type { StyleScheme } from "../core/schemes";
-import { hideTooltip } from "../../../core/ui/tooltip";
+import { attachTooltip, hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
@@ -36,6 +36,9 @@ export interface PanelHost {
   updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
   deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
+  /** 「管理」栏里的配置列数（1~4） */
+  getGridColumns(): number;
+  setGridColumns(columns: number): void;
 }
 
 /** 折叠头 aria-controls 用的稳定唯一 id（同一文档内可能有多个面板实例） */
@@ -153,6 +156,11 @@ export class StyleSettingsPanel {
     this.disposeSubscriptions();
     this.containerEl.empty();
     this.bodyEl = null;
+    // 列数管理器统一设在面板根节点，所有 .obplugin-scope-grid 跟着变
+    this.containerEl.style.setProperty(
+      "--obplugin-grid-columns",
+      String(this.host.getGridColumns()),
+    );
     this.renderIssues();
 
     if (!this.sections.length) {
@@ -312,30 +320,41 @@ export class StyleSettingsPanel {
     button.addEventListener("keydown", (event) => event.stopPropagation());
   }
 
-  /** 整体配色：主题内置下拉选项与我的方案，同一份列表（不放搜索里，避免重复列出） */
+  /** 管理栏：配色方案入口 + 下方配置项列数（默认 1 列） */
   private renderPaletteBlock(parent: HTMLElement): void {
     const schemes = this.host.getSchemes();
     const themeCount = collectThemePalettes(this.sections).length;
+    const columns = this.host.getGridColumns();
     const body = this.createBlock(parent, {
       scope: "palette",
-      icon: "palette",
-      title: "整体配色",
-      desc: schemes.length
-        ? `我的 ${schemes.length} 套 · 主题 ${themeCount} 套`
-        : `主题内置 ${themeCount} 套，还没存过自己的`,
-      count: `${schemes.length + themeCount} 套`,
+      icon: "settings",
+      title: "管理",
+      desc: `配色 ${schemes.length + themeCount} 套 · 配置 ${columns} 列`,
+      count: `${columns} 列`,
     });
+
     // 首页只留入口：21 套配色内联铺开会把「界面 / 内容预览」挤到屏幕外，
     // 保存 / 应用 / 删除都放进二级弹窗（见 palette-modal）。
-    body.createDiv({
-      cls: "obplugin-palette-hint",
-      text: "保存当前配色、应用或删除方案，都在二级窗口里完成。",
+    const row = body.createDiv({ cls: "obplugin-manage-row" });
+    const picker = row.createDiv({ cls: "obplugin-manage-columns" });
+    picker.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
+    const select = picker.createEl("select", { cls: "obplugin-manage-select" });
+    for (const count of [1, 2, 3, 4]) {
+      const option = select.createEl("option", { text: `${count} 列` });
+      option.value = String(count);
+    }
+    select.value = String(columns);
+    attachTooltip(select, "决定下方「界面 / 内容预览」里配置项的排布列数");
+    select.addEventListener("change", () => {
+      this.host.setGridColumns(Number(select.value));
     });
-    const actions = body.createDiv({ cls: "obplugin-palette-actions" });
+
+    const actions = row.createDiv({ cls: "obplugin-palette-actions" });
     const manage = actions.createEl("button", {
       cls: "mod-cta",
       text: "管理配色方案",
     });
+    attachTooltip(manage, "保存 / 应用 / 修改 / 删除配色方案");
     manage.addEventListener("click", () => {
       new PaletteManageModal(this.host.app, this.sections, this.host).open();
     });

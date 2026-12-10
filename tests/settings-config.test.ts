@@ -209,6 +209,22 @@ describe("normalizeSettings", () => {
     ).toBe(true);
   });
 
+  it("管理栏配置列数默认 1 列，非法值夹到 1~4", () => {
+    expect(normalizeSettings(null).styleSettings.gridColumns).toBe(1);
+    expect(
+      normalizeSettings({ styleSettings: { gridColumns: 3 } }).styleSettings.gridColumns,
+    ).toBe(3);
+    expect(
+      normalizeSettings({ styleSettings: { gridColumns: 99 } }).styleSettings.gridColumns,
+    ).toBe(4);
+    expect(
+      normalizeSettings({ styleSettings: { gridColumns: -5 } }).styleSettings.gridColumns,
+    ).toBe(1);
+    expect(
+      normalizeSettings({ styleSettings: { gridColumns: "two" } }).styleSettings.gridColumns,
+    ).toBe(1);
+  });
+
   it("disabledFeatures 默认空、非法项丢弃并去重", () => {
     expect(normalizeSettings(null).disabledFeatures).toEqual([]);
 

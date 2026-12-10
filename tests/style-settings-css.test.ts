@@ -16,8 +16,10 @@ describe("样式设置关键 CSS 守卫", () => {
     expect(css).toMatch(/\.obplugin-scope-group\.is-collapsed \.obplugin-scope-group-body\s*\{\s*display:\s*none/);
   });
 
-  it("保留两列网格、控件右对齐与输入框等宽", () => {
-    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+  it("配置网格列数可配（默认 1 列）、控件右对齐与输入框等宽", () => {
+    expect(css).toContain(
+      "grid-template-columns: repeat(var(--obplugin-grid-columns, 1), minmax(0, 1fr))",
+    );
     expect(css).toContain(".obplugin-scope-grid .obplugin-control-row");
     expect(css).toContain("justify-content: flex-end");
     expect(css).toMatch(/\.obplugin-control-row > input\[type="text"\]/);

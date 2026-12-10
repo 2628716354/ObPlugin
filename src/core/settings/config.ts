@@ -31,7 +31,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 18;
+export const SETTINGS_SCHEMA_VERSION = 19;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -109,6 +109,8 @@ export interface StyleSettingsModuleSettings {
   migratedFromStandalone: boolean;
   /** 用户保存的整体配色方案：每项是整套设置值快照，可从「整体配色」下拉里一键切回 */
   schemes: StyleScheme[];
+  /** 「管理」栏里选的配置项排布列数（1~4，默认 1 列） */
+  gridColumns: number;
 }
 
 export interface ObPluginSettings {
@@ -180,6 +182,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     values: {},
     migratedFromStandalone: false,
     schemes: [],
+    gridColumns: 1,
   },
 };
 
@@ -273,10 +276,12 @@ function tagSettings(value: unknown): LLMTagSettings {
  */
 function styleSettings(value: unknown): StyleSettingsModuleSettings {
   const data = record(value);
+  const rawColumns = number(data.gridColumns, DEFAULT_SETTINGS.styleSettings.gridColumns);
   return {
     values: sanitizeSettingValues(data.values),
     migratedFromStandalone: data.migratedFromStandalone === true,
     schemes: normalizeSchemes(data.schemes),
+    gridColumns: Math.min(4, Math.max(1, Math.round(rawColumns))),
   };
 }
 

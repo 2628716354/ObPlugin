@@ -2522,7 +2522,8 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 
 .obplugin-scope-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* 列数由「管理」栏选择，默认 1 列；面板根节点设置 --obplugin-grid-columns */
+  grid-template-columns: repeat(var(--obplugin-grid-columns, 1), minmax(0, 1fr));
   gap: 4px var(--size-4-2);
 }
 .obplugin-scope-grid .setting-item {
@@ -2635,6 +2636,27 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 .obplugin-scope-block[data-scope="palette"] .obplugin-scope-icon { color: var(--text-accent); }
 .obplugin-palette-actions { display: flex; justify-content: flex-end; }
 
+/* 管理栏：左边选列数、右边进二级配色弹窗 */
+.obplugin-manage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.obplugin-manage-columns {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-manage-select {
+  max-width: 84px;
+}
+
 /* 顶部保存区 + tab 栏冻结，只有下面的列表滚动；modal-content 自己不滚，
    否则输入框会跟着滚走（用户明确要求它始终钉在最顶层）。 */
 /* 固定尺寸：切 tab 只换列表内容，弹窗本身绝不能跟着内容伸缩 */
@@ -2654,16 +2676,16 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   min-height: 0;
   max-height: none;
   padding: var(--size-4-4);
-  overflow: hidden;
+  /* 主题可能给 .modal-content 写成 overflow:auto !important；必须压掉，
+     否则整个弹窗一起滚，下面的「冻结」区就会把第一行盖住 */
+  overflow: hidden !important;
 }
 
 .obplugin-palette-frozen {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  position: relative;
   flex: 0 0 auto;
   margin: calc(-1 * var(--size-4-4)) calc(-1 * var(--size-4-4)) 0;
-  padding: var(--size-4-4) var(--size-4-4) 0;
+  padding: var(--size-4-4) var(--size-4-4) var(--size-4-2);
   background: var(--background-primary);
   border-bottom: 1px solid var(--background-modifier-border);
 }
@@ -2745,8 +2767,10 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   flex-direction: column;
   gap: 3px;
   min-height: 0;
-  padding-top: var(--size-4-2);
+  /* 与冻结区的 border 之间留足空隙；同时禁止滚动链串到父窗口 */
+  padding-top: var(--size-4-3);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* 一行一套配色：名字 + 标签 + 说明，右侧应用 / 存为我的 / 删除 */
@@ -2987,17 +3011,18 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   white-space: nowrap;
 }
 
-.obplugin-style-preview-scroller {
+/* 颜色、字体、行高、标题/高亮/callout/代码块样式全部交给主题，这里只做布局。
+   .markdown-preview-view 自带 height:100% + overflow-y:auto；这里覆盖成 flex 单项，
+   整个预览弹窗只有一个滚动容器，避免滚轮在两级容器间来回跳导致卡顿。 */
+.obplugin-style-preview-doc {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-}
-
-/* 颜色、字体、行高、标题/高亮/callout/代码块样式全部交给主题，这里只做布局 */
-.obplugin-style-preview-doc {
+  height: auto;
   max-width: 820px;
   margin: 0 auto;
   padding: var(--file-margins, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .obplugin-style-preview-error {

@@ -119,15 +119,15 @@ export function renderPaletteBody(
   setIcon(saveButton, "plus");
   saveButton.createSpan({ cls: "obplugin-sr-only", text: "保存当前配色" });
   attachTooltip(saveButton, "保存当前配色");
-  frozen.createDiv({
-    cls: "obplugin-palette-hint",
-    text: "「我的」方案把全部设置整批换掉；「主题」配色只切「整体配色」这一个开关。",
-  });
-
+  // 说明文字收进 tab 栏的即时提示：那一行把冻结区撑高，滚动时正好压住第一行
   const tabsEl = frozen.createDiv({
     cls: "obplugin-palette-tabs",
     attr: { role: "tablist" },
   });
+  attachTooltip(
+    tabsEl,
+    "「我的方案」整批替换全部设置；「主题配色」只切「整体配色」这一个开关。",
+  );
   const tabButtons = {} as Record<PaletteTab, HTMLButtonElement>;
   for (const tab of ["custom", "theme"] as const) {
     const button = tabsEl.createEl("button", {
@@ -172,6 +172,8 @@ export function renderPaletteBody(
   };
 
   const paint = (): void => {
+    // 重画会换掉所有行；旧 scrollTop 会让第一行顶在冻结区下面被切掉
+    list.scrollTop = 0;
     rows = renderList(list, sections, host, refresh, activeTab);
     updateActive();
     updateTabs();

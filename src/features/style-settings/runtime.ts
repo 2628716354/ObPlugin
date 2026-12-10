@@ -36,6 +36,9 @@ export interface StyleSettingsHost {
   writeValues(values: SettingValues): void;
   /** 用户保存的整体配色方案：一个方案一个文件（见 core/scheme-files.ts） */
   schemeFiles?: SchemeFiles;
+  /** 「管理」栏的配置列数；缺省时按 1 列 */
+  readGridColumns?(): number;
+  writeGridColumns?(columns: number): void;
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
@@ -75,6 +78,8 @@ export class StyleSettingsRuntime {
   issues: StyleIssue[] = [];
   /** 用户保存的整体配色方案（下拉里作为额外选项出现） */
   schemes: StyleScheme[] = [];
+  /** 下方配置项排布列数（1~4，默认 1） */
+  gridColumns = 1;
   private readonly panels = new PanelHub();
   private commandList: Command[] = [];
   private lightEl!: HTMLElement;
@@ -108,6 +113,7 @@ export class StyleSettingsRuntime {
   private async doStart(): Promise<void> {
     await this.host.beforeLoad?.();
     this.store.loadValues(this.host.readValues());
+    this.gridColumns = Math.min(4, Math.max(1, this.host.readGridColumns?.() ?? 1));
     this.schemes = (await this.host.schemeFiles?.list()) ?? [];
     if (this.disposed) return;
 
@@ -245,6 +251,19 @@ export class StyleSettingsRuntime {
     this.store.replaceAll(values);
     this.panels.setSettings(this.sections, this.issues);
     this.refreshViews();
+  }
+
+  getGridColumns(): number {
+    return this.gridColumns;
+  }
+
+  /** 改列数：先落盘再重排所有面板（主弹窗与侧边栏同时生效） */
+  setGridColumns(columns: number): void {
+    const next = Math.min(4, Math.max(1, Math.round(columns)));
+    if (!Number.isFinite(next) || next === this.gridColumns) return;
+    this.gridColumns = next;
+    this.host.writeGridColumns?.(next);
+    this.rerenderPanels();
   }
 
   /**
