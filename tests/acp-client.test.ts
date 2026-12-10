@@ -131,6 +131,24 @@ describe("ACP 客户端", () => {
     expect(texts).toEqual(["你", "好"]);
   });
 
+  it("缺少 Promise.withResolvers 时（Node 20 / 老 iOS）仍能流式接收", async () => {
+    // CI 仍是 Node 20；这里主动移除该 API，验证 client.ts 的局部降级确实生效
+    const original = Promise.withResolvers;
+    Reflect.deleteProperty(Promise, "withResolvers");
+    try {
+      const channel = createAgent({ chunks: ["降", "级"] });
+      const client = new AcpClient(channel, createHost(), { timeoutMs: 500 });
+      await client.initialize();
+      const updates = await collect(client, await client.newSession("/vault"), "hi");
+      const texts = updates
+        .filter((update) => update.sessionUpdate === "agent_message_chunk")
+        .map((update) => (update as { content?: { text?: string } }).content?.text);
+      expect(texts).toEqual(["降", "级"]);
+    } finally {
+      Promise.withResolvers = original;
+    }
+  });
+
   it("转发 fs/write_text_file 到宿主", async () => {
     const channel = createAgent({ chunks: ["ok"], write_request: true });
     const host = createHost();

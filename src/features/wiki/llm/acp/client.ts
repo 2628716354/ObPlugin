@@ -17,6 +17,21 @@ import {
 } from "./types";
 import type { AcpLaunchConfig } from "./launch";
 
+/**
+ * Promise.withResolvers 的局部降级：CI 仍跑 Node 20，老版 iOS 也没有这个 API。
+ * 只在缺失时手写一次，不改全局原型、不整体降低构建目标。
+ */
+function newGate<T>(): PromiseWithResolvers<T> {
+  if (typeof Promise.withResolvers === "function") return Promise.withResolvers<T>();
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 export interface AcpStartOptions {
   launch: AcpLaunchConfig;
   /** 工作目录：通常是 Vault 根目录 */
@@ -101,11 +116,11 @@ export class AcpClient {
     const queue: AcpSessionUpdate[] = [];
     let done = false;
     let failure: Error | null = null;
-    let gate = Promise.withResolvers<void>();
+    let gate = newGate<void>();
 
     const notify = (): void => {
       gate.resolve();
-      gate = Promise.withResolvers<void>();
+      gate = newGate<void>();
     };
 
     const unsubscribe = this.peer.onNotification((method, params) => {
