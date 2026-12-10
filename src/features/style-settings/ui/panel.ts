@@ -20,7 +20,6 @@ import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { renderPaletteBody } from "./palette-block";
-import { GroupWindow } from "./group-window";
 
 export interface PanelHost {
   store: StyleSettingsStore;
@@ -76,8 +75,6 @@ export class StyleSettingsPanel {
   private readonly collapsedState = new Map<string, boolean>();
   /** 面板重建时撤销上一轮的订阅（配色行的「当前」标记跟着值走，见 palette-block） */
   private disposers: Array<() => void> = [];
-  /** 视口附近的分组才建控件，建过就留着（见 group-window） */
-  private groupWindow: GroupWindow | null = null;
 
   constructor(
     private readonly containerEl: HTMLElement,
@@ -125,8 +122,6 @@ export class StyleSettingsPanel {
     this.renderFrame = 0;
     this.rendered = false;
     this.disposeSubscriptions();
-    this.groupWindow?.disconnect();
-    this.groupWindow = null;
   }
 
   private disposeSubscriptions(): void {
@@ -138,8 +133,6 @@ export class StyleSettingsPanel {
     // 重渲染会把正在悬停的节点换掉，pointerleave 不会触发，先收起提示
     hideTooltip(this.containerEl.ownerDocument);
     this.disposeSubscriptions();
-    this.groupWindow?.disconnect();
-    this.groupWindow = new GroupWindow(this.containerEl.ownerDocument);
     this.containerEl.empty();
     this.bodyEl = null;
     this.renderIssues();
@@ -164,9 +157,6 @@ export class StyleSettingsPanel {
     const list = this.bodyEl;
     if (!list) return;
     this.disposeSubscriptions();
-    // 这一轮的分组全是新节点，旧的观察器已经没有意义，重建一个
-    this.groupWindow?.disconnect();
-    this.groupWindow = new GroupWindow(this.containerEl.ownerDocument);
     list.empty();
     // 先在离屏节点里拼好再一次性挂上：几百个控件逐个 append 到已上屏的滚动区，
     // 每加一个都会触发一次样式重算，打开弹窗时肉眼可见地卡。
@@ -365,19 +355,12 @@ export class StyleSettingsPanel {
       apply();
     });
 
-    // 控件不在这里直接建：先按两列估个高度占位，等分组进入视口附近再挂（见
-    // group-window）。展开一张 200 多项的卡片时只建眼前两三组；建过的组不再
-    // 拆掉，避免出现挂拆抖动（控件闪烁）。
-    const count = realSettings(group.settings).length;
-    body.style.minHeight = `${Math.max(1, Math.ceil(count / 2)) * 58}px`;
-    const mount = (): void => {
-      const grid = body.createDiv({ cls: "obplugin-scope-grid" });
-      for (const setting of group.settings) {
-        this.renderSetting(grid, group.sectionId, setting);
-      }
-    };
-    if (this.groupWindow) this.groupWindow.observe(body, mount);
-    else mount();
+    // 控件一次性建好。试过按视口惰性挂载（IntersectionObserver），在真实
+    // Obsidian + 大主题下会打乱折叠状态、滚动时控件闪烁，已撤掉。
+    const grid = body.createDiv({ cls: "obplugin-scope-grid" });
+    for (const setting of group.settings) {
+      this.renderSetting(grid, group.sectionId, setting);
+    }
     apply();
   }
 
