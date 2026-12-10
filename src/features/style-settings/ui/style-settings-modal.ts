@@ -38,6 +38,7 @@ export class StyleSettingsModal extends Modal {
       getSchemes: () => this.runtime.schemes,
       reloadSchemes: () => this.runtime.reloadSchemes(),
       saveScheme: (name) => this.runtime.saveScheme(name),
+      createScheme: (name, values) => this.runtime.createScheme(name, values),
       updateScheme: (id, name, values) => this.runtime.updateScheme(id, name, values),
       deleteScheme: (id) => this.runtime.deleteScheme(id),
       applyScheme: (id) => this.runtime.applyScheme(id),

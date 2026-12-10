@@ -9,6 +9,7 @@
 import { App, Notice, Setting, setIcon } from "obsidian";
 import type { StyleSettingsStore } from "../core/manager";
 import type { SettingValues, StyleSection } from "../core/types";
+import { collectThemeKeys } from "../core/keys";
 import { findSchemeForValues, type StyleScheme } from "../core/schemes";
 import {
   isThemePaletteActive,
@@ -18,6 +19,7 @@ import {
 } from "../core/palettes";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { SchemeEditModal } from "./scheme-edit-modal";
+import { ThemeKeysModal } from "./keys-modal";
 
 export interface PaletteHost {
   app: App;
@@ -26,6 +28,8 @@ export interface PaletteHost {
   /** 重读方案目录：另一台机器同步过来的方案不用重启就能看到 */
   reloadSchemes(): Promise<void>;
   saveScheme(name: string): Promise<StyleScheme | null>;
+  /** 用外部快照新建方案（AI 生成 / 导入的 JSON） */
+  createScheme(name: string, values: SettingValues): Promise<StyleScheme | null>;
   updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
   deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
@@ -122,7 +126,9 @@ export function renderPaletteBody(
   saveButton.createSpan({ cls: "obplugin-sr-only", text: "保存当前配色" });
   attachTooltip(saveButton, "保存当前配色");
   // 说明文字收进 tab 栏的即时提示：那一行把冻结区撑高，滚动时正好压住第一行
-  const tabsEl = frozen.createDiv({
+  // tabs 外面再包一行，右侧放「当前主题 Key」入口：role=tablist 里不能塞非 tab 按钮
+  const tabsRow = frozen.createDiv({ cls: "obplugin-palette-tabs-row" });
+  const tabsEl = tabsRow.createDiv({
     cls: "obplugin-palette-tabs",
     attr: { role: "tablist" },
   });
@@ -130,6 +136,13 @@ export function renderPaletteBody(
     tabsEl,
     "「我的方案」整批替换全部设置；「主题配色」只切「整体配色」这一个开关。",
   );
+  const keysButton = tabsRow.createEl("button", {
+    cls: "clickable-icon obplugin-palette-keys",
+    attr: { type: "button" },
+  });
+  setIcon(keysButton, "key");
+  keysButton.createSpan({ cls: "obplugin-sr-only", text: "查看当前主题的 Key 清单" });
+  attachTooltip(keysButton, "查看当前主题的全部 Key（整段复制给 AI 生成配色）");
   const tabButtons = {} as Record<PaletteTab, HTMLButtonElement>;
   for (const tab of ["custom", "theme"] as const) {
     const button = tabsEl.createEl("button", {
@@ -235,10 +248,18 @@ export function renderPaletteBody(
     }
   });
 
+  keysButton.addEventListener("click", () => {
+    const values = { ...host.store.values };
+    new ThemeKeysModal(host.app, sections, values, {
+      knownKeys: new Set(collectThemeKeys(sections, values).map((entry) => entry.key)),
+      createScheme: (name, next) => host.createScheme(name, next),
+      refresh,
+    }).open();
+  });
+
   paint();
   // 另一台机器同步过来的方案不用重启：打开面板时重读一次目录
   void host.reloadSchemes().then(refresh);
-
   return host.store.subscribe(updateActive);
 }
 

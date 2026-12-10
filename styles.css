@@ -2700,6 +2700,34 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 
 .obplugin-palette-modal .obplugin-palette-hint { margin-bottom: var(--size-4-2); }
 
+/* tab 行右侧的「当前主题 Key」入口：tabs 撑开，按钮贴右，不额外增加冻结区高度 */
+.obplugin-palette-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-palette-tabs-row .obplugin-palette-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+button.obplugin-palette-keys {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+button.obplugin-palette-keys:hover {
+  color: var(--text-normal);
+}
+
 .obplugin-palette-tabs {
   display: flex;
   gap: var(--size-4-1);
@@ -3093,3 +3121,64 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   color: var(--text-muted);
   margin-top: 4px;
 }
+
+/* ---------- 「当前主题的 Key 清单」弹窗 ----------
+   导出弹窗的 textarea 是 `white-space: pre + 横向滚动`，这里每一行都带可选值，
+   横着滚根本读不了；改成自动换行，并让顶部说明与右侧图标同处一行。 */
+.obplugin-keys-modal .obplugin-export-header {
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-keys-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.4;
+}
+
+.obplugin-keys-modal textarea.obplugin-keys-text {
+  white-space: pre-wrap;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.obplugin-keys-footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.obplugin-keys-footer-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-keys-footer button {
+  flex: 0 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* 从 JSON 新建方案：名字一行 + 大文本框 + 错误 / 提示 */
+.obplugin-scheme-json-name {
+  width: 100%;
+  margin-bottom: var(--size-4-2);
+}
+
+.obplugin-scheme-json-hint {
+  margin-top: var(--size-4-2);
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+

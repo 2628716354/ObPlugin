@@ -7,7 +7,7 @@
 import type { App, Command, Component, EventRef, WorkspaceLeaf, View } from "obsidian";
 import { StyleSettingsStore, type CssVarValues } from "./core/manager";
 import { parseStyleSheet } from "./core/parse";
-import { createSchemeId, type StyleScheme } from "./core/schemes";
+import { createSchemeId, sanitizeSettingValues, type StyleScheme } from "./core/schemes";
 import type { SchemeFileStore } from "./core/scheme-files";
 
 /** 只用到读写删三个方法；runtime 不关心底层是文件还是别的 */
@@ -274,6 +274,18 @@ export class StyleSettingsRuntime {
    */
   async saveScheme(rawName: string): Promise<StyleScheme | null> {
     const values = { ...this.store.values };
+    if (!Object.keys(values).length) return null;
+    return this.createScheme(rawName, values);
+  }
+
+  /**
+   * 用一份外部快照新建方案（AI 生成 / 别的机器导出的 JSON）。
+   *
+   * 与 `saveScheme` 的区别只是来源：这里不读当前 store，值由调用方给。名字去重、
+   * id 生成、落盘与重排完全共用，避免两条路径行为不一致。
+   */
+  async createScheme(rawName: string, rawValues: SettingValues): Promise<StyleScheme | null> {
+    const values = sanitizeSettingValues(rawValues);
     if (!Object.keys(values).length) return null;
 
     const base = rawName.trim().slice(0, 60) || "我的配色";
