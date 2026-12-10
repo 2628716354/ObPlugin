@@ -356,7 +356,9 @@
 .obplugin-chat-addfile:focus-visible,
 /* 样式设置 / 整体配色 */
 .obplugin-palette-row:focus-visible,
-.obplugin-palette-create button:focus-visible {
+.obplugin-palette-create button:focus-visible,
+.obplugin-palette-tab:focus-visible,
+.obplugin-export-actions button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
@@ -1914,7 +1916,19 @@
 }
 
 .modal-style-settings .setting-item {
-    align-items: flex-start;
+  align-items: flex-start;
+}
+
+/* 导出弹窗：标题行右上角的复制 / 下载图标（覆盖通用 button 的 10px 上边距） */
+.obplugin-export-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--size-4-1);
+  align-items: center;
+}
+
+.obplugin-export-actions button {
+  margin: 0;
 }
 
 .modal-style-settings button {
@@ -2612,12 +2626,63 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 .obplugin-scope-block[data-scope="palette"] .obplugin-scope-icon { color: var(--text-accent); }
 .obplugin-palette-actions { display: flex; justify-content: flex-end; }
 
+/* 顶部保存区 + tab 栏冻结，只有下面的列表滚动；modal-content 自己不滚，
+   否则输入框会跟着滚走（用户明确要求它始终钉在最顶层）。 */
 .obplugin-palette-modal .modal-content {
+  display: flex;
+  flex-direction: column;
   max-height: min(72vh, 720px);
   padding: var(--size-4-4);
-  overflow-y: auto;
+  overflow: hidden;
 }
-.obplugin-palette-modal .obplugin-palette-hint { margin-bottom: var(--size-4-3); }
+
+.obplugin-palette-frozen {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  margin: calc(-1 * var(--size-4-4)) calc(-1 * var(--size-4-4)) 0;
+  padding: var(--size-4-4) var(--size-4-4) 0;
+  background: var(--background-primary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-palette-modal .obplugin-palette-hint { margin-bottom: var(--size-4-2); }
+
+.obplugin-palette-tabs {
+  display: flex;
+  gap: var(--size-4-1);
+}
+
+.obplugin-palette-tab {
+  padding: 5px 10px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+.obplugin-palette-tab:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-palette-tab.is-active {
+  border-bottom-color: var(--interactive-accent);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.obplugin-palette-tab-count {
+  margin-left: 5px;
+  color: var(--text-faint);
+  font-size: 10px;
+  font-weight: 400;
+}
 
 .obplugin-palette-create {
   display: flex;
@@ -2645,8 +2710,12 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 
 .obplugin-palette-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 3px;
+  min-height: 0;
+  padding-top: var(--size-4-2);
+  overflow-y: auto;
 }
 
 /* 一行一套配色：名字 + 标签 + 说明，右侧应用 / 存为我的 / 删除 */

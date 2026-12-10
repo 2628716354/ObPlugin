@@ -1,8 +1,8 @@
 /**
- * 「整体配色」卡片内容：主题内置配色与我的方案放在同一份列表里。
+ * 「整体配色」卡片内容：主题内置配色与我的方案分成两个 tab。
  *
  * 主题自带的那十几套只在 CSS 里（主题一升级就变），我的方案是 JSON 文件；用户视角
- * 都是「选一套整体外观」，所以不分组、只靠行上的「主题 / 我的」标签区分：
+ * 都是「选一套整体外观」，但来源完全不同，所以分两页查看，顶部保存区保持冻结：
  * - 主题项：应用 = 只写「整体配色」这一个开关；「存为我的」= 应用后再快照成 JSON。
  * - 我的方案：应用 = 整批覆盖全部设置值；删除要点两次。
  */
@@ -35,6 +35,18 @@ interface PaletteRow {
   el: HTMLElement;
 }
 
+type PaletteTab = Extract<PaletteSource, "custom" | "theme">;
+
+const TAB_LABEL: Record<PaletteTab, string> = {
+  custom: "我的方案",
+  theme: "主题配色",
+};
+
+const EMPTY_TEXT: Record<PaletteTab, string> = {
+  custom: "还没有保存过配色方案。调好外观后在上面存一套即可。",
+  theme: "当前主题没有「整体配色」下拉。",
+};
+
 const SOURCE_TAG: Record<PaletteSource, string> = {
   theme: "主题",
   custom: "我的",
@@ -62,25 +74,43 @@ function describe(entry: PaletteEntry): string {
  *
  * 订阅 store 是为了让行上的「当前」标记跟着值走：面板不会为每一次输入重排（那是
  * 性能红线），但用户在别处改一项之后，这里必须立刻不再是「当前」。
+ * 顶部保存区 + tab 栏放在 `.obplugin-palette-frozen` 里滚动时固定，只有列表滚动。
  */
 export function renderPaletteBody(
   body: HTMLElement,
   sections: StyleSection[],
   host: PaletteHost,
 ): () => void {
-  const create = body.createDiv({ cls: "obplugin-palette-create" });
+  const frozen = body.createDiv({ cls: "obplugin-palette-frozen" });
+  const create = frozen.createDiv({ cls: "obplugin-palette-create" });
   const input = create.createEl("input", {
     type: "text",
     attr: { placeholder: "给这套配色起个名字", spellcheck: "false" },
   });
   const saveButton = create.createEl("button", { cls: "mod-cta", text: "保存当前配色" });
-  body.createDiv({
+  frozen.createDiv({
     cls: "obplugin-palette-hint",
     text: "「我的」方案把全部设置整批换掉；「主题」配色只切「整体配色」这一个开关。",
   });
 
+  const tabsEl = frozen.createDiv({
+    cls: "obplugin-palette-tabs",
+    attr: { role: "tablist" },
+  });
+  const tabButtons = {} as Record<PaletteTab, HTMLButtonElement>;
+  for (const tab of ["custom", "theme"] as const) {
+    const button = tabsEl.createEl("button", {
+      cls: "obplugin-palette-tab",
+      attr: { type: "button", role: "tab" },
+    });
+    button.createSpan({ text: TAB_LABEL[tab] });
+    button.createSpan({ cls: "obplugin-palette-tab-count", text: "0" });
+    tabButtons[tab] = button;
+  }
+
   const list = body.createDiv({ cls: "obplugin-palette-list" });
   let rows: PaletteRow[] = [];
+  let activeTab: PaletteTab = "custom";
 
   const updateActive = (): void => {
     const activeCustom = findSchemeForValues(host.store.values, host.getSchemes());
@@ -93,15 +123,39 @@ export function renderPaletteBody(
     }
   };
 
+  const updateTabs = (): void => {
+    const counts: Record<PaletteTab, number> = { custom: 0, theme: 0 };
+    for (const entry of paletteEntries(sections, host.getSchemes())) counts[entry.source] += 1;
+    for (const tab of ["custom", "theme"] as const) {
+      const button = tabButtons[tab];
+      button.classList.toggle("is-active", tab === activeTab);
+      button.setAttribute("aria-selected", String(tab === activeTab));
+      const count = button.querySelector<HTMLElement>(".obplugin-palette-tab-count");
+      if (count) count.textContent = String(counts[tab]);
+    }
+  };
+
   // 全局面板重排会换掉这棵子树，异步回来的刷新要确认节点还在文档里
   const refresh = (): void => {
     if (list.isConnected) paint();
   };
 
   const paint = (): void => {
-    rows = renderList(list, sections, host, refresh);
+    rows = renderList(list, sections, host, refresh, activeTab);
     updateActive();
+    updateTabs();
   };
+
+  const switchTab = (tab: PaletteTab): void => {
+    if (activeTab === tab) return;
+    activeTab = tab;
+    list.scrollTop = 0;
+    paint();
+  };
+
+  for (const tab of ["custom", "theme"] as const) {
+    tabButtons[tab].addEventListener("click", () => switchTab(tab));
+  }
 
   const save = (): void => {
     void (async () => {
@@ -112,7 +166,9 @@ export function renderPaletteBody(
       }
       input.value = "";
       new Notice(`已保存配色方案「${scheme.name}」，可在「整体配色」里选择`, 4000);
-      // saveScheme 内部会重排面板（下拉里的 🎨 选项要跟着更新），这里不必再刷
+      // saveScheme 内部会重排主面板（下拉里的 🎨 选项要跟着更新）；弹窗是独立
+      // DOM，这里要自己重画一次，新方案才会出现在「我的方案」tab 并更新计数。
+      refresh();
     })();
   };
 
@@ -138,15 +194,15 @@ function renderList(
   sections: StyleSection[],
   host: PaletteHost,
   refresh: () => void,
+  activeTab: PaletteTab,
 ): PaletteRow[] {
   list.empty();
-  const entries = paletteEntries(sections, host.getSchemes());
+  const entries = paletteEntries(sections, host.getSchemes()).filter(
+    (entry) => entry.source === activeTab,
+  );
 
   if (!entries.length) {
-    list.createDiv({
-      cls: "obplugin-palette-empty",
-      text: "当前主题没有「整体配色」下拉，也还没有保存过方案。调好外观后在上面存一套即可。",
-    });
+    list.createDiv({ cls: "obplugin-palette-empty", text: EMPTY_TEXT[activeTab] });
     return [];
   }
 

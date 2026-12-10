@@ -1,7 +1,8 @@
 /** 样式设置的导入 / 导出弹窗（自研实现）。 */
-import { App, ButtonComponent, Modal, Setting, TextAreaComponent } from "obsidian";
+import { App, ButtonComponent, Modal, Notice, Setting, TextAreaComponent, setIcon } from "obsidian";
 import type { SettingValue, SettingValues } from "../core/types";
 import { label } from "../core/locale";
+import { attachTooltip } from "../../../core/ui/tooltip";
 
 export class StyleSettingsExportModal extends Modal {
   constructor(
@@ -15,26 +16,45 @@ export class StyleSettingsExportModal extends Modal {
   onOpen(): void {
     this.modalEl.addClass("modal-style-settings");
     this.titleEl.setText(`${label("Export")} · ${this.section}`);
-    new Setting(this.contentEl).setName(`${label("Export")}：${this.section}`);
 
     const output = JSON.stringify(this.config, null, 2);
-    new TextAreaComponent(this.contentEl).setValue(output).setDisabled(true);
+    const header = new Setting(this.contentEl).setName(`${label("Export")}：${this.section}`);
+    // 可编辑：粘贴进来改几个键再导出 / 复制很常用，旧版 setDisabled(true) 挡住了
+    const area = new TextAreaComponent(this.contentEl).setValue(output);
 
-    const actions = this.contentEl.createDiv({ cls: "obplugin-style-settings-actions" });
-    new ButtonComponent(actions)
-      .setButtonText(label("Copy to clipboard"))
-      .onClick(async () => {
-        await navigator.clipboard.writeText(output);
-      });
-    const link = actions.createEl("a", {
-      cls: "style-settings-download",
-      text: label("Download"),
-      attr: {
-        download: "style-settings.json",
-        href: `data:application/json;charset=utf-8,${encodeURIComponent(output)}`,
-      },
+    // 复制 / 下载做成标题行右上角两个图标；操作的是输入框当前内容（可能已被改过）
+    const actions = header.controlEl.createDiv({ cls: "obplugin-export-actions" });
+
+    const copy = actions.createEl("button", {
+      cls: "clickable-icon",
+      attr: { type: "button" },
     });
-    link.setAttribute("role", "button");
+    setIcon(copy, "copy");
+    attachTooltip(copy, label("Copy to clipboard"));
+    copy.addEventListener("click", () => {
+      void navigator.clipboard
+        .writeText(area.inputEl.value)
+        .then(() => new Notice("已复制到剪贴板", 2000))
+        .catch(() => new Notice("复制失败，请手动选择文本复制", 3000));
+    });
+
+    const download = actions.createEl("button", {
+      cls: "clickable-icon",
+      attr: { type: "button" },
+    });
+    setIcon(download, "download");
+    attachTooltip(download, label("Download"));
+    download.addEventListener("click", () => {
+      const url = URL.createObjectURL(
+        new Blob([area.inputEl.value], { type: "application/json" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "style-settings.json";
+      link.click();
+      // 立刻 revoke 会让部分浏览器拿不到 Blob，留一小段时间再回收
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
   }
 
   onClose(): void {
