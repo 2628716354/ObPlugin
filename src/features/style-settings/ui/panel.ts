@@ -33,6 +33,7 @@ export interface PanelHost {
   getSchemes(): readonly StyleScheme[];
   reloadSchemes(): Promise<void>;
   saveScheme(name: string): Promise<StyleScheme | null>;
+  updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
   deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
 }

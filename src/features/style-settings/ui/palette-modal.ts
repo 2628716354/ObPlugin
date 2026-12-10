@@ -1,5 +1,6 @@
 /** 「整体配色」二级管理弹窗：新增 / 应用 / 存为我的 / 删除都在这里完成。 */
 import { App, Modal } from "obsidian";
+import { hideTooltip } from "../../../core/ui/tooltip";
 import type { StyleSection } from "../core/types";
 import { renderPaletteBody, type PaletteHost } from "./palette-block";
 
@@ -24,6 +25,7 @@ export class PaletteManageModal extends Modal {
     // 主面板每次应用方案都会重排，弹窗是独立 DOM，这里只需撤掉自己的订阅
     this.disposeBody?.();
     this.disposeBody = null;
+    hideTooltip(this.contentEl.ownerDocument);
     this.contentEl.empty();
   }
 }

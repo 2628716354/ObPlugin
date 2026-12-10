@@ -278,6 +278,43 @@ export class StyleSettingsRuntime {
     return scheme;
   }
 
+  /**
+   * 修改已保存的方案（名字和整份 JSON 快照）。
+   *
+   * 方案落盘是「按 id 覆盖同一个文件」，所以 id 与 createdAt 都保持不变；重名自动
+   * 加序号，避免两份文件用同一个显示名。若修改的正是当前生效的方案，编辑后要重新
+   * 应用一次，否则弹窗里的改动看不到效果。
+   */
+  async updateScheme(
+    id: string,
+    rawName: string,
+    values: SettingValues,
+  ): Promise<StyleScheme | null> {
+    const index = this.schemes.findIndex((scheme) => scheme.id === id);
+    if (index < 0 || !Object.keys(values).length) return null;
+
+    const previous = this.schemes[index];
+    const base = rawName.trim().slice(0, 60) || previous.name;
+    const taken = new Set(
+      this.schemes.filter((scheme) => scheme.id !== id).map((scheme) => scheme.name),
+    );
+    let name = base;
+    let suffix = 2;
+    while (taken.has(name)) {
+      name = `${base} ${suffix}`;
+      suffix += 1;
+    }
+
+    const updated: StyleScheme = { ...previous, name, values: { ...values } };
+    this.schemes = [
+      ...this.schemes.slice(0, index),
+      updated,
+      ...this.schemes.slice(index + 1),
+    ];
+    await this.persistScheme(updated);
+    return updated;
+  }
+
   async deleteScheme(id: string): Promise<void> {
     const next = this.schemes.filter((scheme) => scheme.id !== id);
     if (next.length === this.schemes.length) return;

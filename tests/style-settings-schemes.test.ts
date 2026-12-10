@@ -5,6 +5,7 @@ import {
   isSchemeOptionValue,
   isSchemeSelector,
   normalizeSchemes,
+  parseSchemeValues,
   sameValues,
   sanitizeSettingValues,
   schemeIdFromOption,
@@ -108,6 +109,20 @@ describe("sanitizeSettingValues", () => {
         "s@@f": Number.NaN,
       }),
     ).toEqual({ "s@@a": 1, "s@@b": true, "s@@c": "#fff" });
+  });
+});
+
+describe("parseSchemeValues（编辑方案 JSON）", () => {
+  it("解析并过滤出合法标量", () => {
+    expect(
+      parseSchemeValues('{"s@@a":"#fff","s@@b":2,"s@@c":false,"s@@bad":{}}'),
+    ).toEqual({ "s@@a": "#fff", "s@@b": 2, "s@@c": false });
+  });
+
+  it("坏 JSON、非对象与空快照都报错", () => {
+    expect(() => parseSchemeValues("{oops")).toThrow(/JSON 格式/);
+    expect(() => parseSchemeValues("[1,2]")).toThrow(/对象/);
+    expect(() => parseSchemeValues('{"no-separator":1}')).toThrow(/至少/);
   });
 });
 

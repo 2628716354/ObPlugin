@@ -18,12 +18,13 @@ export class StyleSettingsExportModal extends Modal {
     this.titleEl.setText(`${label("Export")} · ${this.section}`);
 
     const output = JSON.stringify(this.config, null, 2);
-    const header = new Setting(this.contentEl).setName(`${label("Export")}：${this.section}`);
+    // 标题已经写了「导出 · 分类」，这里不再重复一行文字；只留右上角两个图标。
+    const header = this.contentEl.createDiv({ cls: "obplugin-export-header" });
     // 可编辑：粘贴进来改几个键再导出 / 复制很常用，旧版 setDisabled(true) 挡住了
     const area = new TextAreaComponent(this.contentEl).setValue(output);
 
     // 复制 / 下载做成标题行右上角两个图标；操作的是输入框当前内容（可能已被改过）
-    const actions = header.controlEl.createDiv({ cls: "obplugin-export-actions" });
+    const actions = header.createDiv({ cls: "obplugin-export-actions" });
 
     const copy = actions.createEl("button", {
       cls: "clickable-icon",

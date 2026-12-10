@@ -1931,6 +1931,15 @@
   margin: 0;
 }
 
+/* 导出标题行只放图标：文字标题由弹窗标题栏承担，别再重复一遍 */
+.obplugin-export-header {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  min-height: 26px;
+  margin-bottom: var(--size-4-2);
+}
+
 .modal-style-settings button {
     margin: 10px 0 0;
 }
@@ -2628,10 +2637,22 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 
 /* 顶部保存区 + tab 栏冻结，只有下面的列表滚动；modal-content 自己不滚，
    否则输入框会跟着滚走（用户明确要求它始终钉在最顶层）。 */
-.obplugin-palette-modal .modal-content {
+/* 固定尺寸：切 tab 只换列表内容，弹窗本身绝不能跟着内容伸缩 */
+.modal-container .modal.obplugin-palette-modal {
   display: flex;
   flex-direction: column;
-  max-height: min(72vh, 720px);
+  width: min(720px, 92vw);
+  height: min(680px, 88vh);
+  max-height: 88vh;
+  overflow: hidden;
+}
+
+.obplugin-palette-modal .modal-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  max-height: none;
   padding: var(--size-4-4);
   overflow: hidden;
 }
@@ -2701,6 +2722,16 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   white-space: nowrap;
 }
 
+.obplugin-palette-create button.obplugin-palette-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+}
+
 .obplugin-palette-hint {
   margin-bottom: var(--size-4-2);
   color: var(--text-faint);
@@ -2721,6 +2752,8 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 /* 一行一套配色：名字 + 标签 + 说明，右侧应用 / 存为我的 / 删除 */
 .obplugin-palette-row.setting-item {
   display: flex;
+  /* 列表是 flex 容器：行必须禁止收缩，否则条目多时会被压扁叠在一起而不是滚动 */
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px var(--size-4-2);
@@ -2773,9 +2806,66 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   justify-content: flex-end;
 }
 
-.obplugin-palette-row .setting-item-control button {
-  padding: 2px 8px;
-  font-size: var(--font-ui-smaller);
+/* 行尾统一图标按钮：应用 ✓ / 存为我的 ＋ / 修改 ✎ / 删除 🗑 */
+.obplugin-palette-row .setting-item-control button.obplugin-palette-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+}
+
+.obplugin-palette-row .setting-item-control button.obplugin-palette-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.obplugin-palette-row .setting-item-control button.obplugin-palette-icon.is-confirm {
+  color: var(--text-error);
+}
+
+/* 编辑方案：名字 + JSON 快照 + 操作按钮 */
+.obplugin-scheme-edit-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.obplugin-scheme-edit-name {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-scheme-edit-name input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-scheme-edit-hint {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.obplugin-scheme-edit-modal textarea {
+  flex: 1 1 auto;
+  min-height: 240px;
+}
+
+.obplugin-scheme-edit-actions {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: var(--size-4-2);
+}
+
+.obplugin-scheme-edit-actions button {
+  margin: 0;
 }
 
 .obplugin-palette-tag {

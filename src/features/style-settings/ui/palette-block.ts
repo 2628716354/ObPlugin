@@ -4,11 +4,11 @@
  * 主题自带的那十几套只在 CSS 里（主题一升级就变），我的方案是 JSON 文件；用户视角
  * 都是「选一套整体外观」，但来源完全不同，所以分两页查看，顶部保存区保持冻结：
  * - 主题项：应用 = 只写「整体配色」这一个开关；「存为我的」= 应用后再快照成 JSON。
- * - 我的方案：应用 = 整批覆盖全部设置值；删除要点两次。
+ * - 我的方案：应用 = 整批覆盖全部设置值；修改 = 直接改 JSON；删除要点两次。
  */
 import { App, Notice, Setting, setIcon } from "obsidian";
 import type { StyleSettingsStore } from "../core/manager";
-import type { StyleSection } from "../core/types";
+import type { SettingValues, StyleSection } from "../core/types";
 import { findSchemeForValues, type StyleScheme } from "../core/schemes";
 import {
   isThemePaletteActive,
@@ -16,6 +16,8 @@ import {
   type PaletteEntry,
   type PaletteSource,
 } from "../core/palettes";
+import { attachTooltip } from "../../../core/ui/tooltip";
+import { SchemeEditModal } from "./scheme-edit-modal";
 
 export interface PaletteHost {
   app: App;
@@ -24,6 +26,7 @@ export interface PaletteHost {
   /** 重读方案目录：另一台机器同步过来的方案不用重启就能看到 */
   reloadSchemes(): Promise<void>;
   saveScheme(name: string): Promise<StyleScheme | null>;
+  updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
   deleteScheme(id: string): Promise<void>;
   applyScheme(id: string): void;
   /** 应用设置值之后，让所有面板（含主题「整体配色」下拉）回显新值 */
@@ -69,6 +72,27 @@ function describe(entry: PaletteEntry): string {
   return [`${kind} ${value}`, entry.from].filter(Boolean).join(" · ");
 }
 
+/** 行尾图标按钮：统一走共享即时提示，不用 Obsidian 的 `title` / `aria-label` */
+function iconButton(
+  row: Setting,
+  icon: string,
+  tip: string,
+  onClick: () => void,
+  className = "",
+): HTMLButtonElement {
+  const button = row.controlEl.createEl("button", {
+    cls: ["clickable-icon", "obplugin-palette-icon", className].filter(Boolean).join(" "),
+    attr: { type: "button" },
+  });
+  setIcon(button, icon);
+  attachTooltip(button, tip);
+  button.addEventListener("click", (event) => {
+    event.preventDefault();
+    onClick();
+  });
+  return button;
+}
+
 /**
  * 渲染卡片主体，返回取消订阅的函数。
  *
@@ -87,7 +111,14 @@ export function renderPaletteBody(
     type: "text",
     attr: { placeholder: "给这套配色起个名字", spellcheck: "false" },
   });
-  const saveButton = create.createEl("button", { cls: "mod-cta", text: "保存当前配色" });
+  // 顶部保存也用图标（＋），文字走即时提示与隐藏可读文本，避免按钮把输入行撑宽
+  const saveButton = create.createEl("button", {
+    cls: "clickable-icon mod-cta obplugin-palette-save",
+    attr: { type: "button" },
+  });
+  setIcon(saveButton, "plus");
+  saveButton.createSpan({ cls: "obplugin-sr-only", text: "保存当前配色" });
+  attachTooltip(saveButton, "保存当前配色");
   frozen.createDiv({
     cls: "obplugin-palette-hint",
     text: "「我的」方案把全部设置整批换掉；「主题」配色只切「整体配色」这一个开关。",
@@ -220,57 +251,61 @@ function renderList(
     // 始终建出来（CSS 只在 .is-active 时显示）：这样标记可以随值变化轻量切换
     const check = row.nameEl.createSpan({ cls: "obplugin-palette-active" });
     setIcon(check, "check");
-    check.setAttribute("aria-label", "当前使用中");
+    attachTooltip(check, "当前使用中");
 
-    row.addButton((button) => {
-      button.setButtonText("应用");
-      button.onClick(() => {
-        if (entry.source === "custom") {
-          host.applyScheme(entry.id);
-          return;
-        }
+    if (entry.source === "theme") {
+      iconButton(row, "check", "应用这套主题配色（只改整体配色）", () => {
         const target = entry.setting;
         if (!target) return;
         host.store.set(target.sectionId, target.settingId, target.value);
         host.rerenderPanels();
       });
-    });
-
-    if (entry.source === "theme") {
-      row.addButton((button) => {
-        button.setButtonText("存为我的");
-        button.onClick(() => {
-          void (async () => {
-            const target = entry.setting;
-            if (!target) return;
-            // 先切到这套主题配色再整体快照：存下来的是「它 + 我另外调过的项」
-            host.store.set(target.sectionId, target.settingId, target.value);
-            const scheme = await host.saveScheme(entry.name);
-            host.rerenderPanels();
-            if (scheme) {
-              new Notice(`已存为我的方案「${scheme.name}」，可以对它继续微调`, 4000);
-            }
-          })();
-        });
+      iconButton(row, "plus", "存为我的方案（连同当前其它设置一起快照）", () => {
+        void (async () => {
+          const target = entry.setting;
+          if (!target) return;
+          // 先切到这套主题配色再整体快照：存下来的是「它 + 我另外调过的项」
+          host.store.set(target.sectionId, target.settingId, target.value);
+          const scheme = await host.saveScheme(entry.name);
+          host.rerenderPanels();
+          if (scheme) {
+            new Notice(`已存为我的方案「${scheme.name}」，可以对它继续微调`, 4000);
+          }
+        })();
       });
       continue;
     }
 
-    row.addButton((button) => {
-      button.setButtonText("删除").setClass("mod-warning");
-      button.onClick(() => {
-        if (button.buttonEl.dataset.confirm !== "1") {
-          button.buttonEl.dataset.confirm = "1";
-          button.setButtonText("确认删除");
-          window.setTimeout(() => {
-            if (!button.buttonEl.isConnected) return;
-            button.buttonEl.dataset.confirm = "";
-            button.setButtonText("删除");
-          }, 3000);
-          return;
-        }
-        void host.deleteScheme(entry.id).then(refresh);
+    const scheme = host.getSchemes().find((item) => item.id === entry.id);
+    if (scheme) {
+      iconButton(row, "pencil", "修改方案（可编辑 JSON 快照）", () => {
+        new SchemeEditModal(
+          host.app,
+          scheme,
+          host,
+          row.settingEl.classList.contains("is-active"),
+          refresh,
+        ).open();
       });
+    }
+    iconButton(row, "check", "应用整套配色", () => host.applyScheme(entry.id));
+
+    const remove = iconButton(row, "trash", "删除方案（需点两次确认）", () => {
+      if (remove.dataset.confirm !== "1") {
+        remove.dataset.confirm = "1";
+        setIcon(remove, "alert-triangle");
+        remove.addClass("is-confirm");
+        attachTooltip(remove, "再次点击确认删除");
+        window.setTimeout(() => {
+          if (!remove.isConnected) return;
+          remove.dataset.confirm = "";
+          setIcon(remove, "trash");
+          remove.removeClass("is-confirm");
+          attachTooltip(remove, "删除方案（需点两次确认）");
+        }, 3000);
+        return;
+      }
+      void host.deleteScheme(entry.id).then(refresh);
     });
   }
   return rows;

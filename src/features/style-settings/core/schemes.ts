@@ -79,6 +79,29 @@ export function findSchemeForValues(
   return null;
 }
 
+/**
+ * 解析「编辑方案」弹窗里的 JSON 文本。
+ *
+ * 编辑方案本质就是改 JSON：非对象、缺键、非标量都在这里挡掉，不能让一份坏快照
+ * 覆盖磁盘上原本能用的配色文件。
+ */
+export function parseSchemeValues(raw: string): SettingValues {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("JSON 格式不正确，请检查括号与逗号");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("JSON 顶层必须是一个对象");
+  }
+  const values = sanitizeSettingValues(parsed);
+  if (!Object.keys(values).length) {
+    throw new Error('至少要有一个形如 "分类@@设置名" 的标量键值');
+  }
+  return values;
+}
+
 /** 生成一个不会与已有方案冲突的 id */
 export function createSchemeId(existing: readonly StyleScheme[]): string {
   const base = `scheme-${Date.now().toString(36)}`;

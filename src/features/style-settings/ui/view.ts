@@ -32,6 +32,7 @@ export class StyleSettingsView extends ItemView {
       getSchemes: () => this.runtime.schemes,
       reloadSchemes: () => this.runtime.reloadSchemes(),
       saveScheme: (name) => this.runtime.saveScheme(name),
+      updateScheme: (id, name, values) => this.runtime.updateScheme(id, name, values),
       deleteScheme: (id) => this.runtime.deleteScheme(id),
       applyScheme: (id) => this.runtime.applyScheme(id),
     });
