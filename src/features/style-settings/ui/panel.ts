@@ -1,6 +1,7 @@
 /**
  * 自研样式设置面板：按作用范围分成「界面 / 内容预览」两大块，组内紧凑参数网格，
  * 每项的说明与默认值收进 ⓘ 图标悬浮提示；搜索时忽略分类平铺全部结果。
+ * 「整体配色」是第三块，把主题内置配色与我的方案放在同一层管理（见 palette-block）。
  */
 import { Setting, debounce, setIcon } from "obsidian";
 import fuzzysort from "fuzzysort";
@@ -11,13 +12,14 @@ import {
   type ScopeGroup,
   type SettingScope,
 } from "../core/scope";
+import { collectThemePalettes } from "../core/palettes";
 import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
 import type { StyleScheme } from "../core/schemes";
 import { hideTooltip } from "../../../core/ui/tooltip";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
-import { StyleSchemeModal } from "./scheme-modal";
+import { renderPaletteBody } from "./palette-block";
 
 export interface PanelHost {
   store: StyleSettingsStore;
@@ -68,6 +70,8 @@ export class StyleSettingsPanel {
   private rendered = false;
   private renderFrame = 0;
   private readonly collapsedState = new Map<string, boolean>();
+  /** 面板重建时撤销上一轮的订阅（配色行的「当前」标记跟着值走，见 palette-block） */
+  private disposers: Array<() => void> = [];
 
   constructor(
     private readonly containerEl: HTMLElement,
@@ -114,12 +118,18 @@ export class StyleSettingsPanel {
     }
     this.renderFrame = 0;
     this.rendered = false;
+    this.disposeSubscriptions();
+  }
+
+  private disposeSubscriptions(): void {
+    for (const dispose of this.disposers.splice(0)) dispose();
   }
 
   private render(): void {
     this.rendered = true;
     // 重渲染会把正在悬停的节点换掉，pointerleave 不会触发，先收起提示
     hideTooltip(this.containerEl.ownerDocument);
+    this.disposeSubscriptions();
     this.containerEl.empty();
     this.bodyEl = null;
     this.renderIssues();
@@ -143,6 +153,7 @@ export class StyleSettingsPanel {
   private renderBody(): void {
     const list = this.bodyEl;
     if (!list) return;
+    this.disposeSubscriptions();
     list.empty();
     // 先在离屏节点里拼好再一次性挂上：几百个控件逐个 append 到已上屏的滚动区，
     // 每加一个都会触发一次样式重算，打开弹窗时肉眼可见地卡。
@@ -150,6 +161,8 @@ export class StyleSettingsPanel {
     if (this.filterText) {
       this.renderSearchResults(staging);
     } else {
+      // 整体配色放最上面：先挑一套整体外观，再往下微调具体项
+      this.renderPaletteBlock(staging);
       const grouped = groupSettingsByScope(this.sections);
       for (const scope of ["interface", "content"] as const) {
         this.renderScopeBlock(staging, scope, grouped[scope]);
@@ -204,18 +217,7 @@ export class StyleSettingsPanel {
       this.host.openPreview(this.sections);
     });
 
-    // 「配色」：保存 / 应用 / 删除自己的整体配色方案；保存后也会出现在主题的
-    // 「整体配色」下拉末尾，不必从这里进。
-    const schemeLink = toolbar.controlEl.createEl("a", {
-      cls: "style-settings-preview-link",
-      href: "#",
-    });
-    setIcon(schemeLink.createSpan({ cls: "style-settings-preview-icon" }), "palette");
-    schemeLink.createSpan({ cls: "style-settings-preview-text", text: "配色" });
-    schemeLink.addEventListener("click", (event) => {
-      event.preventDefault();
-      new StyleSchemeModal(this.host.app, this.host).open();
-    });
+    // 「配色」不再是单独弹窗：整体配色已是首页的一块卡片（renderPaletteBlock）
 
     toolbar.controlEl.createEl("a", {
       cls: "style-settings-import",
@@ -245,28 +247,29 @@ export class StyleSettingsPanel {
     });
   }
 
-  private renderScopeBlock(
+  /**
+   * 卡片外壳：图标 + 标题 + 说明 + 数量 + 折叠。三大块（整体配色 / 界面 / 内容预览）
+   * 共用，返回可挂内容的 body。
+   */
+  private createBlock(
     parent: HTMLElement,
-    scope: SettingScope,
-    groups: ScopeGroup[],
-  ): void {
-    const meta = SCOPE_META[scope];
+    options: { scope: string; icon: string; title: string; desc: string; count: string },
+  ): HTMLElement {
     const block = parent.createDiv({ cls: "obplugin-scope-block" });
-    block.dataset.scope = scope;
+    block.dataset.scope = options.scope;
 
     const head = block.createDiv({ cls: "obplugin-scope-head" });
     const icon = head.createSpan({ cls: "obplugin-scope-icon" });
-    setIcon(icon, meta.icon);
+    setIcon(icon, options.icon);
     const titles = head.createDiv({ cls: "obplugin-scope-titles" });
-    titles.createDiv({ cls: "obplugin-scope-title", text: meta.title });
-    titles.createDiv({ cls: "obplugin-scope-desc", text: meta.desc });
-    const count = groups.reduce((total, group) => total + realSettings(group.settings).length, 0);
-    head.createSpan({ cls: "obplugin-scope-count", text: `${count} 项` });
+    titles.createDiv({ cls: "obplugin-scope-title", text: options.title });
+    titles.createDiv({ cls: "obplugin-scope-desc", text: options.desc });
+    head.createSpan({ cls: "obplugin-scope-count", text: options.count });
     const chevron = head.createSpan({ cls: "obplugin-scope-chevron" });
     setIcon(chevron, "chevron-down");
 
     const body = block.createDiv({ cls: "obplugin-scope-body" });
-    const key = `scope::${scope}`;
+    const key = `scope::${options.scope}`;
     let collapsed = this.collapsedState.get(key) ?? false;
     const apply = (): void => {
       body.style.display = collapsed ? "none" : "";
@@ -277,13 +280,46 @@ export class StyleSettingsPanel {
       this.collapsedState.set(key, collapsed);
       apply();
     });
+    apply();
+    return body;
+  }
+
+  /** 整体配色：主题内置下拉选项与我的方案，同一份列表（不放搜索里，避免重复列出） */
+  private renderPaletteBlock(parent: HTMLElement): void {
+    const schemes = this.host.getSchemes();
+    const themeCount = collectThemePalettes(this.sections).length;
+    const body = this.createBlock(parent, {
+      scope: "palette",
+      icon: "palette",
+      title: "整体配色",
+      desc: schemes.length
+        ? `我的 ${schemes.length} 套 · 主题 ${themeCount} 套`
+        : `主题内置 ${themeCount} 套，还没存过自己的`,
+      count: `${schemes.length + themeCount} 套`,
+    });
+    this.disposers.push(renderPaletteBody(body, this.sections, this.host));
+  }
+
+  private renderScopeBlock(
+    parent: HTMLElement,
+    scope: SettingScope,
+    groups: ScopeGroup[],
+  ): void {
+    const meta = SCOPE_META[scope];
+    const count = groups.reduce((total, group) => total + realSettings(group.settings).length, 0);
+    const body = this.createBlock(parent, {
+      scope,
+      icon: meta.icon,
+      title: meta.title,
+      desc: meta.desc,
+      count: `${count} 项`,
+    });
 
     if (!groups.length) {
       body.createDiv({ cls: "obplugin-scope-empty", text: "当前主题没有这类配置项" });
     } else {
       for (const group of groups) this.renderGroup(body, group);
     }
-    apply();
   }
 
   private renderGroup(parent: HTMLElement, group: ScopeGroup): void {

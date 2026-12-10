@@ -28,6 +28,7 @@ import {
   schemeOptionValue,
   type StyleScheme,
 } from "../core/schemes";
+import { isDividerOption } from "../core/palettes";
 import { addInfoIcon, attachTooltip } from "../../../core/ui/tooltip";
 import { closeColorPickers, openColorPicker } from "./color-picker";
 
@@ -125,20 +126,12 @@ function controlKind(type: string): string {
 }
 
 /**
- * 主题可以用「没有 value 的选项」当分组小标题（Blue Topaz 的
- * `=↓😺 Created by Topaz Community 🐵↓=` 就是写成 `value: null` 的）。
- * 这类选项只显示、不可选：选中的话会把字符串 "null" 当成 body class 写上。
- */
-function isDividerOption(option: string | SelectOption): boolean {
-  return typeof option !== "string" && (option.value === null || option.value === undefined || option.value === "");
-}
-
-/**
  * 普通下拉 + 用户配色方案。
  *
  * 方案是「一整份设置快照」，所以选中方案时不能把带前缀的值写进设置（它会变成
  * 一个不存在的 body class），而是整批应用。当前值正好等于某方案时下拉回显方案名；
  * 用户动过任意一项后就不再相等，回落到主题选项，等价于「自定义」状态。
+ * 主题里 `value: null` 的分组小标题见 core/palettes 的 `isDividerOption`。
  */
 function wireSelect(
   dropdown: Dropdown,
