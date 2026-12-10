@@ -37,6 +37,26 @@ export interface PanelHost {
   applyScheme(id: string): void;
 }
 
+/** 折叠头 aria-controls 用的稳定唯一 id（同一文档内可能有多个面板实例） */
+let nextCollapseId = 0;
+
+/** 把可点击的折叠头补齐按钮语义与键盘可达性（Enter / Space），不动折叠机制本身。 */
+function wireCollapseHead(head: HTMLElement, body: HTMLElement, getCollapsed: () => boolean): void {
+  const id = `obplugin-collapse-${++nextCollapseId}`;
+  body.id = id;
+  head.setAttribute("role", "button");
+  head.tabIndex = 0;
+  head.setAttribute("aria-controls", id);
+  head.setAttribute("aria-expanded", String(!getCollapsed()));
+  head.addEventListener("keydown", (event) => {
+    // Space 会滚动页面，必须拦默认行为；Enter 本来不滚动但一并阻止，避免冒泡触发其它快捷键
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      head.click();
+    }
+  });
+}
+
 const SCOPE_META: Record<SettingScope, { title: string; desc: string; icon: string }> = {
   interface: {
     title: "界面",
@@ -274,7 +294,9 @@ export class StyleSettingsPanel {
     let collapsed = this.collapsedState.get(key) ?? false;
     const apply = (): void => {
       block.toggleClass("is-collapsed", collapsed);
+      head.setAttribute("aria-expanded", String(!collapsed));
     };
+    wireCollapseHead(head, body, () => collapsed);
     head.addEventListener("click", () => {
       collapsed = !collapsed;
       this.collapsedState.set(key, collapsed);
@@ -346,7 +368,9 @@ export class StyleSettingsPanel {
     let collapsed = this.collapsedState.get(key) ?? false;
     const apply = (): void => {
       wrapper.toggleClass("is-collapsed", collapsed);
+      head.setAttribute("aria-expanded", String(!collapsed));
     };
+    wireCollapseHead(head, body, () => collapsed);
     head.addEventListener("click", () => {
       collapsed = !collapsed;
       this.collapsedState.set(key, collapsed);

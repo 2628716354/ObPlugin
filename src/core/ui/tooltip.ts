@@ -185,11 +185,17 @@ function bindDelegates(doc: Document, state: DocTip): void {
   doc.addEventListener("pointerout", (event) => {
     const state = stateFor(doc);
     if (!state.anchor) return;
-    const related = (event as PointerEvent).relatedTarget as { nodeType?: number } | null;
-    if (related && typeof related.nodeType === "number" && state.anchor.contains(related as Node)) {
-      return;
-    }
-    if (bindingTarget(event.target) === state.anchor) hideTooltip(doc);
+    const related = (event as PointerEvent).relatedTarget as Node | null;
+    const tip = state.el;
+    const fromAnchor = bindingTarget(event.target) === state.anchor;
+    const fromTip = !!tip && event.target === tip;
+    // 在锚点或提示内部移动都不收起；从锚点移进提示也要保持可见，
+    // 这样放大工具用户能把鼠标移到提示上读完文字（WCAG 1.4.13 hoverable）。
+    const inside = (parent: Node | null): boolean =>
+      !!parent && !!related && parent.contains(related);
+    if ((fromAnchor && inside(state.anchor)) || (fromTip && inside(tip))) return;
+    if (fromAnchor && inside(tip)) return;
+    if (fromAnchor || fromTip) hideTooltip(doc);
   }, true);
   doc.addEventListener("focusin", (event) => {
     const el = bindingTarget(event.target);
