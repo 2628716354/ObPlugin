@@ -62,10 +62,6 @@ function realSettings(settings: StyleSetting[]): StyleSetting[] {
   return settings.filter((s) => s.type !== SettingType.INFO_TEXT);
 }
 
-/** 搜索结果一次最多建这么多行；一个字能命中几百项，全建出来会拖死面板 */
-const SEARCH_RENDER_LIMIT = 160;
-/** 每个范围块一次只显示几组；Blue Topaz 有 50 多组、500 多项，全铺开必卡 */
-const GROUPS_PER_PAGE = 5;
 
 export class StyleSettingsPanel {
   private sections: StyleSection[] = [];
@@ -75,9 +71,6 @@ export class StyleSettingsPanel {
   private rendered = false;
   private renderFrame = 0;
   private readonly collapsedState = new Map<string, boolean>();
-  /** 分页状态：翻页只替换这一块的内容，不重排整个面板 */
-  private readonly pageState = new Map<SettingScope, number>();
-  private readonly showAllState = new Map<SettingScope, boolean>();
   /** 面板重建时撤销上一轮的订阅（配色行的「当前」标记跟着值走，见 palette-block） */
   private disposers: Array<() => void> = [];
 
@@ -314,60 +307,19 @@ export class StyleSettingsPanel {
   ): void {
     const meta = SCOPE_META[scope];
     const count = groups.reduce((total, group) => total + realSettings(group.settings).length, 0);
-    const totalPages = Math.max(1, Math.ceil(groups.length / GROUPS_PER_PAGE));
     const body = this.createBlock(parent, {
       scope,
       icon: meta.icon,
       title: meta.title,
       desc: meta.desc,
-      count: `${count} 项 · ${groups.length} 组`,
+      count: `${count} 项`,
     });
 
     if (!groups.length) {
       body.createDiv({ cls: "obplugin-scope-empty", text: "当前主题没有这类配置项" });
       return;
     }
-
-    // 只替换这一块的正文：翻页不重排整个面板，也不会让另外两块闪一下。
-    // 不用 IntersectionObserver 自动挂拆 —— 那样在真实 Obsidian 里会打乱折叠、
-    // 滚动时控件闪烁（v1.40.2/1.40.3 的教训）。翻页一律由用户显式触发。
-    const paint = (): void => {
-      body.empty();
-      hideTooltip(this.containerEl.ownerDocument);
-      const all = this.showAllState.get(scope) ?? false;
-      const page = Math.min(this.pageState.get(scope) ?? 0, totalPages - 1);
-      const visible = all
-        ? groups
-        : groups.slice(page * GROUPS_PER_PAGE, (page + 1) * GROUPS_PER_PAGE);
-      for (const group of visible) this.renderGroup(body, group);
-
-      if (groups.length <= GROUPS_PER_PAGE) return;
-      const pager = body.createDiv({ cls: "obplugin-scope-pager" });
-      const prev = pager.createEl("button", { text: "上一组" });
-      prev.disabled = all || page === 0;
-      prev.addEventListener("click", () => {
-        this.pageState.set(scope, Math.max(0, page - 1));
-        paint();
-      });
-      pager.createSpan({
-        cls: "obplugin-scope-pager-info",
-        text: all
-          ? `全部 ${groups.length} 组`
-          : `第 ${page + 1} / ${totalPages} 组`,
-      });
-      const next = pager.createEl("button", { text: "下一组" });
-      next.disabled = all || page >= totalPages - 1;
-      next.addEventListener("click", () => {
-        this.pageState.set(scope, Math.min(totalPages - 1, page + 1));
-        paint();
-      });
-      const toggle = pager.createEl("button", { text: all ? "收起分页" : "全部显示" });
-      toggle.addEventListener("click", () => {
-        this.showAllState.set(scope, !all);
-        paint();
-      });
-    };
-    paint();
+    for (const group of groups) this.renderGroup(body, group);
   }
 
   private renderGroup(parent: HTMLElement, group: ScopeGroup): void {
@@ -422,35 +374,22 @@ export class StyleSettingsPanel {
     const body = block.createDiv({ cls: "obplugin-scope-body" });
 
     let total = 0;
-    let shown = 0;
     for (const section of this.sections) {
       const matched = section.settings.filter(
         (s) => s.type !== SettingType.HEADING && matchText(s, this.filterText),
       );
       if (!matched.length) continue;
-      total += matched.length;
-      if (shown >= SEARCH_RENDER_LIMIT) continue;
-
       const wrapper = body.createDiv({ cls: "obplugin-scope-group" });
       const groupHead = wrapper.createDiv({ cls: "obplugin-scope-group-head" });
       groupHead.createSpan({ cls: "obplugin-scope-group-name", text: section.name });
       groupHead.createSpan({ cls: "obplugin-scope-group-count", text: `${matched.length}` });
       const grid = wrapper.createDiv({ cls: "obplugin-scope-group-body" })
         .createDiv({ cls: "obplugin-scope-grid" });
-      for (const setting of matched) {
-        if (shown >= SEARCH_RENDER_LIMIT) break;
-        this.renderSetting(grid, section.id, setting);
-        shown += 1;
-      }
+      for (const setting of matched) this.renderSetting(grid, section.id, setting);
+      total += matched.length;
     }
     if (!total) {
       body.createDiv({ cls: "obplugin-scope-empty", text: "没有匹配的配置项" });
-    } else if (shown < total) {
-      // 一个字的查询能命中几百项，全建出来会把面板拖死；提示继续输入即可
-      body.createDiv({
-        cls: "obplugin-scope-empty",
-        text: `匹配 ${total} 项，先显示前 ${shown} 项。再输入几个字可以缩小范围。`,
-      });
     }
     head.createSpan({ cls: "obplugin-scope-count", text: `${total} 项` });
   }

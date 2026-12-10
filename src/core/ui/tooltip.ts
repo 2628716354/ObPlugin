@@ -9,7 +9,11 @@
  * 残留的提示。这里自己做：悬停 `SHOW_DELAY` 毫秒即出、支持多行、越界翻转、
  * 离开 / 点击别处 / 滚动 / Esc 立即销毁。
  *
- * 每个文档（含 popout 窗口）共用一个提示节点，避免每次悬停都建 DOM。
+ * 每个文档（含 popout 窗口）共用一个提示节点，**事件也只在文档上挂一套**（事件
+ * 委托）。历史版本给每个图标绑 5 个监听（pointerenter/leave、focus/blur、
+ * pointerdown），500 多项就是 2500 个监听；改为委托后每个文档固定 5 个。
+ *
+ * 提示节点常驻 body，隐藏用 display，不用 opacity 过渡（动画不推进会看不见）。
  */
 import { setIcon } from "obsidian";
 
@@ -23,29 +27,31 @@ export interface TooltipOptions {
 const SHOW_DELAY = 60;
 const TIP_CLASS = "obplugin-tooltip";
 const TIP_ID = "obplugin-shared-tooltip";
+/** 委托用的标记：事件冒泡到文档后靠它找回对应内容 */
+const TIP_ATTR = "data-obplugin-tip";
 
 interface Binding {
   content: TooltipContent;
   delay: number;
-  enter: () => void;
-  leave: () => void;
 }
-
-const bindings = new WeakMap<HTMLElement, Binding>();
 
 interface DocTip {
   el: HTMLElement | null;
   timer: number;
   anchor: HTMLElement | null;
+  /** 提示显示期间才挂的监听（Esc / 滚动 / 缩放） */
   detach: (() => void) | null;
+  /** 委托监听是否已经挂到这个文档 */
+  bound: boolean;
 }
 
+const bindings = new WeakMap<HTMLElement, Binding>();
 const docs = new Map<Document, DocTip>();
 
 function stateFor(doc: Document): DocTip {
   let state = docs.get(doc);
   if (!state) {
-    state = { el: null, timer: 0, anchor: null, detach: null };
+    state = { el: null, timer: 0, anchor: null, detach: null, bound: false };
     docs.set(doc, state);
   }
   return state;
@@ -61,7 +67,7 @@ function isEmpty(content: TooltipContent): boolean {
     : !content.trim();
 }
 
-/** 提示节点常驻 body，隐藏用 display，不用 opacity 过渡（动画不推进会看不见）。 */
+/** 先挂上去再量尺寸，然后定位：优先下方，放不下翻到上方，水平方向夹在视口内。 */
 function ensureTip(doc: Document): HTMLElement {
   const state = stateFor(doc);
   if (state.el?.isConnected) return state.el;
@@ -82,7 +88,6 @@ function fill(el: HTMLElement, content: TooltipContent): void {
     .filter((line) => Boolean(line.trim()));
   lines.forEach((line, index) => {
     const row = doc.createElement("div");
-    // 数组形式：第一行是主说明，其余是默认值（等宽小字）；字符串保留原样式
     row.className = Array.isArray(content) && index > 0
       ? "obplugin-tooltip-meta"
       : "obplugin-tooltip-text";
@@ -91,7 +96,6 @@ function fill(el: HTMLElement, content: TooltipContent): void {
   });
 }
 
-/** 先挂上去再量尺寸，然后定位：优先下方，放不下翻到上方，水平方向夹在视口内。 */
 function place(el: HTMLElement, anchor: HTMLElement): void {
   const win = winOf(anchor.ownerDocument);
   el.style.display = "block";
@@ -109,23 +113,11 @@ function place(el: HTMLElement, anchor: HTMLElement): void {
   el.style.top = `${Math.round(top)}px`;
 }
 
-function bindGlobal(doc: Document, state: DocTip): void {
-  if (state.detach) return;
-  const win = winOf(doc);
-  const onHide = (): void => hideTooltip(doc);
-  const onKey = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") hideTooltip(doc);
-  };
-  doc.addEventListener("pointerdown", onHide, true);
-  doc.addEventListener("keydown", onKey, true);
-  win.addEventListener("scroll", onHide, true);
-  win.addEventListener("resize", onHide);
-  state.detach = (): void => {
-    doc.removeEventListener("pointerdown", onHide, true);
-    doc.removeEventListener("keydown", onKey, true);
-    win.removeEventListener("scroll", onHide, true);
-    win.removeEventListener("resize", onHide);
-  };
+function clearTimer(doc: Document, state: DocTip): void {
+  if (state.timer) {
+    winOf(doc).clearTimeout(state.timer);
+    state.timer = 0;
+  }
 }
 
 function show(anchor: HTMLElement): void {
@@ -140,16 +132,83 @@ function show(anchor: HTMLElement): void {
   bindGlobal(doc, state);
 }
 
+/** 提示显示期间才需要这三个：Esc、滚动、缩放立刻收起 */
+function bindGlobal(doc: Document, state: DocTip): void {
+  if (state.detach) return;
+  const win = winOf(doc);
+  const onHide = (): void => hideTooltip(doc);
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") hideTooltip(doc);
+  };
+  doc.addEventListener("keydown", onKey, true);
+  win.addEventListener("scroll", onHide, true);
+  win.addEventListener("resize", onHide);
+  state.detach = (): void => {
+    doc.removeEventListener("keydown", onKey, true);
+    win.removeEventListener("scroll", onHide, true);
+    win.removeEventListener("resize", onHide);
+  };
+}
+
+/** 事件委托：从任意事件目标找回带绑定的元素（跨 popout 窗口不用 instanceof） */
+function bindingTarget(target: unknown): HTMLElement | null {
+  const node = target as { closest?: (selector: string) => HTMLElement | null };
+  if (!node || typeof node.closest !== "function") return null;
+  const el = node.closest(`[${TIP_ATTR}]`);
+  return el && bindings.has(el) ? el : null;
+}
+
+function enter(el: HTMLElement): void {
+  const binding = bindings.get(el);
+  if (!binding) return;
+  const doc = el.ownerDocument;
+  const state = stateFor(doc);
+  if (state.anchor === el && state.el && state.el.style.display !== "none") return;
+  clearTimer(doc, state);
+  if (state.anchor && state.anchor !== el) hideTooltip(doc);
+  state.anchor = el;
+  state.timer = winOf(doc).setTimeout(() => {
+    state.timer = 0;
+    show(el);
+  }, binding.delay);
+}
+
+/** 每个文档只挂一次；事件目标可能是图标内部的 svg，用 closest 找回图标 */
+function bindDelegates(doc: Document, state: DocTip): void {
+  if (state.bound) return;
+  state.bound = true;
+
+  doc.addEventListener("pointerover", (event) => {
+    const el = bindingTarget(event.target);
+    if (el) enter(el);
+  }, true);
+  doc.addEventListener("pointerout", (event) => {
+    const state = stateFor(doc);
+    if (!state.anchor) return;
+    const related = (event as PointerEvent).relatedTarget as { nodeType?: number } | null;
+    if (related && typeof related.nodeType === "number" && state.anchor.contains(related as Node)) {
+      return;
+    }
+    if (bindingTarget(event.target) === state.anchor) hideTooltip(doc);
+  }, true);
+  doc.addEventListener("focusin", (event) => {
+    const el = bindingTarget(event.target);
+    if (el) enter(el);
+  }, true);
+  doc.addEventListener("focusout", (event) => {
+    if (bindingTarget(event.target) === stateFor(doc).anchor) hideTooltip(doc);
+  }, true);
+  // 点别处先收起，避免提示挡住刚弹出的面板
+  doc.addEventListener("pointerdown", () => hideTooltip(doc), true);
+}
+
 /** 收起提示；传 doc 只收该窗口，不传收全部。 */
 export function hideTooltip(doc?: Document): void {
   const targets = doc ? [doc] : Array.from(docs.keys());
   for (const target of targets) {
     const state = docs.get(target);
     if (!state) continue;
-    if (state.timer) {
-      winOf(target).clearTimeout(state.timer);
-      state.timer = 0;
-    }
+    clearTimer(target, state);
     if (state.el) state.el.style.display = "none";
     state.anchor = null;
     state.detach?.();
@@ -168,11 +227,15 @@ export function attachTooltip(
 ): void {
   if (isEmpty(content)) return;
   const delay = options.delay ?? SHOW_DELAY;
+  const doc = el.ownerDocument;
+  const state = stateFor(doc);
+  // 委托监听只在整个文档上挂一次，跟图标数量无关
+  bindDelegates(doc, state);
+
   const existing = bindings.get(el);
   if (existing) {
     existing.content = content;
     existing.delay = delay;
-    const state = stateFor(el.ownerDocument);
     if (state.anchor === el && state.el && state.el.style.display !== "none") {
       fill(state.el, content);
       place(state.el, el);
@@ -180,54 +243,18 @@ export function attachTooltip(
     return;
   }
 
-  const doc = el.ownerDocument;
-  const state = stateFor(doc);
-
-  const clearTimer = (): void => {
-    if (state.timer) {
-      winOf(doc).clearTimeout(state.timer);
-      state.timer = 0;
-    }
-  };
-
-  const enter = (): void => {
-    const binding = bindings.get(el);
-    if (!binding) return;
-    if (state.anchor === el && state.el && state.el.style.display !== "none") return;
-    clearTimer();
-    if (state.anchor && state.anchor !== el) hideTooltip(doc);
-    state.anchor = el;
-    state.timer = winOf(doc).setTimeout(() => {
-      state.timer = 0;
-      show(el);
-    }, binding.delay);
-  };
-
-  const leave = (): void => {
-    if (state.anchor === el) hideTooltip(doc);
-  };
-
-  bindings.set(el, { content, delay, enter, leave });
+  bindings.set(el, { content, delay });
+  el.setAttribute(TIP_ATTR, "1");
   el.setAttribute("aria-describedby", TIP_ID);
-  el.addEventListener("pointerenter", enter);
-  el.addEventListener("pointerleave", leave);
-  el.addEventListener("focus", enter);
-  el.addEventListener("blur", leave);
-  // 点自己本身时先收起，避免提示挡住刚弹出的面板
-  el.addEventListener("pointerdown", () => hideTooltip(doc));
 }
 
 /** 解绑（元素复用时调用；元素直接销毁时监听器随之回收，无需手动解绑）。 */
 export function detachTooltip(el: HTMLElement): void {
-  const binding = bindings.get(el);
-  if (!binding) return;
-  const state = stateFor(el.ownerDocument);
-  if (state.anchor === el) hideTooltip(el.ownerDocument);
-  el.removeEventListener("pointerenter", binding.enter);
-  el.removeEventListener("pointerleave", binding.leave);
-  el.removeEventListener("focus", binding.enter);
-  el.removeEventListener("blur", binding.leave);
+  if (!bindings.has(el)) return;
+  if (stateFor(el.ownerDocument).anchor === el) hideTooltip(el.ownerDocument);
   bindings.delete(el);
+  el.removeAttribute(TIP_ATTR);
+  el.removeAttribute("aria-describedby");
 }
 
 /**
