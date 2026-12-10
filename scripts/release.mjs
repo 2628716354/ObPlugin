@@ -452,10 +452,14 @@ async function syncAssets(token, owner, repo, releaseId) {
   //    这时正式名其实已经存在，直接补传会撞 422 already_exists，所以先回读确认。
   for (const item of staged) {
     let published = false;
+    // 重命名成功后 asset id 就是正式附件本身，绝不能再按这个 id 删除；
+    // 旧实现在这里无条件清理，结果把刚改好名的 main.js 删掉了。
+    let keepAsset = false;
     try {
       if (!item.id) throw new Error("上传响应缺少 asset id");
       await renameAsset(token, owner, repo, item.id, item.fileName);
       published = true;
+      keepAsset = true;
       log(`已发布附件 ${item.fileName}`);
     } catch (error) {
       log(`警告：重命名 ${item.fileName} 失败（${error.message}），先回读确认是否已生效`);
@@ -465,6 +469,7 @@ async function syncAssets(token, owner, repo, releaseId) {
         );
         if (current.some((asset) => asset.name === item.fileName)) {
           published = true;
+          keepAsset = true;
           log(`已发布附件 ${item.fileName}（重命名实际已生效）`);
         }
       } catch {
@@ -476,8 +481,9 @@ async function syncAssets(token, owner, repo, releaseId) {
         log(`已发布附件 ${item.fileName}（补传）`);
       }
     }
-    // 暂存附件（若还在）清理掉，不影响正式附件
-    if (item.id) {
+    // 只有重命名没生效、暂存附件仍以 .uploading 存在时才清理；
+    // 已改名的 id 属于正式附件，删掉就等于删掉刚发布的 main.js。
+    if (item.id && !keepAsset) {
       try {
         await githubApi(token, "DELETE", `${assetPath}/${item.id}`);
       } catch {
@@ -485,6 +491,18 @@ async function syncAssets(token, owner, repo, releaseId) {
       }
     }
   }
+
+  // 5) 回读校验：正式附件必须齐全且非空，缺一个就报错，别再「发布成功但装不了」
+  const finalAssets = await githubApi(
+    token, "GET", `/repos/${owner}/${repo}/releases/${releaseId}/assets`,
+  );
+  for (const { fileName } of payloads) {
+    const asset = finalAssets.find(
+      (candidate) => candidate.name === fileName && candidate.state === "uploaded" && candidate.size > 0,
+    );
+    if (!asset) fail(`附件同步后仍缺少 ${fileName}，请检查 Release 资产列表`);
+  }
+  log(`附件校验通过：${payloads.map((item) => item.fileName).join(" / ")}`);
 }
 
 function buildChangelog(previousTag) {
