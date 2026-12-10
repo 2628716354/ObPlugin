@@ -2636,12 +2636,20 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 .obplugin-scope-block[data-scope="palette"] .obplugin-scope-icon { color: var(--text-accent); }
 .obplugin-palette-actions { display: flex; justify-content: flex-end; }
 
-/* 管理栏：左边选列数、右边进二级配色弹窗 */
+/* 管理栏：配置列数与配色管理是两件事，各占一行 */
 .obplugin-manage-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--size-4-2);
+}
+
+.obplugin-manage-row + .obplugin-manage-row {
+  margin-top: var(--size-4-2);
+}
+
+.obplugin-manage-palette-row {
+  justify-content: flex-start;
 }
 
 .obplugin-manage-columns {
@@ -2765,12 +2773,14 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--size-4-2);
   min-height: 0;
   /* 与冻结区的 border 之间留足空隙；同时禁止滚动链串到父窗口 */
   padding-top: var(--size-4-3);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* 切 tab 重画整棵列表后别让浏览器按旧行锚点把滚动位置调回去 */
+  overflow-anchor: none;
 }
 
 /* 一行一套配色：名字 + 标签 + 说明，右侧应用 / 存为我的 / 删除 */
@@ -2782,9 +2792,9 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   align-items: center;
   gap: 4px var(--size-4-2);
   margin: 0;
-  padding: 6px 9px;
+  padding: 10px 12px;
   border: 0;
-  border-radius: var(--radius-s, 6px);
+  border-radius: var(--radius-m, 10px);
   background: var(--background-primary);
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -2794,7 +2804,15 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 }
 
 .obplugin-palette-row.setting-item.is-active {
+  background: var(--background-modifier-hover);
   box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+/* 当前方案的行尾「应用」图标跟着变强调色，和名字旁的 ✓ 是一组状态 */
+.obplugin-palette-row.setting-item.is-active button.obplugin-palette-apply,
+.obplugin-palette-row.setting-item button.obplugin-palette-apply[aria-pressed="true"] {
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
 }
 
 .obplugin-palette-row .setting-item-info {
@@ -2908,11 +2926,17 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   color: var(--text-on-accent);
 }
 
-/* 始终建在行里，只在「当前使用中」时显形，方便随值变化轻量切换 */
+/* 始终建在行里，只在「当前使用中」时显形，方便随值变化轻量切换。
+   做成实心小圆徽标，应用主题 / 方案后状态变化一眼能看到。 */
 .obplugin-palette-active {
   display: none;
   align-items: center;
-  color: var(--interactive-accent);
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
 .obplugin-palette-row.is-active .obplugin-palette-active {
@@ -2920,8 +2944,8 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 }
 
 .obplugin-palette-active svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 
 .obplugin-palette-empty {

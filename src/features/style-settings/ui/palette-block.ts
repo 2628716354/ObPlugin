@@ -36,6 +36,8 @@ export interface PaletteHost {
 interface PaletteRow {
   entry: PaletteEntry;
   el: HTMLElement;
+  /** 行尾「应用」按钮：当前方案切换时同步按下态与配色 */
+  apply?: HTMLButtonElement;
 }
 
 type PaletteTab = Extract<PaletteSource, "custom" | "theme">;
@@ -151,6 +153,7 @@ export function renderPaletteBody(
           ? activeCustom?.id === row.entry.id
           : isThemePaletteActive(row.entry, host.store.values, activeCustom?.id ?? null);
       row.el.toggleClass("is-active", active);
+      row.apply?.setAttribute("aria-pressed", String(active));
     }
   };
 
@@ -166,6 +169,18 @@ export function renderPaletteBody(
     }
   };
 
+  // 主题可能写了 scroll-behavior:smooth，直接赋值 scrollTop 会「慢慢滚回顶部」，
+  // 截图里就是切 tab 后第一行还被切掉、只露出一行说明。临时压成 auto 再归零。
+  // 同时关掉滚动锚定，避免换掉整棵列表后浏览器又按旧行把位置调回去。
+  const resetListScroll = (): void => {
+    const previous = list.style.getPropertyValue("scroll-behavior");
+    const priority = list.style.getPropertyPriority("scroll-behavior");
+    list.style.setProperty("scroll-behavior", "auto", "important");
+    list.scrollTop = 0;
+    if (previous) list.style.setProperty("scroll-behavior", previous, priority);
+    else list.style.removeProperty("scroll-behavior");
+  };
+
   // 全局面板重排会换掉这棵子树，异步回来的刷新要确认节点还在文档里
   const refresh = (): void => {
     if (list.isConnected) paint();
@@ -173,17 +188,22 @@ export function renderPaletteBody(
 
   const paint = (): void => {
     // 重画会换掉所有行；旧 scrollTop 会让第一行顶在冻结区下面被切掉
-    list.scrollTop = 0;
+    resetListScroll();
     rows = renderList(list, sections, host, refresh, activeTab);
     updateActive();
     updateTabs();
+    // 新行插入后浏览器仍可能按滚动锚定修正一次，落帧后再钉回顶部
+    resetListScroll();
   };
 
   const switchTab = (tab: PaletteTab): void => {
     if (activeTab === tab) return;
     activeTab = tab;
-    list.scrollTop = 0;
     paint();
+    const win = list.ownerDocument.defaultView;
+    win?.requestAnimationFrame(() => {
+      if (list.isConnected) resetListScroll();
+    });
   };
 
   for (const tab of ["custom", "theme"] as const) {
@@ -244,7 +264,8 @@ function renderList(
     const row = new Setting(list).setName(entry.name).setDesc(describe(entry));
     row.settingEl.addClass("obplugin-palette-row");
     row.settingEl.dataset.source = entry.source;
-    rows.push({ entry, el: row.settingEl });
+    const rowRef: PaletteRow = { entry, el: row.settingEl };
+    rows.push(rowRef);
 
     row.nameEl.createSpan({
       cls: `obplugin-palette-tag obplugin-palette-tag--${entry.source}`,
@@ -256,12 +277,18 @@ function renderList(
     attachTooltip(check, "当前使用中");
 
     if (entry.source === "theme") {
-      iconButton(row, "check", "应用这套主题配色（只改整体配色）", () => {
-        const target = entry.setting;
-        if (!target) return;
-        host.store.set(target.sectionId, target.settingId, target.value);
-        host.rerenderPanels();
-      });
+      rowRef.apply = iconButton(
+        row,
+        "check",
+        "应用这套主题配色（只改整体配色）",
+        () => {
+          const target = entry.setting;
+          if (!target) return;
+          host.store.set(target.sectionId, target.settingId, target.value);
+          host.rerenderPanels();
+        },
+        "obplugin-palette-apply",
+      );
       iconButton(row, "plus", "存为我的方案（连同当前其它设置一起快照）", () => {
         void (async () => {
           const target = entry.setting;
@@ -290,7 +317,13 @@ function renderList(
         ).open();
       });
     }
-    iconButton(row, "check", "应用整套配色", () => host.applyScheme(entry.id));
+    rowRef.apply = iconButton(
+      row,
+      "check",
+      "应用整套配色",
+      () => host.applyScheme(entry.id),
+      "obplugin-palette-apply",
+    );
 
     const remove = iconButton(row, "trash", "删除方案（需点两次确认）", () => {
       if (remove.dataset.confirm !== "1") {

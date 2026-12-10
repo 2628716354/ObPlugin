@@ -335,7 +335,8 @@ export class StyleSettingsPanel {
 
     // 首页只留入口：21 套配色内联铺开会把「界面 / 内容预览」挤到屏幕外，
     // 保存 / 应用 / 删除都放进二级弹窗（见 palette-modal）。
-    const row = body.createDiv({ cls: "obplugin-manage-row" });
+    // 「配置列数」与「管理配色方案」是两件事，各占一行，不挤在同一行。
+    const row = body.createDiv({ cls: "obplugin-manage-row obplugin-manage-columns-row" });
     const picker = row.createDiv({ cls: "obplugin-manage-columns" });
     picker.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
     const select = picker.createEl("select", { cls: "obplugin-manage-select" });
@@ -349,7 +350,9 @@ export class StyleSettingsPanel {
       this.host.setGridColumns(Number(select.value));
     });
 
-    const actions = row.createDiv({ cls: "obplugin-palette-actions" });
+    const actions = body.createDiv({
+      cls: "obplugin-manage-row obplugin-manage-palette-row",
+    });
     const manage = actions.createEl("button", {
       cls: "mod-cta",
       text: "管理配色方案",
