@@ -1,15 +1,13 @@
 /**
- * 主进程窗口定位桥：多源定位「显示目标仓库的窗口」。
+ * 主进程窗口定位桥：按 vault id 定位「显示目标仓库的窗口」。
  *
- * 两个来源单独都不可靠，合起来 + 重试才稳：
- *  1. 自维护表 `窗口 id → 仓库路径`：每个窗口实例 install 时主动写入；
- *     读取时用 BrowserWindow.fromId 校验存活，避免残留失效 id。
- *  2. Obsidian 自己的 vault IPC handler：逐个 webContents 问「你显示哪个仓库」。
+ * 为什么用 id 而不是路径字符串（v1.40.31 修复重启后完全不切换）：
+ *  - Obsidian 的 vault handler 对每个 webContents 返回的 path，与仓库切换菜单传来的
+ *    targetPath，斜杠/大小写/规范化来源可能不同，重启后窗口是「恢复」的更容易对不上；
+ *  - 正确做法（Same Window 插件验证过）：先从 vault-list 注册表按路径找到 vault id，
+ *    再比较每个窗口 webContents 的 vault id——id 是 Obsidian 内部稳定标识。
  *
- * 为什么需要重试：原生 vault-open 刚返回时，目标窗口（尤其刚创建的）的
- * webContents 仓库归属可能还没更新完，单次判定会误报「未能接管」，命令切换
- * 则表现为要按两次才能切。
- *
+ * 自维护表（窗口 id → 仓库路径）作为第二来源保留，读取时用 fromId 校验存活。
  * 不改 Obsidian 的 IPC listener、不改 vault registry；内部结构不符预期返回 null。
  */
 import type { RemoteLike } from "./types";
@@ -20,10 +18,14 @@ export interface MainWindowBridge {
   register(windowId: number, path: string): void;
   /** 从自维护表按仓库路径找窗口 id；找不到或已销毁返回 -1 */
   findByPath(path: string, excludeWindowId: number): number;
-  /** 问 Obsidian 的 vault handler，找显示目标仓库的窗口 id；找不到返回 -1 */
-  findShowing(targetPath: string, excludeWcId: number): number;
-  /** 列出所有根窗口，调试/兜底用 */
-  windows(): Array<{ id: number; wcId: number; ownPath: string; obsidianPath: string }>;
+  /** Obsidian vault 注册表 JSON（key = vault id） */
+  vaultsJson(): string;
+  /** 按 vault id 找正在显示它的窗口 id（排除 excludeWcId 的 webContents）；找不到 -1 */
+  findShowingById(vaultId: string, excludeWcId: number): number;
+  /** 问某窗口 webContents 显示的仓库路径（比 adapter.basePath 可靠） */
+  pathForWc(wcId: number): string;
+  /** 列出所有根窗口，调试用 */
+  windows(): Array<{ id: number; wcId: number; vaultId: string; ownPath: string; obsidianPath: string }>;
 }
 
 /**
@@ -39,13 +41,32 @@ export const MAIN_CODE = String.raw`(function () {
   if (!BrowserWindow && typeof globalThis !== "undefined" && globalThis.BrowserWindow) BrowserWindow = globalThis.BrowserWindow;
   if (!ipcMain || !BrowserWindow) return null;
 
-  var KEY = "__obpluginVaultWindowsV2";
-  var g = globalThis;
-  if (!g[KEY]) g[KEY] = {};
-  var map = g[KEY];
+  var vaultListeners = ipcMain.listeners("vault");
+  var listListeners = ipcMain.listeners("vault-list");
+  if (vaultListeners.length < 1 || listListeners.length < 1) return null;
+  var vaultHandler = vaultListeners[0];
+  var listHandler = listListeners[0];
 
   function normalize(p) {
     return String(p || "").replace(/[\\/]+$/, "").replace(/\\/g, "/").toLowerCase();
+  }
+  function vaultOfWebContents(wc) {
+    var ev = { sender: wc };
+    try { vaultHandler(ev); } catch (e) {}
+    return ev.returnValue || {};
+  }
+  function vaults() {
+    var ev = {};
+    try { listHandler(ev); } catch (e) {}
+    return ev.returnValue || {};
+  }
+  function isRootWindow(w) {
+    try {
+      if (w.isDestroyed()) return false;
+      if (w.getParentWindow && w.getParentWindow()) return false;
+      if (w.webContents && w.webContents.opener) return false;
+      return true;
+    } catch (e) { return false; }
   }
   function liveWindow(id) {
     try {
@@ -54,6 +75,12 @@ export const MAIN_CODE = String.raw`(function () {
     } catch (e) {}
     return null;
   }
+
+  // 自维护表（第二来源）
+  var KEY = "__obpluginVaultWindowsV2";
+  var g = globalThis;
+  if (!g[KEY]) g[KEY] = {};
+  var map = g[KEY];
   function register(windowId, path) {
     map[String(windowId)] = normalize(path);
   }
@@ -69,23 +96,6 @@ export const MAIN_CODE = String.raw`(function () {
     return -1;
   }
 
-  // 取第一个 vault listener；数量不固定时不强求 ===1，避免版本差异导致永久失效
-  var vaultListeners = ipcMain.listeners("vault");
-  var vaultHandler = vaultListeners.length >= 1 ? vaultListeners[0] : null;
-  function vaultOfWebContents(wc) {
-    if (!vaultHandler) return {};
-    var ev = { sender: wc };
-    try { vaultHandler(ev); } catch (e) {}
-    return ev.returnValue || {};
-  }
-  function isRootWindow(w) {
-    try {
-      if (w.isDestroyed()) return false;
-      if (w.getParentWindow && w.getParentWindow()) return false;
-      if (w.webContents && w.webContents.opener) return false;
-      return true;
-    } catch (e) { return false; }
-  }
   function allWindows() {
     var out = [];
     BrowserWindow.getAllWindows().forEach(function (w) {
@@ -95,6 +105,7 @@ export const MAIN_CODE = String.raw`(function () {
         out.push({
           id: w.id,
           wcId: w.webContents.id,
+          vaultId: (v && v.id) ? v.id : "",
           ownPath: map[String(w.id)] || "",
           obsidianPath: (v && v.path) ? v.path : ""
         });
@@ -102,21 +113,28 @@ export const MAIN_CODE = String.raw`(function () {
     });
     return out;
   }
-  function findShowing(targetPath, excludeWcId) {
-    var target = normalize(targetPath);
+  function findShowingById(vaultId, excludeWcId) {
     var wins = allWindows();
     for (var i = 0; i < wins.length; i++) {
       var w = wins[i];
       if (w.wcId === excludeWcId) continue;
-      if (w.obsidianPath && normalize(w.obsidianPath) === target) return w.id;
+      if (w.vaultId && w.vaultId === vaultId) return w.id;
     }
     return -1;
+  }
+  function pathForWc(wcId) {
+    var electronWc = (electron && electron.webContents) ? electron.webContents.fromId(wcId) : null;
+    if (!electronWc) return "";
+    var v = vaultOfWebContents(electronWc);
+    return (v && v.path) ? v.path : "";
   }
 
   return {
     register: register,
     byPath: byPath,
-    findShowing: findShowing,
+    vaultsJson: function () { return JSON.stringify(vaults()); },
+    findShowingById: findShowingById,
+    pathForWc: pathForWc,
     windows: allWindows
   };
 })()`;
@@ -134,7 +152,9 @@ export function getMainWindowBridge(remote: RemoteLike): MainWindowBridge | null
       helper &&
       typeof helper.register === "function" &&
       typeof helper.findByPath === "function" &&
-      typeof helper.findShowing === "function" &&
+      typeof helper.vaultsJson === "function" &&
+      typeof helper.findShowingById === "function" &&
+      typeof helper.pathForWc === "function" &&
       typeof helper.windows === "function"
     ) {
       return helper;

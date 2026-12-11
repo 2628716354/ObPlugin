@@ -73,9 +73,18 @@ export class VaultSwitchController {
     const self = remote ? getCurrentWindowSafe(remote) : null;
     this.selfId = self?.id ?? -1;
     this.selfWcId = self?.webContents?.id ?? -1;
-    this.selfPath = normalizeVaultPath(
-      (deps.app.vault.adapter as { basePath?: string }).basePath ?? "",
-    );
+    // 当前仓库路径：优先问主进程（比 adapter.basePath 可靠，恢复会话后尤其），兜底 adapter
+    let ownPath = (deps.app.vault.adapter as { basePath?: string }).basePath ?? "";
+    const helper = remote ? getMainWindowBridge(remote) : null;
+    if (helper && this.selfWcId >= 0) {
+      try {
+        const fromMain = helper.pathForWc(this.selfWcId);
+        if (fromMain) ownPath = fromMain;
+      } catch {
+        /* 保留 adapter 兜底 */
+      }
+    }
+    this.selfPath = normalizeVaultPath(ownPath);
     this.locateRetries = deps.locateRetries ?? LOCATE_RETRIES;
     this.locateIntervalMs = deps.locateIntervalMs ?? LOCATE_INTERVAL_MS;
   }
@@ -233,7 +242,17 @@ export class VaultSwitchController {
     }
 
     // 重试耗尽：静默降级。原生 vault-open 已经打开/聚焦目标，弹提示只会误导。
-    this.deps.log(`未能接管仓库窗口，保留 Obsidian 原生切换结果：${targetPath}`);
+    // 但打一条诊断日志（含所有窗口的 vault 信息），便于排查定位为何失败。
+    try {
+      const helper = this.bridgeToMain();
+      const windows = helper ? JSON.stringify(helper.windows()) : "(无主进程 helper)";
+      this.deps.log(
+        `未能接管仓库窗口，保留原生切换。目标=${targetPath} selfId=${this.selfId} ` +
+          `selfWcId=${this.selfWcId} selfPath=${this.selfPath} 窗口=${windows}`,
+      );
+    } catch (error) {
+      this.deps.log(`未能接管仓库窗口（诊断失败）：${String(error)}`);
+    }
     this.switching = false;
   }
 
@@ -258,15 +277,18 @@ export class VaultSwitchController {
         this.deps.log(`自维护表定位失败：${String(error)}`);
       }
 
-      // 源 2：Obsidian vault handler
+      // 源 2：按 vault id 定位（Same Window 验证过的稳定方式）
       try {
-        const id = helper.findShowing(targetPath, this.selfWcId);
-        if (id >= 0 && id !== this.selfId) {
-          const win = this.byId(remote, id);
-          if (win && !win.isDestroyed()) return win;
+        const vaultId = this.findVaultId(helper, targetPath);
+        if (vaultId) {
+          const id = helper.findShowingById(vaultId, this.selfWcId);
+          if (id >= 0 && id !== this.selfId) {
+            const win = this.byId(remote, id);
+            if (win && !win.isDestroyed()) return win;
+          }
         }
       } catch (error) {
-        this.deps.log(`Obsidian 定位失败：${String(error)}`);
+        this.deps.log(`按 vault id 定位失败：${String(error)}`);
       }
     }
 
@@ -274,6 +296,20 @@ export class VaultSwitchController {
     const focused = getFocusedWindowSafe(remote);
     if (focused && focused.id !== this.selfId && !focused.isDestroyed()) return focused;
     return null;
+  }
+
+  /** 从 Obsidian vault 注册表按路径找 vault id（复用 core 的归一化比较） */
+  private findVaultId(helper: MainWindowBridge, targetPath: string): string {
+    try {
+      const list = JSON.parse(helper.vaultsJson()) as VaultList;
+      for (const [id, entry] of Object.entries(list)) {
+        if (!entry) continue;
+        if (normalizeVaultPath(entry.path ?? "") === normalizeVaultPath(targetPath)) return id;
+      }
+    } catch (error) {
+      this.deps.log(`读取 vault 注册表失败：${String(error)}`);
+    }
+    return "";
   }
 
   private byId(remote: RemoteLike, id: number): BrowserWindowLike | null {

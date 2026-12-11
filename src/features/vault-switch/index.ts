@@ -60,7 +60,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
     app: plugin.app,
     bridge,
     notify: (message, duration) => new Notice(message, duration ?? 5000),
-    log: (message) => console.debug("[obplugin] 仓库切换", message),
+    // 用 warn 而非 debug：Chromium 控制台默认过滤 debug，诊断日志要能看到
+    log: (message) => console.warn("[obplugin] 仓库切换", message),
     // 保存原始 sendSync：控制器内部调 vault-open / vault-list 时走它，避免被自己的补丁重入
     rawSendSync: bridge.ipcRenderer.sendSync.bind(bridge.ipcRenderer),
   });

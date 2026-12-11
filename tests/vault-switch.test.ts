@@ -197,12 +197,17 @@ describe("主进程定位桥代码守卫", () => {
     // 主进程代码是字符串，删掉任一能力都会让定位回退到不可靠的单一来源
     expect(MAIN_CODE).toContain("register:");
     expect(MAIN_CODE).toContain("byPath:");
-    expect(MAIN_CODE).toContain("findShowing:");
+    expect(MAIN_CODE).toContain("vaultsJson:");
+    expect(MAIN_CODE).toContain("findShowingById:");
+    expect(MAIN_CODE).toContain("pathForWc:");
     expect(MAIN_CODE).toContain('ipcMain.listeners("vault")');
+    expect(MAIN_CODE).toContain('ipcMain.listeners("vault-list")');
+    // 按 vault id 定位（不是路径字符串），这是重启后能正确切的关键
+    expect(MAIN_CODE).toContain("w.vaultId && w.vaultId === vaultId");
     // 校验窗口存活，避免自维护表残留失效 id
     expect(MAIN_CODE).toContain("!w.isDestroyed()");
-    // listener 数量放宽为 >=1，不能退回 ===1（版本差异会永久失效）
-    expect(MAIN_CODE).toContain("vaultListeners.length >= 1");
+    // listener 数量只要求「至少 1 个」，不能退回 ===1（版本差异会永久失效）
+    expect(MAIN_CODE).toContain("vaultListeners.length < 1");
     expect(MAIN_CODE).not.toContain("vaultListeners.length !== 1");
   });
 });
