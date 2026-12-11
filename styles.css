@@ -220,6 +220,23 @@
   line-height: 1.5;
 }
 
+/* 卡片说明行：? 提示固定在文字最前面，标题行就只剩「标题 + 齿轮」，各卡片高度一致 */
+.obplugin-card-desc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.obplugin-card-desc-row .obplugin-card-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-card-desc-row .obplugin-help {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
 .obplugin-field {
   display: flex;
   flex-direction: column;

@@ -21,7 +21,8 @@ export function capabilityGear(featureId: string): string {
         <button
           class="obplugin-gear obplugin-card-gear"
           type="button"
-          data-tip="命令与功能区图标"
+          data-tip="管理命令与图标"
+          data-feature-id="${featureId}"
           x-on:click="openCapabilities('${featureId}')"
         >
           <span class="obplugin-sr-only">命令与功能区图标</span>
@@ -53,6 +54,8 @@ export class CapabilityModal extends Modal {
     private readonly plugin: ObPluginPlugin,
     private readonly featureId: string,
     private readonly featureName: string,
+    /** 每次改动 / 恢复默认后回调，用来刷新卡片齿轮上的「命令 N · 图标 M」提示 */
+    private readonly onChange?: () => void,
   ) {
     super(app);
   }
@@ -86,7 +89,7 @@ export class CapabilityModal extends Modal {
     const head = root.createDiv({ cls: "obplugin-capability-head" });
     head.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "名称显示在命令面板 / 图标悬浮提示里，清空即回到默认名；隐藏后立即从命令面板 / 功能区移除，改名与换图标也立即生效。",
+      text: "名称显示在命令面板 / 图标悬浮提示里，清空即回到默认名；隐藏后立即从命令面板 / 功能区移除，改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
     });
     const restore = head.createEl("button", {
       cls: "obplugin-icon-btn obplugin-capability-restore",
@@ -114,18 +117,12 @@ export class CapabilityModal extends Modal {
     const el = root.createDiv({ cls: "obplugin-capability-row" });
     if (view.hidden) el.addClass("is-hidden");
 
-    // 说明只挂在行首的 ⓘ 上；内容必须逐行不同（命令 id / 图标 id），否则每行一句同样的话没有价值
+    // 每行只放这一行独有的信息（id）；通用规则都在顶部说明里，逐行重复等于噪音
     const info = addInfoIcon(
       el,
       view.kind === "ribbon"
-        ? [
-            `图标 id：${displayIconName(view.icon)}`,
-            "隐藏后功能区不再显示；点右侧按钮换图标，清空名称即回到默认名",
-          ]
-        : [
-            `命令 id：${view.key.replace(/^command:/, "")}`,
-            "隐藏后命令面板不再显示；命令 id 不变，之前绑定的快捷键仍然有效",
-          ],
+        ? [`图标 id：${displayIconName(view.icon)}`]
+        : [`命令 id：${view.key.replace(/^command:/, "")}`],
     );
     if (info) el.prepend(info);
 
@@ -208,6 +205,7 @@ export class CapabilityModal extends Modal {
       await this.plugin.setCapability(this.featureId, row.view.key, empty ? null : normalized);
       row.el.toggleClass("is-hidden", !row.toggle.checked);
       attachTooltip(row.toggleWrap, row.toggle.checked ? "点击隐藏" : "点击显示");
+      this.onChange?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(`保存失败：${message}`, 8000);
@@ -218,6 +216,7 @@ export class CapabilityModal extends Modal {
     try {
       await this.plugin.resetCapabilities(this.featureId);
       new Notice("已恢复默认命令与图标", 3000);
+      this.onChange?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(`恢复默认失败：${message}`, 8000);

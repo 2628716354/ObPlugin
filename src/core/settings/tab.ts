@@ -33,6 +33,7 @@ import {
 import { SortableList } from "../ui/sortable-list";
 import { enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import { CapabilityModal } from "./capability-modal";
+import { capabilitySummary } from "../capabilities";
 import type { ConflictMode } from "./config";
 import { normalizeFeatureOrder, orderFeatures } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
@@ -153,6 +154,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
   /** 窗口失焦（切到其它应用）时收起浮层 */
   private blurHandler: (() => void) | null = null;
   private clickHandler: ((event: Event) => void) | null = null;
+  /** 当前设置面板根节点：能力弹窗改完后回来更新齿轮提示 */
+  private settingsRoot: HTMLElement | null = null;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
@@ -165,6 +168,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     const root = containerEl.createDiv();
+    this.settingsRoot = root;
     const orderedFeatures = orderFeatures(this.features, this.plugin.settings.featureOrder);
     root.innerHTML = buildTemplate(
       orderedFeatures.map((feature) => ({
@@ -217,8 +221,27 @@ export class ObPluginSettingTab extends PluginSettingTab {
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
     Alpine.data("obpluginSettings", () => this.createState());
     Alpine.initTree(root);
+    // 齿轮提示不能是一句到处一样的「命令与图标」：换成该功能实际挂了几条、隐藏了几条
+    this.refreshCapabilityTips(root);
     // 模板里所有 `[data-tip]` 统一接上共享的即时悬浮提示
     enhanceTooltips(root);
+  }
+
+  /** 设置面板改完能力后刷新齿轮提示（面板可能已关闭，判空即可） */
+  private refreshCapabilityTipsNow(): void {
+    if (this.settingsRoot) this.refreshCapabilityTips(this.settingsRoot);
+  }
+
+  /** 卡片齿轮的悬浮提示：按当前注册结果生成「命令 N · 图标 M（隐藏 K）」 */
+  private refreshCapabilityTips(root: HTMLElement): void {
+    const gears = root.querySelectorAll<HTMLElement>(".obplugin-card-gear");
+    for (let index = 0; index < gears.length; index += 1) {
+      const gear = gears[index];
+      const featureId = gear.dataset.featureId;
+      if (!featureId) continue;
+      const summary = capabilitySummary(this.plugin.listCapabilities(featureId));
+      gear.setAttribute("data-tip", summary ? `${summary}｜点击管理` : "管理命令与图标");
+    }
   }
 
   hide(): void {
@@ -245,6 +268,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
   private createState(): SettingsState {
     const plugin = this.plugin;
     const features = this.features;
+    const tab = this;
     const currentVersion = plugin.manifest.version;
     const llm = plugin.settings.llm;
     const activeApi = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
@@ -523,7 +547,14 @@ export class ObPluginSettingTab extends PluginSettingTab {
       /** 卡片标题旁齿轮：管理该功能的命令与功能区图标（隐藏 / 改名 / 换图标） */
       openCapabilities(this: SettingsState, featureId: string): void {
         const feature = features.find((item) => item.id === featureId);
-        new CapabilityModal(plugin.app, plugin, featureId, feature?.name ?? featureId).open();
+        new CapabilityModal(
+          plugin.app,
+          plugin,
+          featureId,
+          feature?.name ?? featureId,
+          // 改完名称 / 显隐后顺手更新卡片齿轮的提示（「命令 2 · 图标 1（隐藏 1）」）
+          () => tab.refreshCapabilityTipsNow(),
+        ).open();
       },
 
       openVaultSwitchPicker(): void {
