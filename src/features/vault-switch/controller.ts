@@ -37,6 +37,7 @@ import {
   geometryActions,
   hasVisibleRootWindow,
   hiddenRootWindowIds,
+  moveVaultLast,
   normalizeVaultPath,
 } from "./core";
 import { patchSendSync, patchWindowClose, type SendSync } from "./bridge";
@@ -100,6 +101,8 @@ export class VaultSwitchController {
   private channel: ChannelLike | null = null;
   private helloHeartbeat: number | null = null;
   private pendingCloseAll: { from: number; token: string } | null = null;
+  /** 上次切换到的仓库（归一化）：选择弹窗据此把它排首项 */
+  private lastTarget = "";
   private readonly disposers: Array<() => void> = [];
   private readonly registry = new VaultWindowRegistry();
   private readonly whoWaiters = new Map<string, (msg: HereMessage) => void>();
@@ -169,6 +172,18 @@ export class VaultSwitchController {
   /** 当前仓库路径（归一化），供命令面板排除自身 */
   getCurrentPath(): string {
     return this.selfPath;
+  }
+
+  /** 上次切换到的仓库（归一化），空串表示还没切过 */
+  getLastTarget(): string {
+    return this.lastTarget;
+  }
+
+  /** 该仓库是否已有窗口在后台（有就能原地秒切，不用新开窗口） */
+  isVaultOpen(path: string): boolean {
+    const remote = this.deps.bridge.remote;
+    if (!remote) return false;
+    return !!this.registry.find(path, this.selfId, (id) => this.isAlive(remote, id));
   }
 
   /**
@@ -264,13 +279,33 @@ export class VaultSwitchController {
     }
   }
 
-  /** sendSync 补丁入口：只接管 vault-open，其余原样放行 */
+  /**
+   * sendSync 补丁入口。
+   *  - `vault-open`：接管成「隐藏/唤回」；
+   *  - `vault-list`：把当前仓库挪到最后，让 Obsidian 自带切换弹窗的目标仓库排首项
+   *    （只改返回给渲染层的顺序，其余 channel 一律原样放行）。
+   */
   private onSendSync(channel: string, args: unknown[]): unknown {
+    if (channel === "vault-list") return this.reorderedVaultList();
     if (channel !== "vault-open") return undefined;
     if (this.switching) return undefined; // 重入：交给原始实现
     const [target, create] = args;
     if (typeof target !== "string") return undefined;
     return this.switchTo(target, create === true);
+  }
+
+  /** 供原生切换弹窗使用的重排序；拿不到数据就返回 undefined（走原始实现） */
+  private reorderedVaultList(): unknown {
+    const ipc = this.deps.bridge.ipcRenderer;
+    if (!ipc || !this.selfPath) return undefined;
+    try {
+      const raw = this.deps.rawSendSync.call(ipc, "vault-list");
+      if (!raw || typeof raw !== "object") return undefined;
+      return moveVaultLast(raw as VaultList, this.selfPath);
+    } catch (error) {
+      this.deps.log(`重排仓库列表失败：${String(error)}`);
+      return undefined;
+    }
   }
 
   /** 执行一次切换；返回值同步回给 Obsidian（sendSync 要求同步） */
@@ -281,6 +316,8 @@ export class VaultSwitchController {
     if (!create && normalizeVaultPath(targetPath) === this.selfPath && this.selfPath) {
       return true; // 目标就是当前仓库，无需切换
     }
+
+    this.lastTarget = normalizeVaultPath(targetPath);
 
     let beforeIds = new Set<number>();
     let geom: Geometry | null = null;

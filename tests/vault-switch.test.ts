@@ -10,7 +10,9 @@ import {
   hasVisibleRootWindow,
   hiddenRootWindowIds,
   isRootWindow,
+  moveVaultLast,
   normalizeVaultPath,
+  orderVaultsForPicker,
 } from "../src/features/vault-switch/core";
 import { CHANNEL_NAME, openChannel, parseMessage } from "../src/features/vault-switch/channel";
 import type { BrowserWindowLike, VaultList, WindowRect } from "../src/features/vault-switch/types";
@@ -248,6 +250,61 @@ describe("hasVisibleRootWindow（无可见窗口兜底）", () => {
     const child = makeWindow({ id: 2, isVisible: () => true, getParentWindow: () => parent });
     expect(hasVisibleRootWindow([child])).toBe(false);
     expect(hasVisibleRootWindow([child], new Set([2]))).toBe(false);
+  });
+});
+
+describe("仓库列表顺序（原生切换弹窗「目标在前」）", () => {
+  const list: VaultList = {
+    a: { id: "a", path: "D:\\Notes\\obsidian", ts: 100 },
+    b: { id: "b", path: "D:\\Notes\\obsidian\\AWiki", ts: 90 },
+  };
+
+  it("把当前仓库挪到最后，其它保持原顺序", () => {
+    const moved = moveVaultLast(list, "d:/notes/obsidian");
+    expect(Object.keys(moved)).toEqual(["b", "a"]);
+    expect(moved.a.path).toBe("D:\\Notes\\obsidian"); // 内容不丢
+  });
+
+  it("当前仓库 ts 降到 0，兼容按上次打开时间排序的版本", () => {
+    const moved = moveVaultLast(list, "D:\\Notes\\obsidian\\awiki");
+    expect(Object.keys(moved)).toEqual(["a", "b"]);
+    expect(moved.b.ts).toBe(0);
+    expect(moved.a.ts).toBe(100); // 其它仓库的 ts 不动
+  });
+
+  it("只有不匹配 / 单仓库 / 空路径时原样返回（不做无意义改动）", () => {
+    expect(moveVaultLast(list, "D:\\Other")).toBe(list);
+    expect(moveVaultLast({ a: list.a }, "D:\\Notes\\obsidian")).toEqual({ a: list.a });
+    expect(moveVaultLast(list, "")).toBe(list);
+  });
+
+  it("嵌套路径不会被误判成本仓库（awiki 在 obsidian 目录里）", () => {
+    const moved = moveVaultLast(list, "D:\\Notes\\obsidian");
+    expect(moved.b.ts).toBe(90); // AWiki 仍是普通仓库，没被当成当前仓库压到最后
+  });
+});
+
+describe("选择弹窗排序", () => {
+  const entries = [
+    { id: "a", path: "D:\\A" },
+    { id: "b", path: "D:\\B" },
+    { id: "c", path: "D:\\C" },
+  ];
+
+  it("上次切换过的目标排首项", () => {
+    const ordered = orderVaultsForPicker(entries, "d:/c", () => false);
+    expect(ordered.map((v) => v.path)).toEqual(["D:\\C", "D:\\A", "D:\\B"]);
+  });
+
+  it("其次已有后台窗口的（能原地秒切），其余保持原顺序", () => {
+    const ordered = orderVaultsForPicker(entries, "", (path) => path === "d:/b");
+    expect(ordered.map((v) => v.path)).toEqual(["D:\\B", "D:\\A", "D:\\C"]);
+  });
+
+  it("原数组不被修改", () => {
+    const copy = [...entries];
+    orderVaultsForPicker(entries, "d:/c", () => false);
+    expect(entries).toEqual(copy);
   });
 });
 

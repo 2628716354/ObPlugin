@@ -1,10 +1,13 @@
 /**
  * 仓库选择弹窗：命令面板与设置卡片共用的目标仓库选择器。
  * 仓库列表来自 Obsidian 内部 vault-list，排除当前仓库。
+ *
+ * 排序（v1.40.35）：上次切换过的目标排首项 → 已在后台有窗口的（可原地秒切）→ 其余。
+ * 排除当前仓库后，只有两个仓库的场景下列表里只剩一个条目，回车即切。
  */
 import { SuggestModal } from "obsidian";
 import type { VaultSwitchController } from "./controller";
-import { normalizeVaultPath } from "./core";
+import { normalizeVaultPath, orderVaultsForPicker } from "./core";
 import type { VaultEntry } from "./types";
 
 function displayName(path: string): string {
@@ -23,9 +26,14 @@ class VaultPickerModal extends SuggestModal<VaultEntry> {
     super(controller.app);
     this.setPlaceholder("选择要切换到的仓库…");
     const current = normalizeVaultPath(controller.getCurrentPath());
-    this.entries = controller
+    const candidates = controller
       .listVaults()
       .filter((v) => normalizeVaultPath(v.path) !== current);
+    this.entries = orderVaultsForPicker(
+      candidates,
+      controller.getLastTarget(),
+      (path) => controller.isVaultOpen(path),
+    );
   }
 
   getSuggestions(query: string): VaultEntry[] {
@@ -36,7 +44,11 @@ class VaultPickerModal extends SuggestModal<VaultEntry> {
 
   renderSuggestion(vault: VaultEntry, el: HTMLElement): void {
     el.createDiv({ text: displayName(vault.path) });
-    el.createEl("small", { text: vault.path, cls: "mod-muted" });
+    // 有后台窗口 = 原地秒切；没有 = 会新开一个窗口（当前窗口随后隐藏）
+    const hint = this.controller.isVaultOpen(vault.path)
+      ? "已在后台 · 原地切换"
+      : "未打开 · 新开窗口";
+    el.createEl("small", { text: `${vault.path} · ${hint}`, cls: "mod-muted" });
   }
 
   onChooseSuggestion(vault: VaultEntry): void {

@@ -235,3 +235,49 @@ export function hasVisibleRootWindow(
 export const SHOW_WAIT_TIMEOUT_MS = 8000;
 /** 等待轮询间隔 */
 export const SHOW_POLL_INTERVAL_MS = 25;
+
+/**
+ * 把「当前仓库」挪到仓库列表最后，其它仓库保持原有相对顺序。
+ *
+ * 为什么要在意顺序：Obsidian 自带的仓库切换弹窗把**当前仓库**（带「使用中」徽标）
+ * 排在首项，只有两个仓库时每次都得往下挪一格才能选到目标，一天切十次就是十次多余操作。
+ * 它读的正是 `vault-list` IPC，我们已经在 patch sendSync，顺手把顺序改成「目标在前」。
+ *
+ * 同时把当前仓库的 `ts` 降到 0：有些版本按 `ts`（上次打开时间）倒序渲染，
+ * 光调 key 顺序不生效。只改返回给渲染层的副本，不动 obsidian.json 里的真实记录。
+ */
+export function moveVaultLast(list: VaultList, selfPath: string): VaultList {
+  const target = normalizeVaultPath(selfPath);
+  const entries = Object.entries(list ?? {});
+  if (!target || entries.length < 2) return list;
+
+  const isSelf = (entry: VaultEntry | undefined): boolean =>
+    !!entry && normalizeVaultPath(entry.path ?? "") === target;
+  const others = entries.filter(([, entry]) => !isSelf(entry));
+  const self = entries.filter(([, entry]) => isSelf(entry));
+  if (!self.length) return list;
+
+  const out: VaultList = {};
+  for (const [id, entry] of [...others, ...self]) {
+    out[id] = isSelf(entry) ? { ...entry, ts: 0 } : entry;
+  }
+  return out;
+}
+
+/**
+ * 仓库选择弹窗的排序：上次切换过的目标排首项，其次「已有窗口在后台」的（能原地秒切），
+ * 最后是不在后台的（要新开窗口）。Array.prototype.sort 是稳定排序，同分组保持原顺序。
+ */
+export function orderVaultsForPicker(
+  entries: readonly VaultEntry[],
+  lastTarget: string,
+  isOpen: (path: string) => boolean,
+): VaultEntry[] {
+  const last = normalizeVaultPath(lastTarget);
+  const score = (entry: VaultEntry): number => {
+    const path = normalizeVaultPath(entry.path ?? "");
+    if (last && path === last) return 0;
+    return isOpen(path) ? 1 : 2;
+  };
+  return [...entries].sort((a, b) => score(a) - score(b));
+}
