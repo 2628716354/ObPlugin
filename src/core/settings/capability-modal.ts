@@ -86,7 +86,7 @@ export class CapabilityModal extends Modal {
     const head = root.createDiv({ cls: "obplugin-capability-head" });
     head.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "隐藏后立即从命令面板 / 功能区移除；改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
+      text: "名称显示在命令面板 / 图标悬浮提示里，清空即回到默认名；隐藏后立即从命令面板 / 功能区移除，改名与换图标也立即生效。",
     });
     const restore = head.createEl("button", {
       cls: "obplugin-icon-btn obplugin-capability-restore",
@@ -114,15 +114,18 @@ export class CapabilityModal extends Modal {
     const el = root.createDiv({ cls: "obplugin-capability-row" });
     if (view.hidden) el.addClass("is-hidden");
 
-    // 说明只挂在行首的 ⓘ 上：悬停输入框本身不再弹提示，免得挡住输入与下面的列表
+    // 说明只挂在行首的 ⓘ 上；内容必须逐行不同（命令 id / 图标 id），否则每行一句同样的话没有价值
     const info = addInfoIcon(
       el,
       view.kind === "ribbon"
         ? [
-            "名称：显示在功能区图标的悬浮提示里，清空即回到默认名",
-            "图标：点右侧按钮，在带预览的选择器里挑；「恢复默认图标」回到原始图标",
+            `图标 id：${displayIconName(view.icon)}`,
+            "隐藏后功能区不再显示；点右侧按钮换图标，清空名称即回到默认名",
           ]
-        : ["名称：显示在命令面板里，清空即回到默认名"],
+        : [
+            `命令 id：${view.key.replace(/^command:/, "")}`,
+            "隐藏后命令面板不再显示；命令 id 不变，之前绑定的快捷键仍然有效",
+          ],
     );
     if (info) el.prepend(info);
 
