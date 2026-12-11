@@ -36,6 +36,22 @@ export function vaultSwitchStatus(): string {
   return `已接管仓库切换（共 ${controller?.listVaults().length ?? 0} 个仓库）`;
 }
 
+/** 诊断信息：定位出问题时一键把现场复制走 */
+export async function copyVaultSwitchDiagnostics(): Promise<void> {
+  if (!controller || !available) {
+    new Notice("仓库切换功能未启用，没有诊断信息", 4000);
+    return;
+  }
+  const text = controller.describe();
+  try {
+    await navigator.clipboard.writeText(text);
+    new Notice("仓库切换诊断信息已复制到剪贴板", 4000);
+  } catch {
+    new Notice(`仓库切换诊断信息：\n${text}`, 12000);
+  }
+  console.warn("[obplugin] 仓库切换诊断", text);
+}
+
 function register(plugin: FeatureHost): FeatureRegistration {
   // 移动端不 patch，也不注册命令，避免暴露无效入口
   if (!Platform.isDesktopApp) {
@@ -75,9 +91,16 @@ function register(plugin: FeatureHost): FeatureRegistration {
     callback: () => openVaultPicker(instance),
   });
 
+  const diagnoseCommand = plugin.addCommand({
+    id: "vault-switch-diagnose",
+    name: "仓库切换：复制诊断信息",
+    callback: () => void copyVaultSwitchDiagnostics(),
+  });
+
   return {
     dispose: () => {
       plugin.removeCommand(pickerCommand.id);
+      plugin.removeCommand(diagnoseCommand.id);
       instance.dispose();
       if (controller === instance) controller = null;
       available = false;

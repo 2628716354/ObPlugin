@@ -11,7 +11,6 @@
 import type {
   BrowserWindowLike,
   Geometry,
-  TargetChoice,
   VaultEntry,
   VaultList,
   WindowRect,
@@ -50,47 +49,99 @@ export function isRootWindow(win: BrowserWindowLike, excludeWebContentsId?: numb
 }
 
 /**
- * 从所有窗口里选出「正在显示目标仓库」的那个窗口。
+ * 窗口 → 仓库 的登记表，内容由各窗口的 `hello` 消息填充。
  *
- * 优先排除自己（当前窗口）；如果只有一个候选且它就是自己，返回 null。
- * 判定依据由外部传入 isTarget(win)，通常基于主进程的 vault IPC 映射。
+ * 这是隐藏窗口能被找回的关键：隐藏后原生 `vault-open` 只会 focus 它，
+ * 而隐藏窗口收到 focus 不会显示，表现就是「点了切换一动不动」（v1.40.29~32 的现场）。
+ * 有了登记表就能直接问「谁是 D:\Notes\Wiki 的窗口」。
  */
-export function chooseWindowShowingVault(
-  windows: readonly BrowserWindowLike[],
-  selfWebContentsId: number,
-  isTarget: (win: BrowserWindowLike) => boolean,
-): BrowserWindowLike | null {
-  for (const win of windows) {
-    if (!isRootWindow(win, selfWebContentsId)) continue;
-    try {
-      if (isTarget(win)) return win;
-    } catch {
-      /* 单个窗口判定失败不影响其它窗口 */
-    }
+export interface RegistryEntry {
+  windowId: number;
+  path: string;
+  ts: number;
+}
+
+export class VaultWindowRegistry {
+  private readonly entries = new Map<number, RegistryEntry>();
+
+  /** 记录/更新一个窗口显示的仓库（路径归一化后存） */
+  record(windowId: number, path: string, ts: number = Date.now()): void {
+    this.entries.set(windowId, { windowId, path: normalizeVaultPath(path), ts });
   }
-  return null;
+
+  forget(windowId: number): void {
+    this.entries.delete(windowId);
+  }
+
+  list(): RegistryEntry[] {
+    return [...this.entries.values()];
+  }
+
+  size(): number {
+    return this.entries.size;
+  }
+
+  /**
+   * 按仓库路径找窗口 id，排除自己与已销毁窗口。
+   * isAlive 由调用方注入（真实实现用 BrowserWindow.fromId 校验），单测可直接省。
+   */
+  find(
+    path: string,
+    excludeWindowId: number,
+    isAlive?: (windowId: number) => boolean,
+  ): RegistryEntry | null {
+    const target = normalizeVaultPath(path);
+    if (!target) return null;
+    for (const entry of this.entries.values()) {
+      if (entry.windowId === excludeWindowId) continue;
+      if (entry.path !== target) continue;
+      if (!isAlive || isAlive(entry.windowId)) return entry;
+    }
+    return null;
+  }
 }
 
 /**
- * 选出要接管的窗口。
- *  1. 优先「新出现的窗口」（vault-open 前没有、之后有）——目标仓库此前未打开；
- *  2. 其次「正在显示目标仓库的已有窗口」——目标仓库此前已打开，Obsidian 只是聚焦它；
- *  3. 都没有则 null，调用方降级提示。
+ * 所有「隐藏着的根窗口」的 id，排除自己。
+ * 这是登记表之外的兜底：目标仓库若只有一个窗口在后台，它就是唯一候选。
  */
-export function chooseTargetWindow(
-  beforeIds: ReadonlySet<number>,
-  after: readonly BrowserWindowLike[],
-  showingExisting: BrowserWindowLike | null,
-  selfId: number,
-): TargetChoice | null {
-  const fresh = after.find(
-    (win) => !beforeIds.has(win.id) && win.id !== selfId && !win.isDestroyed(),
-  );
-  if (fresh) return { window: fresh, fresh: true };
-  if (showingExisting && showingExisting.id !== selfId && !showingExisting.isDestroyed()) {
-    return { window: showingExisting, fresh: false };
+export function hiddenRootWindowIds(
+  windows: readonly BrowserWindowLike[],
+  excludeId: number,
+): number[] {
+  const ids: number[] = [];
+  for (const win of windows) {
+    if (win.id === excludeId) continue;
+    if (!isRootWindow(win)) continue;
+    try {
+      if (!win.isVisible()) ids.push(win.id);
+    } catch {
+      /* 读不到可见性就当它不是候选 */
+    }
   }
-  return null;
+  return ids;
+}
+
+/**
+ * 把窗口显示到前台：show →（最小化时）restore → focus。
+ * 全屏窗口不 focus，避免打断全屏过渡，与接管逻辑保持一致。
+ */
+export function bringToFront(win: BrowserWindowLike): void {
+  try {
+    win.show();
+  } catch {
+    /* 尽力而为 */
+  }
+  try {
+    if (win.isMinimized?.()) win.restore?.();
+  } catch {
+    /* 老版本无 restore */
+  }
+  try {
+    if (!win.isFullScreen()) win.focus();
+  } catch {
+    /* 尽力而为 */
+  }
 }
 
 /** 采集当前窗口几何；最大化/全屏时用还原态矩形，避免把放大后的尺寸套给目标窗口 */

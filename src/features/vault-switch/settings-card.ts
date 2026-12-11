@@ -25,7 +25,8 @@ export function vaultSwitchCard(): string {
     </div>
 
     <div class="obplugin-hint">
-      仅桌面端可用。需在参与切换的每个仓库中都启用本插件，才能来回切换；未启用插件的仓库会走 Obsidian 原生行为。
+      仅桌面端可用。需在参与切换的每个仓库中都启用本插件，才能来回切换；未启用插件的仓库会走 Obsidian 原生行为。<br />
+      关掉任一仓库窗口时会连带关闭其它后台的仓库窗口（避免 Obsidian 进程残留）。切换异常可运行命令「仓库切换：复制诊断信息」。
     </div>
   </div>`;
 }

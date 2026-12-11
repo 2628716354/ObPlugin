@@ -87,11 +87,15 @@ export function patchSendSync(
 /**
  * 拦截 window.close：Obsidian 的「打开另一个仓库」弹窗在 vault-open 成功后
  * 会调用 window.close()。隐藏/唤回模式下当前窗口要保留，所以切换期间要挡住它。
+ *
+ * onAllow 在「放行」时回调：用于连带关闭（用户真的关掉这个仓库窗口时，
+ * 把其它已登记窗口一起关掉，避免 Obsidian 进程残留）。
  */
-export function patchWindowClose(shouldBlock: () => boolean): () => void {
+export function patchWindowClose(shouldBlock: () => boolean, onAllow?: () => void): () => void {
   const original = window.close.bind(window);
   window.close = () => {
     if (shouldBlock()) return;
+    onAllow?.();
     original();
   };
   return () => {

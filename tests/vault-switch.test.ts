@@ -1,18 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  VaultWindowRegistry,
   applyGeometry,
+  bringToFront,
   captureGeometry,
-  chooseTargetWindow,
-  chooseWindowShowingVault,
   entryMatchesPath,
   findVaultId,
   geometryActions,
   hasVisibleRootWindow,
+  hiddenRootWindowIds,
   isRootWindow,
   normalizeVaultPath,
 } from "../src/features/vault-switch/core";
+import { CHANNEL_NAME, openChannel, parseMessage } from "../src/features/vault-switch/channel";
 import type { BrowserWindowLike, VaultList, WindowRect } from "../src/features/vault-switch/types";
-import { MAIN_CODE } from "../src/features/vault-switch/main-bridge";
 
 function makeWindow(overrides: Partial<BrowserWindowLike> & { id: number }): BrowserWindowLike {
   const rect: WindowRect = { x: 0, y: 0, width: 800, height: 600 };
@@ -65,39 +66,97 @@ describe("窗口判定", () => {
     expect(isRootWindow(dead, 999)).toBe(false);
     expect(isRootWindow(parent, parent.webContents.id)).toBe(false);
   });
+});
 
-  it("chooseWindowShowingVault 跳过自身并命中目标", () => {
-    const self = makeWindow({ id: 1 });
-    const target = makeWindow({ id: 2 });
-    const hit = chooseWindowShowingVault(
-      [self, target],
-      self.webContents.id,
-      (w) => w.id === 2,
-    );
-    expect(hit?.id).toBe(2);
+describe("窗口 → 仓库 登记表（隐藏窗口能被找回的关键）", () => {
+  it("记录后能按路径找回，排除自己", () => {
+    const reg = new VaultWindowRegistry();
+    reg.record(1, "D:\\Notes\\A");
+    reg.record(2, "D:\\Notes\\B");
+    expect(reg.find("d:/notes/b", 1)?.windowId).toBe(2);
+    expect(reg.find("D:\\Notes\\A", 1)).toBeNull(); // 自己不算
+    expect(reg.find("D:\\Notes\\C", 1)).toBeNull();
   });
 
-  it("chooseTargetWindow 优先新窗口，其次已显示窗口", () => {
-    const self = makeWindow({ id: 1 });
-    const existing = makeWindow({ id: 2 });
-    const fresh = makeWindow({ id: 3 });
-    const before = new Set([1, 2]);
-
-    expect(chooseTargetWindow(before, [self, existing, fresh], existing, self.id)).toEqual({
-      window: fresh,
-      fresh: true,
-    });
-    expect(chooseTargetWindow(before, [self, existing], existing, self.id)).toEqual({
-      window: existing,
-      fresh: false,
-    });
+  it("同路径多窗口时跳过已销毁的那个", () => {
+    const reg = new VaultWindowRegistry();
+    reg.record(5, "D:\\Notes\\A");
+    reg.record(7, "D:\\Notes\\A");
+    const alive = (id: number): boolean => id === 7;
+    expect(reg.find("D:\\Notes\\A", 1, alive)?.windowId).toBe(7);
+    expect(reg.find("D:\\Notes\\A", 1, () => false)).toBeNull();
   });
 
-  it("找不到目标窗口时返回 null", () => {
+  it("bye 之后不再返回该窗口", () => {
+    const reg = new VaultWindowRegistry();
+    reg.record(3, "D:\\Notes\\A");
+    reg.forget(3);
+    expect(reg.find("D:\\Notes\\A", 1)).toBeNull();
+    expect(reg.size()).toBe(0);
+  });
+
+  it("空路径不参与匹配（避免误认所有未知窗口）", () => {
+    const reg = new VaultWindowRegistry();
+    reg.record(4, "");
+    expect(reg.find("", 1)).toBeNull();
+  });
+});
+
+describe("hiddenRootWindowIds（登记表失灵时的兜底）", () => {
+  it("只返回隐藏着的根窗口，排除自己与已销毁窗口", () => {
     const self = makeWindow({ id: 1 });
-    const before = new Set([1]);
-    const sameSelf = chooseTargetWindow(before, [self], self, self.id);
-    expect(sameSelf).toBeNull();
+    const hidden = makeWindow({ id: 2, isVisible: () => false });
+    const shown = makeWindow({ id: 3 });
+    const dead = makeWindow({ id: 4, isDestroyed: () => true, isVisible: () => false });
+
+    expect(hiddenRootWindowIds([self, hidden, shown, dead], self.id)).toEqual([2]);
+  });
+
+  it("后台有多个隐藏窗口时全部返回，调用方据此避免瞎猜", () => {
+    const self = makeWindow({ id: 1 });
+    const a = makeWindow({ id: 2, isVisible: () => false });
+    const b = makeWindow({ id: 3, isVisible: () => false });
+    expect(hiddenRootWindowIds([self, a, b], self.id)).toHaveLength(2);
+  });
+});
+
+describe("bringToFront", () => {
+  it("show → 最小化时 restore → focus", () => {
+    const calls: string[] = [];
+    const win = makeWindow({
+      id: 1,
+      isMinimized: () => true,
+      show: () => calls.push("show"),
+      restore: () => calls.push("restore"),
+      focus: () => calls.push("focus"),
+    });
+    bringToFront(win);
+    expect(calls).toEqual(["show", "restore", "focus"]);
+  });
+
+  it("全屏窗口不 focus，避免打断全屏过渡", () => {
+    const calls: string[] = [];
+    const win = makeWindow({
+      id: 1,
+      isFullScreen: () => true,
+      show: () => calls.push("show"),
+      focus: () => calls.push("focus"),
+    });
+    bringToFront(win);
+    expect(calls).toEqual(["show"]);
+  });
+
+  it("show 抛错也不影响后续步骤", () => {
+    const calls: string[] = [];
+    const win = makeWindow({
+      id: 1,
+      show: () => {
+        throw new Error("boom");
+      },
+      focus: () => calls.push("focus"),
+    });
+    expect(() => bringToFront(win)).not.toThrow();
+    expect(calls).toContain("focus");
   });
 });
 
@@ -192,25 +251,82 @@ describe("hasVisibleRootWindow（无可见窗口兜底）", () => {
   });
 });
 
-describe("主进程定位桥代码守卫", () => {
-  it("保留多源定位所需的全部能力（字符串代码 tsc 检查不到，需守住）", () => {
-    // 主进程代码是字符串，删掉任一能力都会让定位回退到不可靠的单一来源
-    expect(MAIN_CODE).toContain("register:");
-    expect(MAIN_CODE).toContain("byPath:");
-    expect(MAIN_CODE).toContain("vaultsJson:");
-    expect(MAIN_CODE).toContain("findShowingById:");
-    expect(MAIN_CODE).toContain("pathForWc:");
-    // 主进程 vm 里没有裸 require，必须走 process.mainModule.require（否则 helper 恒为 null）
-    expect(MAIN_CODE).toContain("process.mainModule.require.bind(process.mainModule)");
-    expect(MAIN_CODE).toContain('req("electron")');
-    expect(MAIN_CODE).toContain('ipcMain.listeners("vault")');
-    expect(MAIN_CODE).toContain('ipcMain.listeners("vault-list")');
-    // 按 vault id 定位（不是路径字符串），这是重启后能正确切的关键
-    expect(MAIN_CODE).toContain("w.vaultId && w.vaultId === vaultId");
-    // 校验窗口存活，避免自维护表残留失效 id
-    expect(MAIN_CODE).toContain("!w.isDestroyed()");
-    // listener 数量只要求「至少 1 个」，不能退回 ===1（版本差异会永久失效）
-    expect(MAIN_CODE).toContain("vaultListeners.length < 1");
-    expect(MAIN_CODE).not.toContain("vaultListeners.length !== 1");
+describe("窗口间通道消息", () => {
+  it("通道名固定，各窗口据此会合", () => {
+    expect(CHANNEL_NAME).toBe("obplugin-vault-switch");
+  });
+
+  it("hello / here 必须带 path 与 windowId", () => {
+    expect(parseMessage({ t: "hello", path: "D:\\A", windowId: 3 })).toEqual({
+      t: "hello",
+      path: "D:\\A",
+      windowId: 3,
+    });
+    expect(parseMessage({ t: "hello", path: "D:\\A" })).toBeNull();
+    expect(parseMessage({ t: "here", nonce: "n", path: "D:\\A", windowId: 3 })).toMatchObject({
+      t: "here",
+      nonce: "n",
+    });
+    expect(parseMessage({ t: "here", nonce: "n", windowId: 3 })).toBeNull();
+  });
+
+  it("take 的 geometry 可以是 null，但形状不对就整条丢弃", () => {
+    const geometry = { maximized: false, fullscreen: false, rect: { x: 1, y: 2, width: 3, height: 4 } };
+    expect(parseMessage({ t: "take", nonce: "n", path: "D:\\A", geometry })).toEqual({
+      t: "take",
+      nonce: "n",
+      path: "D:\\A",
+      geometry,
+    });
+    expect(parseMessage({ t: "take", nonce: "n", path: "D:\\A", geometry: null })).toMatchObject({
+      geometry: null,
+    });
+    // 脏数据（rect 缺字段）不能透过校验去改窗口状态
+    expect(
+      parseMessage({ t: "take", nonce: "n", path: "D:\\A", geometry: { maximized: false, rect: {} } }),
+    ).toBeNull();
+  });
+
+  it("who / taken / close-all / bye 的基本校验", () => {
+    expect(parseMessage({ t: "who", nonce: "abc" })).toEqual({ t: "who", nonce: "abc" });
+    expect(parseMessage({ t: "who" })).toBeNull();
+    expect(parseMessage({ t: "taken", nonce: "abc", ok: false })).toEqual({
+      t: "taken",
+      nonce: "abc",
+      ok: false,
+    });
+    expect(parseMessage({ t: "close-all", from: 2 })).toEqual({ t: "close-all", from: 2 });
+    expect(parseMessage({ t: "bye", windowId: 9 })).toEqual({ t: "bye", windowId: 9 });
+    expect(parseMessage({ t: "nope" })).toBeNull();
+    expect(parseMessage("hello")).toBeNull();
+    expect(parseMessage(null)).toBeNull();
+  });
+
+  it("openChannel 在 BroadcastChannel 不可用时返回 null（移动端 / 老版本）", () => {
+    const original = (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
+    delete (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel;
+    try {
+      expect(openChannel()).toBeNull();
+    } finally {
+      (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = original;
+    }
+  });
+
+  it("openChannel 用给定通道名建立通道，工厂抛错时静默返回 null", () => {
+    const postMessage = vi.fn();
+    const channel = openChannel((name) => ({
+      onmessage: null,
+      postMessage,
+      close: () => undefined,
+    }));
+    expect(channel).not.toBeNull();
+    channel?.postMessage({ t: "ping" });
+    expect(postMessage).toHaveBeenCalledWith({ t: "ping" });
+
+    expect(
+      openChannel(() => {
+        throw new Error("no channel");
+      }),
+    ).toBeNull();
   });
 });

@@ -40,6 +40,11 @@ export interface BrowserWindowLike {
   focus(): void;
   /** 判断是否为根窗口（无父窗口、无 opener），排除弹窗/子窗口 */
   getParentWindow(): BrowserWindowLike | null;
+  /** 最小化状态与还原（老版本可能没有，调用前要判存在） */
+  isMinimized?(): boolean;
+  restore?(): void;
+  /** 关闭窗口（连带关闭用） */
+  close?(): void;
 }
 
 /** ipcRenderer 的最小接口 */
@@ -74,10 +79,3 @@ export interface VaultEntry {
 }
 
 export type VaultList = Record<string, VaultEntry>;
-
-/** 目标窗口选择的结果 */
-export interface TargetChoice {
-  window: BrowserWindowLike;
-  /** 是否新窗口：新窗口需要等它显示出来再接管几何 */
-  fresh: boolean;
-}
