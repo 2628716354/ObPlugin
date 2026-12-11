@@ -76,6 +76,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 读文件区分「不存在」与「读取失败」：失败必须抛错，不能当空内容覆盖。
 - 未支持的语法走 `fallbackText` 兜底，**绝不丢文本**。
 - 所有悬浮提示统一走 `src/core/ui/tooltip.ts` 的 `data-tip`，不要加 `aria-label`。
+- 图标名 / 宿主类名不要猜：从 `obsidian.asar` 的 `app.js` 里查（`npx asar extract-file`），`setIcon` 写错名字会静默渲染成空白。
 - 所有会改动 Wiki 的指令执行前后都要 Git 快照；**取消 ≠ 回滚**。
 - LLM 协议层不依赖 obsidian / DOM；ACP 只做协议，桌面端子进程走守卫。
 - 发版前确认远端没领先；**发版后如有后续提交，必须单独推送两个远端**（v1.40.37 后漏推过一次）。

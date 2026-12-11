@@ -65,3 +65,37 @@ Invoke-RestMethod -Method Patch -Uri 'https://api.github.com/repos/...' -Headers
 
 - `scripts/release.mjs` 预检要求**工作区干净**，所以改完代码必须先 `git add && git commit`，再 `npm run release -- --bump patch`；直接发版会被拒。
 - 发版脚本只在发版那一刻推送两个远端。**发版之后再做文档 / 小改动，要手动 `git push origin main && git push github main`** —— v1.40.37 之后就漏推过一次，用户在 Gitee 上找不到新文档。这条也已写进 AGENTS.md 红线。
+
+## UI 布局问题用「无头 Edge + 临时 harness」验证，别只靠推理
+
+这几轮的配色弹窗、拖拽、粘贴图标都是这么定论的：
+
+1. 需要现成组件时先用 esbuild 打一份单模块 IIFE：`npx esbuild src/core/ui/sortable-list.ts --bundle --format=iife --global-name=ObSortable --outfile=D:/tmp/sortable.js`。
+2. harness 放 `D:/tmp`（Git Bash 的 `/tmp` 就是它；给浏览器的路径要 `cygpath -w` 转成 `D:\tmp\...`，别把 `/tmp/x.html` 直接拼进 `file://`）。
+3. 抓数值：页面把 `getBoundingClientRect()` / `getComputedStyle()` 的结果写进 `<pre id="out">`，再用
+   `msedge --headless=new --disable-gpu --allow-file-access-from-files --virtual-time-budget=1200 --dump-dom`
+   取 DOM，`sed -n '/<pre id="out"/,/<\/pre>/p'` 提取（**不要用 bash grep 中文**，见上一条）。
+4. 看观感：`--screenshot=D:/tmp/x.png --window-size=760,260` 再 ViewImage 读图；要看图标 / 1px 边框细节加 `--force-device-scale-factor=2`。
+5. 断言里必须放**主题反向用例**（`.setting-item{padding:0!important;border-radius:0!important;border:0!important}`），否则「样式生效」只是假象。
+6. harness 里没有 Obsidian 的 DOM 便捷方法（`createDiv` / `empty` / `addClass`），用原生 `document.createElement` 或静态 HTML；外链同目录 CSS 时必须带 `--allow-file-access-from-files`，否则 CSS 404，页面「看起来没坏」其实完全没样式。
+7. Edge 的 `vbs_encoder.cc ... LoadEnclaveImageW failed` 是它自己的噪音，退出码 0、截图正常就忽略；临时文件用完删掉，别在 `D:/tmp` 里越堆越多。
+
+## 不要猜图标名 / 宿主类名：直接查 `obsidian.asar`
+
+**现象**：`setIcon(el, "某个 lucide 名")` 名字写错会**静默不渲染**，按钮变成一个空白方块，从截图很难分辨是「没样式」还是「图标不存在」。
+
+**做法**：从 Obsidian 安装目录的 `resources/` 解出渲染进程代码再查：
+
+```bash
+cd "/c/Users/<user>/AppData/Local/Obsidian/resources"
+npx --yes asar extract-file obsidian.asar app.js   # 约 3.3MB，查完删掉
+grep -c "clipboard-paste" app.js                   # 图标名是否真的存在
+```
+
+图标定义就在 `app.js` 里（`6` = path 的 `d`，`5` = rect 的 `[x,y,w,h,rx]`），同一个文件还能核对真实类名与 `.modal` 结构；查完 `rm app.js`，别把解包产物留在仓库。
+
+## Obsidian 1.15 官方 CLI：评估结论是不接入
+
+CLI 是「命名管道 + 在渲染进程里执行 JS」，115 条命令覆盖搜索、未解析链接、daily append / prepend、导出 PDF；需要 1.12.7+ 安装包、设置里打开「命令行界面」、注册 PATH，且 Obsidian 必须正在运行。
+
+**对插件本身价值不大**：我们就跑在进程内，`app.vault` / 元数据缓存这些 API 比 CLI 全；CLI 的写入面只有 `append` / `prepend`（外加按标题插入），做不了整页重写，`/lint` 这类活它干不了。它的定位是「**外部**终端里的 agent 操作 vault」，真要用就做成可选开关，而不是现在的依赖。
