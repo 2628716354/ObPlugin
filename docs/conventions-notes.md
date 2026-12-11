@@ -26,3 +26,10 @@
 - **共用实现只留一份**：PDF / EPUB 的 HTML 渲染走 `features/export/render/html.ts`（只注入图片 src 与 class），LLM 数值夹紧走 `core/settings/llm-fields.ts`（空串不算 0），运行时实现按 `runtime/{node,detect,install,launch}.ts` 分层、`runtime.ts` 仅作门面 re-export
 - **测试链固定为 `vitest@^3.2.7` + `vite@^6`**：本机默认 Node 22.20（nvm 管理，可切回 18/20），CI 用 Node 20（不要为了单个 API 升到 22）。**`Promise.withResolvers` 只有 Node 22+ / iOS 17.4+ 才有**：`src/features/wiki/llm/acp/client.ts` 用局部 `newGate()` 做特征检测降级（不改全局原型、不降构建目标），`tests/acp-client.test.ts` 会临时删掉该 API 验证这条路径；直接写 `Promise.withResolvers()` 会让 CI 的「单元测试」步骤全红（v1.40.9~v1.40.13 期间就是这么挂的）。`vite` 必须显式写进 devDependencies 钉 `^6`，否则 npm 会把 vitest 的 vite 依赖解析到 7，在 Node 18 下 `npm test` 直接 `ERR_REQUIRE_ESM` 启动失败；钉 vite 6 可让测试在 Node 18/20/22 都能跑。vitest 4 要求 Node ≥20，vitest 5 要求 ≥22.12 且拉 vite 8 + esbuild 0.28（与构建链 `esbuild ^0.24` 冲突）。升级 vitest 前先确认所有环境 Node ≥20，并同步 CI `node-version`，再重跑构建与全部测试
 - **EPUB 打包约束**：用 `fflate`（运行时依赖）在内存里组装；`mimetype` 必须是压缩包第一个条目且不压缩（level 0）；图片只接受 EPUB 核心格式 png/jpg/gif/svg（`EPUB_IMAGE_FORMATS`），WebP/BMP 按缺失提示处理；`![[某笔记]]` 在 EPUB 里作为章节收录，渲染前必须用 `removeNoteEmbeds()` 剔除对应的 wikiImage 节点，否则会误显示成图片缺失
+
+## 第三方插件 / 宿主环境冲突（2026-12-11 排查）
+
+- **Code Styler 的远程字体必然被 CSP 拦**：它的 `styles.css` 里有 `@font-face { src: url(https://raw.githubusercontent.com/romkatv/powerlevel10k-media/master/MesloLGS%20NF%20Regular.ttf) }`（`code-styler-nerdfont`，只用于代码块 external-reference 头部图标）。Obsidian 的 CSP 是 `font-src app: data:`，**远程字体从来没加载成功过**，只是每次启动报一条 CSP 红字 + 发一个注定失败的请求。注释掉这个 `@font-face` 是零视觉变化（图标本来就在走 menlo 兜底）。已在本仓库侧改过并留备份 `styles.css.bak-obplugin`；**Code Styler 更新会覆盖回原样，报错会回来**。
+- **`about:srcdoc` sandbox 报错来自 `oz-clear-unused-images`**：控制台的 `Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set`，标签是 `plugin:oz-clear-unused-images:1`。它的 main.js 里既没有 `srcdoc` 也没有 `sandbox` 字样，是它在 Obsidian 自身的 sandbox iframe 里注入脚本被挡。属于该插件的实现问题，**外部改不了**，被挡的脚本不执行也不影响功能；只能忽略或停用那个插件。
+- **排查顺序**：任何控制台红字先按 source 标签判断归属（`plugin:<id>` / `about:srcdoc` / `[obplugin]`），再 `grep` 源码 + `main.js` 确认文案是否来自当前版本。不要一看到红字就改自己的插件。
+

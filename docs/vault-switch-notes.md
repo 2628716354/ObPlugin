@@ -75,6 +75,9 @@ patch ipcRenderer.sendSync
 - 不要伪造或删除 `vault-list` 条目，只能改顺序和返回的副本。
 - 不要给 `[data-tip]` 元素加 `aria-label`。
 - 不要让「唯一隐藏窗口」的兜底猜测提前执行：必须等到定位超时之后，否则多仓库场景会显示错仓库。
+- 诊断日志**必须用 `console.warn`**：`console.debug` 被 Chromium 控制台默认过滤，用户截图里根本看不到；日志前缀还要带 `manifest.version`（旧实例残留定时器的告警靠版本号一眼分辨）。
+- `patchSendSync` 的恢复守卫必须判断 `ipc.sendSync === patched`（用具名函数引用）。写成自比较恒真会让补丁撤不掉，功能停用后还在拦截。所有补丁必须成对安装/恢复。
+- 控制器 dispose 时要撤掉自己排的定时器 / 监听；旧实例遗留的 `setTimeout` 重试会在 reload 之后继续以旧文案报警（v1.40.34 现场）。
 
 ## 6. 诊断手册
 

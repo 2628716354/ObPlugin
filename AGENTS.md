@@ -60,8 +60,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 
 | 领域 | 改代码前必读 |
 | --- | --- |
-| 通用约定 / UI / 测试 | `docs/conventions-notes.md` |
+| 通用约定 / UI / 测试 / 第三方插件冲突 | `docs/conventions-notes.md` |
 | 发版 / 网络 / Release 附件 | `docs/release-notes.md` |
+| 工具链 / AI 操作（Git Bash、编码、行号改动） | `docs/tooling-notes.md` |
 | 样式设置 | `docs/style-settings-notes.md` |
 | LLM 对话 / ACP UI / 长任务 | `docs/llm-chat-notes.md` |
 | Wiki / ingest / 斜杠命令 / lint / Git 快照 | `docs/wiki-notes.md` |
