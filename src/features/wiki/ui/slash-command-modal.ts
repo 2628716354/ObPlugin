@@ -42,9 +42,25 @@ export class SlashCommandModal extends Modal {
     this.titleEl.setText("斜杠命令显示与顺序");
 
     const root = this.contentEl.createDiv({ cls: "obplugin-advanced" });
-    root.createEl("p", {
+    // 说明固定在左上，两个快捷操作收成右上角的图标按钮（和命令能力弹窗一致）
+    const head = root.createDiv({ cls: "obplugin-slash-head" });
+    head.createEl("p", {
       cls: "obplugin-advanced-note",
       text: "拖拽左侧手柄调整顺序，点击右侧眼睛切换显示或隐藏；隐藏的命令仍可手动输入完整名称使用。关闭窗口即自动保存。",
+    });
+
+    const showAll = head.createEl("button", { cls: "obplugin-icon-btn", attr: { type: "button" } });
+    setIcon(showAll, "eye");
+    attachTooltip(showAll, "全部显示");
+    showAll.addEventListener("click", () => {
+      for (const row of this.rows) this.setVisible(row, true);
+    });
+
+    const reset = head.createEl("button", { cls: "obplugin-icon-btn", attr: { type: "button" } });
+    setIcon(reset, "rotate-ccw");
+    attachTooltip(reset, "恢复默认顺序与显示");
+    reset.addEventListener("click", () => {
+      this.buildRows(defaultSlashCommandPrefs());
     });
 
     this.listEl = root.createDiv({ cls: "obplugin-slash-pref-list" });
@@ -65,13 +81,6 @@ export class SlashCommandModal extends Modal {
       },
     });
 
-    const quick = root.createDiv({ cls: "obplugin-slash-pref-actions" });
-    quick.createEl("button", { text: "全部显示" }).addEventListener("click", () => {
-      for (const row of this.rows) this.setVisible(row, true);
-    });
-    quick.createEl("button", { text: "恢复默认" }).addEventListener("click", () => {
-      this.buildRows(defaultSlashCommandPrefs());
-    });
   }
 
   /**

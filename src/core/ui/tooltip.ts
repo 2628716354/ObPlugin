@@ -50,6 +50,8 @@ interface DocTip {
   bound: boolean;
   /** 最近一次指针移动的时刻：用来区分「用户主动悬停」和「元素正好长在指针下面」 */
   lastMove: number;
+  /** 最近一次操作是不是键盘（Tab）：只有键盘导航才允许由 focus 触发提示 */
+  keyboardFocus: boolean;
 }
 
 const bindings = new WeakMap<HTMLElement, Binding>();
@@ -58,7 +60,15 @@ const docs = new Map<Document, DocTip>();
 function stateFor(doc: Document): DocTip {
   let state = docs.get(doc);
   if (!state) {
-    state = { el: null, timer: 0, anchor: null, detach: null, bound: false, lastMove: 0 };
+    state = {
+      el: null,
+      timer: 0,
+      anchor: null,
+      detach: null,
+      bound: false,
+      lastMove: 0,
+      keyboardFocus: false,
+    };
     docs.set(doc, state);
   }
   return state;
@@ -198,6 +208,14 @@ function bindDelegates(doc: Document, state: DocTip): void {
   doc.addEventListener("pointermove", () => {
     stateFor(doc).lastMove = Date.now();
   }, true);
+  // 只有「键盘导航」才该由 focus 触发提示：点按钮、开/关弹窗后浏览器都会把焦点
+  // 还到某个元素上，那是顺带的焦点，弹提示就成了「一打开/一关闭自己冒出来」
+  doc.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") stateFor(doc).keyboardFocus = true;
+  }, true);
+  doc.addEventListener("pointerdown", () => {
+    stateFor(doc).keyboardFocus = false;
+  }, true);
   doc.addEventListener("pointerover", (event) => {
     const el = bindingTarget(event.target);
     if (el) enter(el);
@@ -218,6 +236,8 @@ function bindDelegates(doc: Document, state: DocTip): void {
     if (fromAnchor || fromTip) hideTooltip(doc);
   }, true);
   doc.addEventListener("focusin", (event) => {
+    // 只认键盘 Tab 导航带来的焦点；点击 / 弹窗开关导致的焦点归还一律不弹
+    if (!stateFor(doc).keyboardFocus) return;
     const el = bindingTarget(event.target);
     if (el) enter(el, false);
   }, true);

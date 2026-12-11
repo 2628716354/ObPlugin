@@ -923,9 +923,16 @@
   height: 16px;
 }
 
-.obplugin-slash-pref-actions {
+/* 斜杠命令弹窗：说明在左、两个快捷操作图标固定在右上 */
+.obplugin-slash-head {
   display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
   gap: var(--size-4-2);
+}
+
+.obplugin-slash-head .obplugin-advanced-note {
+  flex: 1 1 auto;
 }
 
 /* 设置卡片内的分组与 ACP 状态 */
