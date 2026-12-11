@@ -2,14 +2,18 @@
  * 仓库切换控制器：把纯逻辑编排成完整的「隐藏/唤回」流程。
  *
  * 流程：
- *  vault-open(path) → 调原生打开 → 定位目标窗口（新窗口 / 已开隐藏窗口 / 聚焦窗口）
- *  → 把目标窗口搬到当前位置并 show + focus → 当前窗口 hide（不关闭）
+ *  vault-open(path) → 调原生打开 → 定位目标窗口（主进程按仓库路径精确查找 /
+ *  新窗口 / 聚焦窗口兜底）→ 把目标窗口搬到当前位置并 show + focus → 当前窗口 hide
  *
- * 关键约定：
- *  - 切换期间挡住 Obsidian 弹窗自动触发的 window.close()；
- *  - 每个仓库窗口都写一份「窗口 id → 仓库路径」到主进程全局表，
- *    用于切回已隐藏的仓库（此时 Obsidian 只 focus 隐藏窗口，未必 show）；
- *  - 任何一步失败都降级，绝不把用户困在没有窗口的状态里。
+ * 关键约定（v1.40.29 修复「来回切换后定位失败 / 命令切换后全部窗口消失」）：
+ *  - 定位**不能**只靠 before/after 差异 + focused：被隐藏的仓库窗口不是新窗口，
+ *    且 Obsidian 对隐藏窗口只 focus 不 show，来回切换后必然失效。
+ *    改用 main-bridge 在主进程逐个 webContents 问「你显示的是哪个仓库」，精确匹配。
+ *  - show 目标失败必须回滚（把当前窗口重新 show），绝不能继续 hide 当前窗口，
+ *    否则会出现「所有 Obsidian 窗口都消失」。
+ *  - hide 当前窗口后校验至少还有一个可见窗口，否则把当前窗口恢复。
+ *  - 切换期间挡住 Obsidian 弹窗自动触发的 window.close()；switching 在成功/失败/异常
+ *    三条路径都要复位，绝不卡死。
  */
 import type { App } from "obsidian";
 import {
@@ -19,9 +23,11 @@ import {
   captureGeometry,
   chooseTargetWindow,
   geometryActions,
+  hasVisibleRootWindow,
   normalizeVaultPath,
 } from "./core";
 import { patchSendSync, patchWindowClose, type SendSync } from "./bridge";
+import { getMainWindowBridge, type MainWindowBridge } from "./main-bridge";
 import type {
   BrowserWindowLike,
   ElectronBridge,
@@ -30,30 +36,6 @@ import type {
   VaultList,
   WindowRect,
 } from "./types";
-
-/** 主进程里共享的「窗口 id → 仓库路径」映射（各窗口插件实例共用） */
-const GLOBAL_KEY = "__obpluginVaultWindows";
-interface WindowRecord {
-  path: string;
-  webContentsId: number;
-}
-type GlobalWindowMap = Record<string, WindowRecord>;
-
-/** 在主进程执行、返回映射读写接口的代码（幂等，多次调用共享同一份全局对象） */
-const MAP_CODE = String.raw`(function () {
-  var KEY = ${JSON.stringify(GLOBAL_KEY)};
-  var g = globalThis;
-  if (!g[KEY]) g[KEY] = {};
-  return {
-    set: function (id, rec) { g[KEY][String(id)] = rec; return true; },
-    get: function () { return JSON.parse(JSON.stringify(g[KEY])); }
-  };
-})()`;
-
-interface MapApi {
-  set(id: number, record: WindowRecord): boolean;
-  get(): GlobalWindowMap;
-}
 
 /** 注入到控制器的依赖，便于单测；正式运行由 index.ts 组装 */
 export interface ControllerDeps {
@@ -71,32 +53,32 @@ export class VaultSwitchController {
   private switching = false;
   private readonly disposers: Array<() => void> = [];
   private readonly selfId: number;
+  private readonly selfWcId: number;
   private readonly selfPath: string;
-  private mapApi: MapApi | null = null;
+  private mainBridge: MainWindowBridge | null | undefined;
   /** 供选择器弹窗构造用 */
   readonly app: App;
 
   constructor(private readonly deps: ControllerDeps) {
     this.app = deps.app;
     const remote = deps.bridge.remote;
-    this.selfId = remote ? getCurrentWindowSafe(remote)?.id ?? -1 : -1;
+    const self = remote ? getCurrentWindowSafe(remote) : null;
+    this.selfId = self?.id ?? -1;
+    this.selfWcId = self?.webContents?.id ?? -1;
     this.selfPath = normalizeVaultPath(
       (deps.app.vault.adapter as { basePath?: string }).basePath ?? "",
     );
   }
 
-  /** 安装补丁并登记本窗口；返回是否具备桌面端能力 */
+  /** 安装补丁；返回是否具备桌面端能力 */
   install(): boolean {
     const { bridge } = this.deps;
     if (!bridge.ipcRenderer || !bridge.remote) return false;
-
-    this.registerSelfWindow();
 
     const unPatchSend = patchSendSync(bridge, (channel, args) =>
       this.onSendSync(channel, args),
     );
     if (unPatchSend) this.disposers.push(unPatchSend);
-
     this.disposers.push(patchWindowClose(() => this.switching));
 
     this.deps.log(`仓库切换已启用：窗口 ${this.selfId} → ${this.selfPath || "(未知路径)"}`);
@@ -147,58 +129,12 @@ export class VaultSwitchController {
     }
   }
 
-  /** 取得主进程映射读写接口；失败返回 null（降级到 fresh/focused 兜底） */
-  private mainMap(): MapApi | null {
-    if (this.mapApi) return this.mapApi;
+  /** 取主进程定位 helper（缓存，含失败结果） */
+  private bridgeToMain(): MainWindowBridge | null {
+    if (this.mainBridge !== undefined) return this.mainBridge;
     const remote = this.deps.bridge.remote;
-    if (!remote) return null;
-    try {
-      const vm = (remote as unknown as { require(id: string): unknown }).require("vm") as {
-        runInThisContext(code: string): unknown;
-      };
-      const api = vm.runInThisContext(MAP_CODE) as MapApi | undefined;
-      if (api && typeof api.set === "function" && typeof api.get === "function") {
-        this.mapApi = api;
-        return api;
-      }
-    } catch {
-      /* 无 vm / 主进程 hook 不可用 */
-    }
-    return null;
-  }
-
-  /** 登记「窗口 id → 仓库路径」到主进程全局表 */
-  private registerSelfWindow(): void {
-    if (this.selfId < 0 || !this.selfPath) return;
-    const map = this.mainMap();
-    if (!map) return;
-    try {
-      map.set(this.selfId, {
-        path: this.selfPath,
-        webContentsId: getCurrentWindowSafe(this.deps.bridge.remote!)?.webContents?.id ?? -1,
-      });
-    } catch (error) {
-      this.deps.log(`登记窗口映射失败：${String(error)}`);
-    }
-  }
-
-  /** 从全局映射按路径找窗口 id */
-  private findKnownWindowId(path: string): number | null {
-    const map = this.mainMap();
-    if (!map) return null;
-    try {
-      const records = map.get();
-      const target = normalizeVaultPath(path);
-      for (const [id, record] of Object.entries(records)) {
-        if (record && normalizeVaultPath(record.path ?? "") === target) {
-          const numeric = Number(id);
-          if (Number.isFinite(numeric)) return numeric;
-        }
-      }
-    } catch {
-      /* 读取失败走兜底 */
-    }
-    return null;
+    this.mainBridge = remote ? getMainWindowBridge(remote) : null;
+    return this.mainBridge;
   }
 
   /** sendSync 补丁入口：只接管 vault-open，其余原样放行 */
@@ -261,18 +197,28 @@ export class VaultSwitchController {
     return true;
   }
 
-  /** 定位「正在显示目标仓库」的已有窗口：全局映射 → 聚焦窗口兜底 */
+  /**
+   * 定位「正在显示目标仓库」的已有窗口。
+   * 主进程按 webContents 问仓库路径（最可靠，覆盖被隐藏的窗口）→ 聚焦窗口兜底。
+   */
   private findShowingWindow(
     remote: RemoteLike,
     targetPath: string,
   ): BrowserWindowLike | null {
-    const knownId = this.findKnownWindowId(targetPath);
-    if (knownId !== null && knownId !== this.selfId) {
-      const known = this.byId(remote, knownId);
-      if (known && !known.isDestroyed()) return known;
+    const helper = this.bridgeToMain();
+    if (helper) {
+      try {
+        const id = helper.findShowing(targetPath, this.selfWcId);
+        if (id >= 0 && id !== this.selfId) {
+          const win = this.byId(remote, id);
+          if (win && !win.isDestroyed()) return win;
+        }
+      } catch (error) {
+        this.deps.log(`主进程定位窗口失败：${String(error)}`);
+      }
     }
 
-    // 聚焦窗口兜底：原生 vault-open 对已打开仓库会 focus 它
+    // 兜底：原生 vault-open 对已打开仓库会 focus 它
     const focused = getFocusedWindowSafe(remote);
     if (focused && focused.id !== this.selfId && !focused.isDestroyed()) return focused;
     return null;
@@ -287,8 +233,8 @@ export class VaultSwitchController {
   }
 
   /**
-   * 接管目标窗口：等它显示出来 → 套用几何 → show + focus → 隐藏当前窗口。
-   * 全程保持 switching=true，挡住 Obsidian 的自动 window.close()。
+   * 接管目标窗口：等它显示 → 套用几何 → show + focus → 隐藏当前窗口。
+   * show 失败绝不继续隐藏当前窗口（这是「所有窗口消失」的根因）。
    */
   private takeOver(
     target: BrowserWindowLike,
@@ -296,16 +242,17 @@ export class VaultSwitchController {
     waitForShow: boolean,
   ): void {
     let settled = false;
-    const abort = (): void => {
+    const abort = (message: string): void => {
       if (settled) return;
       settled = true;
       this.switching = false;
-      this.deps.notify("目标窗口未能显示，已保留当前窗口。", 6000);
+      // 回滚：确保当前窗口仍然可见
+      this.showSelf();
+      if (message) this.deps.notify(message, 6000);
     };
 
     const finish = (): void => {
       if (settled) return;
-      // 目标窗口已销毁：绝不隐藏当前窗口，否则用户会失去唯一可见窗口
       let destroyed = false;
       try {
         destroyed = target.isDestroyed();
@@ -313,24 +260,47 @@ export class VaultSwitchController {
         destroyed = true;
       }
       if (destroyed) {
-        abort();
+        abort("目标窗口已关闭，已保留当前窗口。");
         return;
       }
-      settled = true;
 
       if (geom) applyGeometry(target, geometryActions(geom));
+
+      // show 必须成功；失败就回滚，绝不 hide 当前窗口
       try {
         target.show();
         if (!target.isFullScreen()) target.focus();
       } catch (error) {
         this.deps.log(`显示目标窗口失败：${String(error)}`);
+        abort("目标窗口无法显示了，已保留当前窗口。");
+        return;
       }
 
-      // 延迟一帧再隐藏当前窗口，确保目标窗口已经在前台，避免短暂黑屏
+      settled = true;
+      // 延迟一帧再隐藏当前窗口，确保目标窗口已在前台
       window.setTimeout(() => {
         this.hideSelf();
+        // 兜底：绝不能让所有窗口都不可见
+        const remote = this.deps.bridge.remote;
+        if (remote) {
+          try {
+            const windows = remote.BrowserWindow.getAllWindows();
+            if (!hasVisibleRootWindow(windows)) {
+              this.showSelf();
+              try {
+                target.show();
+                target.focus();
+              } catch {
+                /* 已尽力 */
+              }
+              this.deps.log("检测到无可见窗口，已恢复原窗口显示");
+            }
+          } catch (error) {
+            this.deps.log(`可见窗口兜底检查失败：${String(error)}`);
+          }
+        }
         this.switching = false;
-      }, 60);
+      }, 80);
     };
 
     if (!waitForShow) {
@@ -350,7 +320,7 @@ export class VaultSwitchController {
       }
       if (destroyed) {
         window.clearInterval(timer);
-        abort();
+        abort("目标窗口已关闭，已保留当前窗口。");
         return;
       }
       if (visible || Date.now() - started > SHOW_WAIT_TIMEOUT_MS) {
@@ -360,7 +330,7 @@ export class VaultSwitchController {
     }, SHOW_POLL_INTERVAL_MS);
   }
 
-  /** 隐藏当前窗口（用登记的 selfId 精确定位，避免切换中 getCurrentWindow 变化） */
+  /** 隐藏当前窗口（用登记的 selfId 精确定位） */
   private hideSelf(): void {
     const remote = this.deps.bridge.remote;
     if (!remote || this.selfId < 0) return;
@@ -369,6 +339,21 @@ export class VaultSwitchController {
       if (self && !self.isDestroyed()) self.hide();
     } catch (error) {
       this.deps.log(`隐藏当前窗口失败：${String(error)}`);
+    }
+  }
+
+  /** 恢复当前窗口显示（回滚用） */
+  private showSelf(): void {
+    const remote = this.deps.bridge.remote;
+    if (!remote || this.selfId < 0) return;
+    try {
+      const self = this.byId(remote, this.selfId);
+      if (self && !self.isDestroyed()) {
+        self.show();
+        self.focus();
+      }
+    } catch (error) {
+      this.deps.log(`恢复当前窗口失败：${String(error)}`);
     }
   }
 }

@@ -7,6 +7,7 @@ import {
   entryMatchesPath,
   findVaultId,
   geometryActions,
+  hasVisibleRootWindow,
   isRootWindow,
   normalizeVaultPath,
 } from "../src/features/vault-switch/core";
@@ -166,5 +167,26 @@ describe("几何接管", () => {
     ).not.toThrow();
     expect(calls).toContain("setBounds");
     expect(calls).toContain("maximize");
+  });
+});
+
+describe("hasVisibleRootWindow（无可见窗口兜底）", () => {
+  it("全部隐藏时返回 false —— 触发回滚，避免所有窗口消失", () => {
+    const a = makeWindow({ id: 1, isVisible: () => false });
+    const b = makeWindow({ id: 2, isVisible: () => false });
+    expect(hasVisibleRootWindow([a, b])).toBe(false);
+  });
+
+  it("至少一个可见根窗口时返回 true", () => {
+    const hidden = makeWindow({ id: 1, isVisible: () => false });
+    const shown = makeWindow({ id: 2, isVisible: () => true });
+    expect(hasVisibleRootWindow([hidden, shown])).toBe(true);
+  });
+
+  it("子窗口 / 已销毁窗口不算可见根窗口", () => {
+    const parent = makeWindow({ id: 1, isVisible: () => true });
+    const child = makeWindow({ id: 2, isVisible: () => true, getParentWindow: () => parent });
+    expect(hasVisibleRootWindow([child])).toBe(false);
+    expect(hasVisibleRootWindow([child], new Set([2]))).toBe(false);
   });
 });

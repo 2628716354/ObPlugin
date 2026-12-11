@@ -160,6 +160,26 @@ export function applyGeometry(win: BrowserWindowLike, actions: readonly Geometry
   }
 }
 
+/**
+ * 是否至少有一个可见的根窗口。
+ * 隐藏当前窗口前/后都要用它兜底：绝不能出现「所有窗口都不可见」的状态。
+ */
+export function hasVisibleRootWindow(
+  windows: readonly BrowserWindowLike[],
+  destroyedIds: ReadonlySet<number> = new Set(),
+): boolean {
+  return windows.some((win) => {
+    if (destroyedIds.has(win.id)) return false;
+    try {
+      if (win.isDestroyed()) return false;
+      if (!isRootWindow(win)) return false;
+      return win.isVisible();
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** 等待窗口显示完成的最大时间，超时说明窗口可能永远不显示，降级处理 */
 export const SHOW_WAIT_TIMEOUT_MS = 8000;
 /** 等待轮询间隔 */
