@@ -12,6 +12,7 @@ import {
   normalizeVaultPath,
 } from "../src/features/vault-switch/core";
 import type { BrowserWindowLike, VaultList, WindowRect } from "../src/features/vault-switch/types";
+import { MAIN_CODE } from "../src/features/vault-switch/main-bridge";
 
 function makeWindow(overrides: Partial<BrowserWindowLike> & { id: number }): BrowserWindowLike {
   const rect: WindowRect = { x: 0, y: 0, width: 800, height: 600 };
@@ -188,5 +189,20 @@ describe("hasVisibleRootWindow（无可见窗口兜底）", () => {
     const child = makeWindow({ id: 2, isVisible: () => true, getParentWindow: () => parent });
     expect(hasVisibleRootWindow([child])).toBe(false);
     expect(hasVisibleRootWindow([child], new Set([2]))).toBe(false);
+  });
+});
+
+describe("主进程定位桥代码守卫", () => {
+  it("保留多源定位所需的全部能力（字符串代码 tsc 检查不到，需守住）", () => {
+    // 主进程代码是字符串，删掉任一能力都会让定位回退到不可靠的单一来源
+    expect(MAIN_CODE).toContain("register:");
+    expect(MAIN_CODE).toContain("byPath:");
+    expect(MAIN_CODE).toContain("findShowing:");
+    expect(MAIN_CODE).toContain('ipcMain.listeners("vault")');
+    // 校验窗口存活，避免自维护表残留失效 id
+    expect(MAIN_CODE).toContain("!w.isDestroyed()");
+    // listener 数量放宽为 >=1，不能退回 ===1（版本差异会永久失效）
+    expect(MAIN_CODE).toContain("vaultListeners.length >= 1");
+    expect(MAIN_CODE).not.toContain("vaultListeners.length !== 1");
   });
 });

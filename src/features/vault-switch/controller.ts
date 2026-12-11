@@ -2,18 +2,17 @@
  * 仓库切换控制器：把纯逻辑编排成完整的「隐藏/唤回」流程。
  *
  * 流程：
- *  vault-open(path) → 调原生打开 → 定位目标窗口（主进程按仓库路径精确查找 /
- *  新窗口 / 聚焦窗口兜底）→ 把目标窗口搬到当前位置并 show + focus → 当前窗口 hide
+ *  vault-open(path) → 调原生打开 → （重试）定位目标窗口 → 几何接管 → show 目标 / hide 当前
  *
- * 关键约定（v1.40.29 修复「来回切换后定位失败 / 命令切换后全部窗口消失」）：
- *  - 定位**不能**只靠 before/after 差异 + focused：被隐藏的仓库窗口不是新窗口，
- *    且 Obsidian 对隐藏窗口只 focus 不 show，来回切换后必然失效。
- *    改用 main-bridge 在主进程逐个 webContents 问「你显示的是哪个仓库」，精确匹配。
- *  - show 目标失败必须回滚（把当前窗口重新 show），绝不能继续 hide 当前窗口，
- *    否则会出现「所有 Obsidian 窗口都消失」。
- *  - hide 当前窗口后校验至少还有一个可见窗口，否则把当前窗口恢复。
- *  - 切换期间挡住 Obsidian 弹窗自动触发的 window.close()；switching 在成功/失败/异常
- *    三条路径都要复位，绝不卡死。
+ * 关键约定（v1.40.30 修复「正常切换误报提示 / 命令切换要按两次」）：
+ *  - vault-open 刚返回时目标窗口可能还没就绪，定位做**短轮询重试**（默认 8×80ms）。
+ *    单次判定会误报「未能接管」，命令切换则表现为要按两次。
+ *  - 定位多源：主进程自维护表（窗口 id→路径）+ Obsidian vault handler + 新窗口差异 + 聚焦窗口。
+ *  - 重试耗尽仍找不到时**静默降级**（只写日志，不弹提示）：原生 vault-open 已经把仓库
+ *    打开/聚焦了，弹「未能接管」只会误导。
+ *  - show 目标失败必须回滚（把当前窗口重新 show），绝不能继续 hide 当前窗口。
+ *  - hide 后校验至少还有一个可见窗口，否则把当前窗口恢复。
+ *  - switching 在成功/失败/异常三条路径都要复位，绝不卡住 window.close。
  */
 import type { App } from "obsidian";
 import {
@@ -37,6 +36,10 @@ import type {
   WindowRect,
 } from "./types";
 
+/** 定位重试次数与间隔：覆盖 vault-open 后窗口/映射就绪的短暂延迟 */
+const LOCATE_RETRIES = 8;
+const LOCATE_INTERVAL_MS = 80;
+
 /** 注入到控制器的依赖，便于单测；正式运行由 index.ts 组装 */
 export interface ControllerDeps {
   app: App;
@@ -47,6 +50,9 @@ export interface ControllerDeps {
   log(message: string): void;
   /** 原始 sendSync（保存下来供内部调用，避免走我们自己的补丁） */
   rawSendSync: SendSync;
+  /** 定位重试参数，可注入以加速单测；默认 8×80ms */
+  locateRetries?: number;
+  locateIntervalMs?: number;
 }
 
 export class VaultSwitchController {
@@ -55,6 +61,8 @@ export class VaultSwitchController {
   private readonly selfId: number;
   private readonly selfWcId: number;
   private readonly selfPath: string;
+  private readonly locateRetries: number;
+  private readonly locateIntervalMs: number;
   private mainBridge: MainWindowBridge | null | undefined;
   /** 供选择器弹窗构造用 */
   readonly app: App;
@@ -68,12 +76,17 @@ export class VaultSwitchController {
     this.selfPath = normalizeVaultPath(
       (deps.app.vault.adapter as { basePath?: string }).basePath ?? "",
     );
+    this.locateRetries = deps.locateRetries ?? LOCATE_RETRIES;
+    this.locateIntervalMs = deps.locateIntervalMs ?? LOCATE_INTERVAL_MS;
   }
 
-  /** 安装补丁；返回是否具备桌面端能力 */
+  /** 安装补丁并登记本窗口；返回是否具备桌面端能力 */
   install(): boolean {
     const { bridge } = this.deps;
     if (!bridge.ipcRenderer || !bridge.remote) return false;
+
+    // 让主进程知道「这个窗口显示的是哪个仓库」，切回隐藏窗口时据此精确定位
+    this.bridgeToMain()?.register(this.selfId, this.selfPath);
 
     const unPatchSend = patchSendSync(bridge, (channel, args) =>
       this.onSendSync(channel, args),
@@ -146,7 +159,7 @@ export class VaultSwitchController {
     return this.switchTo(target, create === true);
   }
 
-  /** 执行一次切换；返回值直接作为 sendSync 结果回给 Obsidian */
+  /** 执行一次切换；返回值同步回给 Obsidian（sendSync 要求同步） */
   private switchTo(targetPath: string, create: boolean): unknown {
     const remote = this.deps.bridge.remote;
     if (!remote || !this.deps.bridge.ipcRenderer) return undefined;
@@ -174,32 +187,59 @@ export class VaultSwitchController {
     );
     if (result !== true) return result;
 
+    // 定位与接管放到异步流程里，期间保持 switching=true 挡住 Obsidian 的 window.close
     this.switching = true;
-
-    try {
-      const after = remote.BrowserWindow.getAllWindows();
-      const showingExisting = this.findShowingWindow(remote, targetPath);
-      const choice = chooseTargetWindow(beforeIds, after, showingExisting, this.selfId);
-
-      if (!choice) {
-        this.switching = false;
-        this.deps.notify("已打开仓库，但未能接管其窗口，当前窗口保持不变。", 6000);
-        return true;
-      }
-
-      this.takeOver(choice.window, geom, choice.fresh);
-    } catch (error) {
-      // 任何意外都不能让 switching 卡死，否则 window.close 会被永久挡住
-      this.switching = false;
-      this.deps.log(`接管窗口失败：${String(error)}`);
-      this.deps.notify("切换时发生错误，已保留当前窗口。", 6000);
-    }
+    this.locateAndTakeOver(targetPath, geom, beforeIds, 0);
     return true;
   }
 
   /**
+   * 带重试的定位 + 接管。
+   * 每次尝试多源定位；未找到就隔一小会儿再试，给窗口加载/映射更新留出时间。
+   * 重试耗尽仍找不到时静默降级（原生 vault-open 已完成切换），不弹误导提示。
+   */
+  private locateAndTakeOver(
+    targetPath: string,
+    geom: ReturnType<typeof captureGeometry> | null,
+    beforeIds: ReadonlySet<number>,
+    attempt: number,
+  ): void {
+    const remote = this.deps.bridge.remote;
+    if (!remote) {
+      this.switching = false;
+      return;
+    }
+
+    let found = false;
+    try {
+      const after = remote.BrowserWindow.getAllWindows();
+      const showingExisting = this.findShowingWindow(remote, targetPath);
+      const choice = chooseTargetWindow(beforeIds, after, showingExisting, this.selfId);
+      if (choice) {
+        found = true;
+        this.takeOver(choice.window, geom, choice.fresh);
+      }
+    } catch (error) {
+      this.deps.log(`第 ${attempt + 1} 次定位窗口失败：${String(error)}`);
+    }
+
+    if (found) return; // takeOver 内部负责复位 switching
+
+    if (attempt < this.locateRetries - 1) {
+      window.setTimeout(() => {
+        this.locateAndTakeOver(targetPath, geom, beforeIds, attempt + 1);
+      }, this.locateIntervalMs);
+      return;
+    }
+
+    // 重试耗尽：静默降级。原生 vault-open 已经打开/聚焦目标，弹提示只会误导。
+    this.deps.log(`未能接管仓库窗口，保留 Obsidian 原生切换结果：${targetPath}`);
+    this.switching = false;
+  }
+
+  /**
    * 定位「正在显示目标仓库」的已有窗口。
-   * 主进程按 webContents 问仓库路径（最可靠，覆盖被隐藏的窗口）→ 聚焦窗口兜底。
+   * 多源：主进程自维护表 → Obsidian vault handler → 聚焦窗口兜底。
    */
   private findShowingWindow(
     remote: RemoteLike,
@@ -207,6 +247,18 @@ export class VaultSwitchController {
   ): BrowserWindowLike | null {
     const helper = this.bridgeToMain();
     if (helper) {
+      // 源 1：自维护表（每个窗口 install 时写入，校验存活）
+      try {
+        const id = helper.findByPath(targetPath, this.selfId);
+        if (id >= 0 && id !== this.selfId) {
+          const win = this.byId(remote, id);
+          if (win && !win.isDestroyed()) return win;
+        }
+      } catch (error) {
+        this.deps.log(`自维护表定位失败：${String(error)}`);
+      }
+
+      // 源 2：Obsidian vault handler
       try {
         const id = helper.findShowing(targetPath, this.selfWcId);
         if (id >= 0 && id !== this.selfId) {
@@ -214,11 +266,11 @@ export class VaultSwitchController {
           if (win && !win.isDestroyed()) return win;
         }
       } catch (error) {
-        this.deps.log(`主进程定位窗口失败：${String(error)}`);
+        this.deps.log(`Obsidian 定位失败：${String(error)}`);
       }
     }
 
-    // 兜底：原生 vault-open 对已打开仓库会 focus 它
+    // 源 3：聚焦窗口兜底（原生 vault-open 对已打开仓库会 focus 它）
     const focused = getFocusedWindowSafe(remote);
     if (focused && focused.id !== this.selfId && !focused.isDestroyed()) return focused;
     return null;
@@ -246,8 +298,7 @@ export class VaultSwitchController {
       if (settled) return;
       settled = true;
       this.switching = false;
-      // 回滚：确保当前窗口仍然可见
-      this.showSelf();
+      this.showSelf(); // 回滚：确保当前窗口仍然可见
       if (message) this.deps.notify(message, 6000);
     };
 
@@ -272,12 +323,11 @@ export class VaultSwitchController {
         if (!target.isFullScreen()) target.focus();
       } catch (error) {
         this.deps.log(`显示目标窗口失败：${String(error)}`);
-        abort("目标窗口无法显示了，已保留当前窗口。");
+        abort("目标窗口无法显示，已保留当前窗口。");
         return;
       }
 
       settled = true;
-      // 延迟一帧再隐藏当前窗口，确保目标窗口已在前台
       window.setTimeout(() => {
         this.hideSelf();
         // 兜底：绝不能让所有窗口都不可见
