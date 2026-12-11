@@ -26,6 +26,10 @@ import { slashCommandSummary } from "../../features/wiki/logic/slash";
 import { AdvancedSettingsModal } from "../../features/wiki/ui/advanced-settings-modal";
 import { SlashCommandModal } from "../../features/wiki/ui/slash-command-modal";
 import { openStyleSettings } from "../../features/style-settings";
+import {
+  openVaultSwitchPicker,
+  vaultSwitchStatus,
+} from "../../features/vault-switch";
 import { SortableList } from "../ui/sortable-list";
 import { enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import type { ConflictMode } from "./config";
@@ -106,6 +110,10 @@ interface SettingsState {
   openSlashCommandSettings(): void;
   /** 打开样式设置面板 */
   openStyleSettings(): void;
+  /** 仓库快速切换的运行状态文案 */
+  vaultSwitchStatus: string;
+  /** 打开仓库选择器 */
+  openVaultSwitchPicker(): void;
   persistAcpMode(): Promise<void>;
   persistRuntime(): Promise<void>;
   refreshRuntimes(): void;
@@ -290,6 +298,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       tagsEnabled: llm.tags.enabled,
       tagsMax: llm.tags.max,
       slashSummary: slashCommandSummary(llm.slashCommands),
+      vaultSwitchStatus: vaultSwitchStatus(),
       featureItems,
       featureEnabled,
 
@@ -505,6 +514,11 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
       openStyleSettings(): void {
         openStyleSettings();
+      },
+
+      openVaultSwitchPicker(): void {
+        openVaultSwitchPicker();
+        this.vaultSwitchStatus = vaultSwitchStatus();
       },
 
       /** 启用/关闭 ACP；未安装时也允许先打开，便于进入列表安装 */
@@ -731,6 +745,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
         item.enabled = next;
         this.featureEnabled[id] = next;
         await plugin.setFeatureEnabled(id, next);
+        if (id === "vault-switch") this.vaultSwitchStatus = vaultSwitchStatus();
         new Notice(next ? `已启用「${item.name}」` : `已停用「${item.name}」`, 3000);
       },
 

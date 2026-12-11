@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyGeometry,
+  captureGeometry,
+  chooseTargetWindow,
+  chooseWindowShowingVault,
+  entryMatchesPath,
+  findVaultId,
+  geometryActions,
+  isRootWindow,
+  normalizeVaultPath,
+} from "../src/features/vault-switch/core";
+import type { BrowserWindowLike, VaultList, WindowRect } from "../src/features/vault-switch/types";
+
+function makeWindow(overrides: Partial<BrowserWindowLike> & { id: number }): BrowserWindowLike {
+  const rect: WindowRect = { x: 0, y: 0, width: 800, height: 600 };
+  return {
+    webContents: { id: overrides.id * 100 },
+    isDestroyed: () => false,
+    isVisible: () => true,
+    isMaximized: () => false,
+    isFullScreen: () => false,
+    getBounds: () => ({ ...rect }),
+    getNormalBounds: () => ({ ...rect }),
+    setBounds: () => undefined,
+    maximize: () => undefined,
+    unmaximize: () => undefined,
+    setFullScreen: () => undefined,
+    show: () => undefined,
+    hide: () => undefined,
+    focus: () => undefined,
+    getParentWindow: () => null,
+    ...overrides,
+  } as BrowserWindowLike;
+}
+
+describe("normalizeVaultPath", () => {
+  it("统一斜杠、去尾斜杠并忽略大小写", () => {
+    expect(normalizeVaultPath("D:\\Notes\\Wiki\\")).toBe("d:/notes/wiki");
+    expect(normalizeVaultPath("/home/me/wiki///")).toBe("/home/me/wiki");
+  });
+
+  it("匹配同一仓库的两种写法", () => {
+    const list: VaultList = { abc: { id: "abc", path: "D:\\Notes\\Wiki" } };
+    expect(findVaultId(list, "d:/notes/wiki/")).toBe("abc");
+    expect(entryMatchesPath(list.abc, "D:/Notes/Wiki")).toBe(true);
+  });
+
+  it("路径不同返回 null", () => {
+    const list: VaultList = { abc: { id: "abc", path: "D:\\Notes\\Wiki" } };
+    expect(findVaultId(list, "D:\\Other")).toBeNull();
+  });
+});
+
+describe("窗口判定", () => {
+  it("排除自己、子窗口与已销毁窗口", () => {
+    const parent = makeWindow({ id: 1 });
+    const child = makeWindow({ id: 2, getParentWindow: () => parent });
+    const dead = makeWindow({ id: 3, isDestroyed: () => true });
+
+    expect(isRootWindow(parent, 999)).toBe(true);
+    expect(isRootWindow(child, 999)).toBe(false);
+    expect(isRootWindow(dead, 999)).toBe(false);
+    expect(isRootWindow(parent, parent.webContents.id)).toBe(false);
+  });
+
+  it("chooseWindowShowingVault 跳过自身并命中目标", () => {
+    const self = makeWindow({ id: 1 });
+    const target = makeWindow({ id: 2 });
+    const hit = chooseWindowShowingVault(
+      [self, target],
+      self.webContents.id,
+      (w) => w.id === 2,
+    );
+    expect(hit?.id).toBe(2);
+  });
+
+  it("chooseTargetWindow 优先新窗口，其次已显示窗口", () => {
+    const self = makeWindow({ id: 1 });
+    const existing = makeWindow({ id: 2 });
+    const fresh = makeWindow({ id: 3 });
+    const before = new Set([1, 2]);
+
+    expect(chooseTargetWindow(before, [self, existing, fresh], existing, self.id)).toEqual({
+      window: fresh,
+      fresh: true,
+    });
+    expect(chooseTargetWindow(before, [self, existing], existing, self.id)).toEqual({
+      window: existing,
+      fresh: false,
+    });
+  });
+
+  it("找不到目标窗口时返回 null", () => {
+    const self = makeWindow({ id: 1 });
+    const before = new Set([1]);
+    const sameSelf = chooseTargetWindow(before, [self], self, self.id);
+    expect(sameSelf).toBeNull();
+  });
+});
+
+describe("几何接管", () => {
+  it("最大化/全屏时用还原态矩形", () => {
+    const bounds = { x: 10, y: 20, width: 1024, height: 768 };
+    const normal = { x: 30, y: 40, width: 800, height: 600 };
+    const win = makeWindow({
+      id: 1,
+      isMaximized: () => true,
+      getBounds: () => bounds,
+      getNormalBounds: () => normal,
+    });
+    expect(captureGeometry(win)).toEqual({
+      maximized: true,
+      fullscreen: false,
+      rect: normal,
+    });
+  });
+
+  it("普通状态用当前 bounds", () => {
+    const bounds = { x: 5, y: 5, width: 640, height: 480 };
+    const win = makeWindow({ id: 1, getBounds: () => bounds });
+    expect(captureGeometry(win).rect).toEqual(bounds);
+    expect(captureGeometry(win).rect).not.toBe(bounds); // 复制，不共享引用
+  });
+
+  it("最大化状态最后才 maximize，全屏最后才 setFullScreen", () => {
+    const actions = geometryActions({
+      maximized: true,
+      fullscreen: false,
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    expect(actions.map((a) => a.kind)).toEqual([
+      "unmaximize",
+      "setFullScreen",
+      "setBounds",
+      "maximize",
+    ]);
+
+    const full = geometryActions({
+      maximized: false,
+      fullscreen: true,
+      rect: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    expect(full[full.length - 1]).toMatchObject({ kind: "setFullScreen", flag: true });
+  });
+
+  it("applyGeometry 在单步抛错时继续后续动作", () => {
+    const calls: string[] = [];
+    const win = makeWindow({
+      id: 1,
+      isMaximized: () => false,
+      setBounds: () => calls.push("setBounds"),
+      maximize: () => calls.push("maximize"),
+      setFullScreen: () => {
+        calls.push("setFullScreen");
+        throw new Error("boom");
+      },
+    });
+    expect(() =>
+      applyGeometry(win, [
+        { kind: "unmaximize" },
+        { kind: "setFullScreen", flag: false },
+        { kind: "setBounds", rect: { x: 0, y: 0, width: 1, height: 1 } },
+        { kind: "maximize" },
+      ]),
+    ).not.toThrow();
+    expect(calls).toContain("setBounds");
+    expect(calls).toContain("maximize");
+  });
+});

@@ -5,6 +5,7 @@
  * - features/export：DOCX / PDF / EPUB 导出
  * - features/wiki：LLM 对话、ACP 代理与 Wiki 维护
  * - features/style-settings：兼容 CSS @settings 的外观参数面板
+ * - features/vault-switch：桌面端仓库原地切换（隐藏/唤回窗口）
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
 import { Notice, Plugin } from "obsidian";
@@ -21,12 +22,18 @@ import {
 import { exportFeature } from "./features/export";
 import { wikiFeature } from "./features/wiki";
 import { styleSettingsFeature } from "./features/style-settings";
+import { vaultSwitchFeature } from "./features/vault-switch";
 
 export default class ObPluginPlugin extends Plugin {
   // 用 normalizeSettings(null) 生成初始值，避免与 DEFAULT_SETTINGS 共享嵌套对象引用
   settings: ObPluginSettings = normalizeSettings(null);
   /** 按顺序注册的功能模块 */
-  private readonly features: FeatureModule[] = [exportFeature, wikiFeature, styleSettingsFeature];
+  private readonly features: FeatureModule[] = [
+    exportFeature,
+    wikiFeature,
+    styleSettingsFeature,
+    vaultSwitchFeature,
+  ];
   /** 已注册功能的清理句柄，停用时撤销命令、图标与面板 */
   private readonly registrations = new Map<string, FeatureRegistration>();
 
