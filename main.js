@@ -96,6 +96,10 @@ ${rR(r)}`)}return`${n.join(`
     <div class="obplugin-card-header">
       <div class="obplugin-card-head">
         <span class="obplugin-card-title">\u4ED3\u5E93\u5FEB\u901F\u5207\u6362</span>
+        <span
+          class="obplugin-help"
+          data-tip="\u4EC5\u684C\u9762\u7AEF\u53EF\u7528\uFF1B\u53C2\u4E0E\u5207\u6362\u7684\u6BCF\u4E2A\u4ED3\u5E93\u90FD\u8981\u542F\u7528\u672C\u63D2\u4EF6\u624D\u80FD\u6765\u56DE\u5207\u6362\uFF0C\u672A\u542F\u7528\u7684\u4ED3\u5E93\u8D70 Obsidian \u539F\u751F\u884C\u4E3A&#10;\u5173\u6389\u4EFB\u4E00\u4ED3\u5E93\u7A97\u53E3\u65F6\u4F1A\u8FDE\u5E26\u5173\u95ED\u5176\u5B83\u540E\u53F0\u4ED3\u5E93\u7A97\u53E3\uFF0C\u907F\u514D Obsidian \u8FDB\u7A0B\u6B8B\u7559&#10;\u5207\u6362\u5F02\u5E38\u53EF\u8FD0\u884C\u547D\u4EE4\u300C\u4ED3\u5E93\u5207\u6362\uFF1A\u590D\u5236\u8BCA\u65AD\u4FE1\u606F\u300D"
+        >?</span>
       </div>
       <div class="obplugin-card-desc">\u70B9\u51FB\u4ED3\u5E93\u5373\u53EF\u5728\u5F53\u524D\u7A97\u53E3\u4F4D\u7F6E\u5207\u6362\uFF0C\u4E0D\u91CD\u65B0\u52A0\u8F7D\uFF0C\u539F\u4ED3\u5E93\u7A97\u53E3\u4FDD\u7559</div>
     </div>
@@ -113,11 +117,6 @@ ${rR(r)}`)}return`${n.join(`
         <span class="obplugin-help" data-tip="\u4E5F\u53EF\u4EE5\u76F4\u63A5\u70B9\u51FB\u5DE6\u4E0B\u89D2\u7684\u4ED3\u5E93\u540D\uFF0C\u5728\u83DC\u5355\u91CC\u9009\u62E9\u76EE\u6807\u4ED3\u5E93&#10;\u6309\u4F4F Ctrl / Cmd \u70B9\u51FB\u4ECD\u6309 Obsidian \u539F\u751F\u65B9\u5F0F\u5728\u65B0\u7A97\u53E3\u6253\u5F00">?</span>
       </div>
       <button class="obplugin-btn" type="button" x-on:click="openVaultSwitchPicker">\u9009\u62E9\u4ED3\u5E93\u2026</button>
-    </div>
-
-    <div class="obplugin-hint">
-      \u4EC5\u684C\u9762\u7AEF\u53EF\u7528\u3002\u9700\u5728\u53C2\u4E0E\u5207\u6362\u7684\u6BCF\u4E2A\u4ED3\u5E93\u4E2D\u90FD\u542F\u7528\u672C\u63D2\u4EF6\uFF0C\u624D\u80FD\u6765\u56DE\u5207\u6362\uFF1B\u672A\u542F\u7528\u63D2\u4EF6\u7684\u4ED3\u5E93\u4F1A\u8D70 Obsidian \u539F\u751F\u884C\u4E3A\u3002<br />
-      \u5173\u6389\u4EFB\u4E00\u4ED3\u5E93\u7A97\u53E3\u65F6\u4F1A\u8FDE\u5E26\u5173\u95ED\u5176\u5B83\u540E\u53F0\u7684\u4ED3\u5E93\u7A97\u53E3\uFF08\u907F\u514D Obsidian \u8FDB\u7A0B\u6B8B\u7559\uFF09\u3002\u5207\u6362\u5F02\u5E38\u53EF\u8FD0\u884C\u547D\u4EE4\u300C\u4ED3\u5E93\u5207\u6362\uFF1A\u590D\u5236\u8BCA\u65AD\u4FE1\u606F\u300D\u3002
     </div>
   </div>`}var xr=null,ns=!1;function ah(){if(!xr||!ns){new zn.Notice("\u4ED3\u5E93\u5207\u6362\u529F\u80FD\u672A\u542F\u7528\uFF0C\u6216\u5F53\u524D\u8BBE\u5907\u4E0D\u652F\u6301\uFF08\u4EC5\u684C\u9762\u7AEF\uFF09",4e3);return}oh(xr)}function Zl(){return zn.Platform.isDesktopApp?ns?`\u5DF2\u63A5\u7BA1\u4ED3\u5E93\u5207\u6362\uFF08\u5171 ${xr?.listVaults().length??0} \u4E2A\u4ED3\u5E93\uFF09`:"\u672A\u53D6\u5F97 Electron \u80FD\u529B\uFF0C\u5207\u6362\u8D70 Obsidian \u539F\u751F\u884C\u4E3A":"\u4EC5\u684C\u9762\u7AEF\u53EF\u7528"}async function VR(){if(!xr||!ns){new zn.Notice("\u4ED3\u5E93\u5207\u6362\u529F\u80FD\u672A\u542F\u7528\uFF0C\u6CA1\u6709\u8BCA\u65AD\u4FE1\u606F",4e3);return}let e=xr.describe();try{await navigator.clipboard.writeText(e),new zn.Notice("\u4ED3\u5E93\u5207\u6362\u8BCA\u65AD\u4FE1\u606F\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F",4e3)}catch{new zn.Notice(`\u4ED3\u5E93\u5207\u6362\u8BCA\u65AD\u4FE1\u606F\uFF1A
 ${e}`,12e3)}console.warn("[obplugin] \u4ED3\u5E93\u5207\u6362\u8BCA\u65AD",e)}function WR(e){if(!zn.Platform.isDesktopApp)return{dispose:()=>{}};let t=Fb();if(!t?.ipcRenderer||!t.remote){ns=!1;let a=e.addCommand({id:"vault-switch-picker",name:"\u5FEB\u901F\u5207\u6362\u4ED3\u5E93\uFF08\u5F53\u524D\u8BBE\u5907\u4E0D\u652F\u6301\uFF09",callback:()=>ah()});return{dispose:()=>e.removeCommand(a.id)}}let n=e.manifest.version,r=new Ql({app:e.app,bridge:t,version:n,notify:(a,c)=>new zn.Notice(a,c??5e3),log:a=>console.warn(`[obplugin] \u4ED3\u5E93\u5207\u6362 v${n}`,a),rawSendSync:t.ipcRenderer.sendSync.bind(t.ipcRenderer)}),i=r.install();xr=r,ns=i;let s=e.addCommand({id:"vault-switch-picker",name:"\u5FEB\u901F\u5207\u6362\u4ED3\u5E93\uFF08\u539F\u5730\u5207\u6362\uFF09",callback:()=>oh(r)}),o=e.addCommand({id:"vault-switch-diagnose",name:"\u4ED3\u5E93\u5207\u6362\uFF1A\u590D\u5236\u8BCA\u65AD\u4FE1\u606F",callback:()=>void VR()});return{dispose:()=>{e.removeCommand(s.id),e.removeCommand(o.id),r.dispose(),xr===r&&(xr=null),ns=!1}}}var Qb={id:"vault-switch",name:"\u4ED3\u5E93\u5FEB\u901F\u5207\u6362",register:WR,settingsCard:Jb};function zR(){return`

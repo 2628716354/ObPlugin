@@ -3203,16 +3203,9 @@ button.obplugin-palette-keys:hover {
 }
 
 
-/* 仓库快速切换卡片：运行状态值与说明文字 */
+/* 仓库快速切换卡片：运行状态值 */
 .obplugin-row-value {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   text-align: right;
-}
-
-.obplugin-hint {
-  margin-top: var(--size-4-2);
-  color: var(--text-faint);
-  font-size: 11px;
-  line-height: 1.5;
 }
