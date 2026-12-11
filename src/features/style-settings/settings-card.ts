@@ -1,10 +1,12 @@
+import { capabilityGear } from "../../core/settings/capability-modal";
+
 /** 「样式设置」功能在设置面板中的卡片 */
 export function styleSettingsCard(): string {
   return `
   <div class="obplugin-card">
     <div class="obplugin-card-header">
       <div class="obplugin-card-head">
-        <span class="obplugin-card-title">样式设置</span>
+        <span class="obplugin-card-title">样式设置</span>${capabilityGear("style-settings")}
       </div>
       <div class="obplugin-card-desc">识别主题与 CSS 片段里的 @settings 注释块：颜色、字体、尺寸、开关与 body 类名都能在面板里直接调，改完立即生效。</div>
     </div>

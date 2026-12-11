@@ -1,3 +1,5 @@
+import { capabilityGear } from "../../core/settings/capability-modal";
+
 /** 「仓库快速切换」功能在设置面板中的卡片 */
 export function vaultSwitchCard(): string {
   // 长篇说明走共享悬浮提示（core/ui/tooltip.ts 统一接管页面里的 [data-tip]），
@@ -6,7 +8,7 @@ export function vaultSwitchCard(): string {
   <div class="obplugin-card">
     <div class="obplugin-card-header">
       <div class="obplugin-card-head">
-        <span class="obplugin-card-title">仓库快速切换</span>
+        <span class="obplugin-card-title">仓库快速切换</span>${capabilityGear("vault-switch")}
         <span
           class="obplugin-help"
           data-tip="仅桌面端可用；参与切换的每个仓库都要启用本插件才能来回切换，未启用的仓库走 Obsidian 原生行为&#10;关掉任一仓库窗口时会连带关闭其它后台仓库窗口，避免 Obsidian 进程残留&#10;切换异常可运行命令「仓库切换：复制诊断信息」"

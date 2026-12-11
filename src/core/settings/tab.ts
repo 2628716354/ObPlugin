@@ -32,6 +32,7 @@ import {
 } from "../../features/vault-switch";
 import { SortableList } from "../ui/sortable-list";
 import { enhanceTooltips, hideTooltip } from "../ui/tooltip";
+import { CapabilityModal } from "./capability-modal";
 import type { ConflictMode } from "./config";
 import { normalizeFeatureOrder, orderFeatures } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
@@ -110,6 +111,8 @@ interface SettingsState {
   openSlashCommandSettings(): void;
   /** 打开样式设置面板 */
   openStyleSettings(): void;
+  /** 打开该功能的命令 / 功能区图标管理弹窗 */
+  openCapabilities(featureId: string): void;
   /** 仓库快速切换的运行状态文案 */
   vaultSwitchStatus: string;
   /** 打开仓库选择器 */
@@ -241,6 +244,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
   private createState(): SettingsState {
     const plugin = this.plugin;
+    const features = this.features;
     const currentVersion = plugin.manifest.version;
     const llm = plugin.settings.llm;
     const activeApi = llm.provider === "anthropic" ? llm.anthropic : llm.openai;
@@ -514,6 +518,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
       openStyleSettings(): void {
         openStyleSettings();
+      },
+
+      /** 卡片标题旁齿轮：管理该功能的命令与功能区图标（隐藏 / 改名 / 换图标） */
+      openCapabilities(this: SettingsState, featureId: string): void {
+        const feature = features.find((item) => item.id === featureId);
+        new CapabilityModal(plugin.app, plugin, featureId, feature?.name ?? featureId).open();
       },
 
       openVaultSwitchPicker(): void {

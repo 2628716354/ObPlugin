@@ -26,12 +26,13 @@ import {
   sanitizeSettingValues,
   type StyleScheme,
 } from "../../features/style-settings/core/schemes";
+import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 19;
+export const SETTINGS_SCHEMA_VERSION = 20;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -123,6 +124,8 @@ export interface ObPluginSettings {
   disabledFeatures: string[];
   /** 插件级：功能管理菜单与设置卡片的显示顺序；未知 id 追加在末尾 */
   featureOrder: string[];
+  /** 插件级：各功能注册的命令 / 功能区图标的隐藏与改名（schema 20） */
+  capabilities: CapabilityPrefs;
   /** 「导出」工具模块的配置 */
   exportModule: ExportModuleSettings;
   /** 「LLM 对话」工具模块的配置 */
@@ -140,6 +143,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   lastCheckAt: 0,
   disabledFeatures: [],
   featureOrder: [],
+  capabilities: {},
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -388,6 +392,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
     disabledFeatures: normalizeDisabledFeatures(data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
+    capabilities: normalizeCapabilities(data.capabilities),
     exportModule: { folder, conflictMode: conflict },
     llm: {
       preset,

@@ -82,6 +82,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 发版前确认远端没领先；**发版后如有后续提交，必须单独推送两个远端**（v1.40.37 后漏推过一次）。
 - 仓库切换：隐藏窗口只能自己 show 自己；几何只做差量；show 失败绝不 hide 当前窗口。
 - 双仓库必须保持公开：检查更新 / 自更新全部走匿名 jsDelivr、Gitee raw、GitHub contents，改私有后统一 404；要私有源码就另建公开分发仓库，不要把 token 打进 `main.js`。
+- 功能的命令 / 功能区图标只能经 `FeatureHost` 注册（`main.createHost()` → `CapabilityRegistry`），不要直接 `this.addCommand` / `this.addRibbonIcon`：否则卡片齿轮里改不了，用户中途隐藏又显示后，功能的 `dispose()` 也撤不掉那一次重挂的元素。
 
 ## 4. 代码地图
 
@@ -89,12 +90,15 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 |---|---|
 | `src/main.ts` | 入口：加载设置、按 `disabledFeatures` 注册已启用功能、`setFeatureEnabled` 运行时启停、设置面板与 `checkForUpdates`（不含具体业务） |
 | `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `removeCommand`） |
+| `src/core/capabilities.ts` | 功能能力偏好纯逻辑：`capabilityKey` / `normalizeCapabilities` / `resolveCapabilityLabel` / `capabilitySummary`（不依赖 obsidian，可单测） |
+| `src/core/capability-registry.ts` | 能力登记表：`createHost()` 交给功能的 addCommand / addRibbonIcon 都经这里，按 `settings.capabilities` 决定挂不挂、叫什么、用哪个图标；支持 `apply` / `reset` / `removeCommand` / `clearFeature`，隐藏时给功能区返回脱管占位元素 |
 | `src/core/ui/tooltip.ts` | 全局悬浮提示基层组件：`attachTooltip` / `addInfoIcon` / `enhanceTooltips` / `hideTooltip`；每文档共用一个提示节点，悬停 60ms 即出、多行、越界翻转，`display` 同步显隐 |
 | `src/core/ui/clipboard.ts` | 剪贴板基层组件：`readClipboardText()`（不可用返回 `null`，与「空剪贴板」区分）、`pasteIntoTextarea()`（整段替换 + 归零滚动 + 光标回开头，空白文本不覆盖）、`addPasteButton()`（`clipboard-paste` 图标 + `attachTooltip`，成功 / 失败都有 Notice）；配色方案编辑、从 JSON 新建方案、样式导入三处共用 |
 | `src/core/ui/sortable-list.ts` | 通用拖拽排序组件：Pointer Events + transform 预览、键盘 ↑/↓ 排序、`data-sort-key` 行 + `onReorder` 回调；**监听器委托到 `document` 捕获阶段**（`capture:true`，不在手柄上逐个绑、也不用 MutationObserver，行重建无需补绑），`pointerdown` 用 `closest(handleSelector)` 认手柄、`ignoreSelector` 先排除；拖动期间只要指针在文档里就一直跟手，`setPointerCapture` 失败不能卡住 `drag`，新的 `pointerdown` 会重置没收到 `pointerup` 的陈旧状态；斜杠命令弹窗与齿轮功能菜单共用 |
-| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 19）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled`、`llm.slashCommands` 规整 |
+| `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 20）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled` / `capabilities` 规整、`llm.slashCommands` 规整 |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
-| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、齿轮浮层透明背板 + `window` 捕获关闭） |
+| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、齿轮浮层透明背板 + `window` 捕获关闭、卡片标题齿轮 `openCapabilities`） |
+| `src/core/settings/capability-modal.ts` | 卡片标题齿轮的二级弹窗：按功能列出命令 / 功能区图标，隐藏、改名、换图标（`isValidIcon` 用 `setIcon` 试画校验）立即生效，可一键恢复默认；`capabilityGear(featureId)` 生成齿轮按钮 HTML |
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/core/node.ts` | 唯一的 `getNodeRequire()` 与桌面端 Node 能力守卫 |
 | `src/core/settings/llm-fields.ts` | LLM 数值夹紧（主面板与高级弹窗共用，空串保持原值） |
@@ -179,4 +183,5 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - Wiki 需实机验证：`/init` 创建 raw/wiki/drafts/legacy 与索引、把素材放进 raw 后 `/ingest` 能批量写入页面并更新 index/log/tags.md、长笔记在状态行显示「整理片段 i/N」且不再因输出截断失败、已有页面会被 `update/append` 而不是重复创建、成功后源文件移到 `legacy/YYYY-MM/`、失败保留在 raw 且对话里能看到原文片段与失败原因、`/query` 能引用 Wiki 内容、`/lint` 先输出本地断链/空页/标签/属性链接问题，再由 AI 从整体结构出发更新页面，author 属性里的 `[[wiki 链接]]` 被自动删除、关系图谱不再出现孤立作者节点；AI 计划删除页面时会弹出清单二次确认，确认后页面被删除并重建索引；指令执行中点停止按钮能立即中断（状态行显示「正在取消…」，结果记为「已停止」并保留快照可回滚）；回滚一次带归档的 ingest 后，页面恢复且素材从 legacy 搬回 raw；关闭自动打标签后 `/ingest` 不再写 tags；改 `wikiRoot`（留空 = Vault 根目录）后路径跟着变化
 - ACP 直写 ingest 需实机验证：切到 ACP 后端后 `/ingest` 不再把笔记正文塞进提示词，状态行能看到代理读取 / 写入工具；写文件与终端命令都直接执行、不再弹窗（审计里 ingest 期间的写入标注「ingest 自动允许」）；完成后按实际文件变化列出页面，未写入任何页面时报错且源笔记留在 raw；Vault 是 Git 仓库时 ingest / lint / init 执行前后各生成一次快照，命令「回滚最近一次 Wiki 指令」能恢复页面并删除新建页面（不做 hard reset），非 Git 仓库时指令正常执行但无快照记录
 - 样式设置需实机验证：设置卡片「管理样式设置」与命令面板「打开样式设置」都能打开弹窗，「在侧边栏打开样式设置」能常驻侧栏且与弹窗同步；启用带 `@settings` 的主题 / CSS 片段后能列出分组与控件，搜索与标题折叠生效；改颜色（含 8 种格式 / alt-format / 双主题 / color-gradient）、文本、数字与滑块后主窗口立即变化、**拖动滑块期间 Obsidian 不卡顿**，重启后仍保留；`addCommand: true` 的 class-toggle 在命令面板可切换；导入 JSON / 导出 JSON 可用，导出弹窗输入框可编辑、右上角两个图标「复制 / 下载」操作的是输入框当前内容（改过的 JSON 也要能被复制 / 下载），「导出 · 分类」只在弹窗标题栏出现一次、正文不重复；「管理样式设置」打开的弹窗为单列配置（无最大化按钮）、点开时窗口立刻出现、列表随后一帧填满（不应有几百毫秒空白或整体卡顿）、颜色色块首次点击才弹出取色器（面板出现在色块下方、完整可见、即时显形，不会被弹窗裁掉；拖动饱和度 / 色相 / 透明度跟手，hex 可输入，点「确定」落盘；透明 / 非法默认色的色块也能点开）（「界面 / 内容预览」两大块默认展开、两列紧凑参数网格、双主题色明暗左右并排、描述为 ⓘ 悬浮提示（悬停立刻出、多行、不残留；下拉框右侧的 ↺ 与下拉框同一行）、搜索时平铺结果且输入框不失焦）；首页第一块「管理」显示「配置列数」下拉（默认 1 列，选 2/3/4 后下方所有配置项跟着变且重启后保持）与「管理配色方案」按钮，点开二级弹窗后分「我的方案 / 主题配色」两个 tab（各带数量，默认「我的方案」），滚动列表时顶部输入框与 tab 栏始终冻结不动、第一行完整可见不被遮住、切 tab 时输入框内容保留且弹窗宽高完全不变、条目多时正常滚动且行不挤压；行尾按钮是图标（悬浮出提示），我的方案点「修改」可改名字和 JSON 快照、保存后立刻生效（正在用的方案重新套用）；输入名字点右上角 ＋（保存当前配色）能存成我的方案、行尾出现「当前」✓，主题某一行点「应用」只切「整体配色」这一个开关、点「存为我的」把当前整套存成 JSON 方案、我的方案点「删除」需点两次确认，在别处改任一设置后「当前」标记立刻消失（不需要重开面板），主题「整体配色」下拉末尾出现「🎨 名称」、选中后整套外观（文件夹颜色 / 开关 / body class）一起还原、动任意一项后下拉回落主题选项；保存的方案落成 `<vault>/.obsidian/plugins/obplugin/style-schemes/<id>.json`（不是 data.json），在两台机器各自保存不同方案、同步后两边都能看到（这是方案换文件存储的原因）；主题下拉里 `value: null` 的分组标题行不可选中；「内容预览」卡片头部的「预览」按钮打开独立预览弹窗（只有一个滚动容器、连续滚动不卡顿，真实 Markdown 渲染，主题原生样式含标题/高亮/callout/任务/代码/表格；示例按左侧分组的原标题与序号逐条列出，点按钮不会折叠卡片），改任意颜色项后预览与主窗口同步更新，关掉主弹窗时预览弹窗一并关闭，导出的 JSON 可被重新导入；停用功能后 body 上的 `css-settings-manager`、`#css-settings-manager` style 标签与 `.style-settings-ref` 探针被清理、页面恢复原样
+- 卡片齿轮（命令 / 功能区图标管理）需实机验证：每张功能卡片标题旁有齿轮，点开列出该功能注册的命令与功能区图标；隐藏后命令面板 / 功能区立即消失，重新显示后原快捷键仍有效；改名与换图标立即生效（图标会排到功能区末尾），填了不存在的图标名会提示且不落盘；「恢复默认」清掉该功能全部覆盖；重启 Obsidian 后状态保持；停用功能再启用，命令与图标按偏好恢复且没有重复项
 - 需要端到端验证渲染链路时，可写临时脚本用 esbuild 打包后 node 运行（mock `ImageResolver` 即可，`--external:obsidian`），**用完删除，不要留在仓库**

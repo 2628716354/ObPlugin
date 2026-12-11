@@ -1,10 +1,12 @@
+import { capabilityGear } from "../../core/settings/capability-modal";
+
 /** 「导出」功能在设置面板中的卡片 */
 export function exportSettingsCard(): string {
   return `
   <div class="obplugin-card">
     <div class="obplugin-card-header">
       <div class="obplugin-card-head">
-        <span class="obplugin-card-title">导出设置</span>
+        <span class="obplugin-card-title">导出设置</span>${capabilityGear("export")}
       </div>
       <div class="obplugin-card-desc">当前包含「导出当前笔记为 DOCX / PDF / EPUB」</div>
     </div>

@@ -6,12 +6,14 @@
  * - ACP：一键下载官方独立运行时，自动复用当前密钥，无需手填参数
  * 单模型的协议、地址、采样参数仍收在「高级设置」弹窗。
  */
+import { capabilityGear } from "../../core/settings/capability-modal";
+
 export function wikiSettingsCard(): string {
   return `
   <div class="obplugin-card">
     <div class="obplugin-card-header">
       <div class="obplugin-card-head">
-        <span class="obplugin-card-title">LLM 对话</span>
+        <span class="obplugin-card-title">LLM 对话</span>${capabilityGear("wiki")}
       </div>
       <div class="obplugin-card-desc">选服务商、粘贴密钥即可使用，其余参数已用推荐值。内置 Wiki 斜杠命令，可在「全局设置 → 斜杠命令」中调整显示与顺序。</div>
     </div>

@@ -9,7 +9,9 @@
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
 import { Notice, Plugin } from "obsidian";
-import type { FeatureModule, FeatureRegistration } from "./core/feature";
+import type { FeatureHost, FeatureModule, FeatureRegistration } from "./core/feature";
+import { CapabilityRegistry, type CapabilityView } from "./core/capability-registry";
+import { normalizeCapabilityPref, type CapabilityPref } from "./core/capabilities";
 import {
   ObPluginSettingTab,
   type ObPluginSettings,
@@ -36,6 +38,18 @@ export default class ObPluginPlugin extends Plugin {
   ];
   /** 已注册功能的清理句柄，停用时撤销命令、图标与面板 */
   private readonly registrations = new Map<string, FeatureRegistration>();
+  /**
+   * 功能注册的命令 / 功能区图标登记表：按设置决定挂不挂、叫什么、用哪个图标。
+   * 设置面板里每张卡片标题旁的齿轮就是它的入口。
+   */
+  private readonly capabilities = new CapabilityRegistry(
+    {
+      addCommand: (command) => this.addCommand(command),
+      removeCommand: (commandId) => this.removeCommand(commandId),
+      addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
+    },
+    () => this.settings.capabilities,
+  );
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -84,7 +98,9 @@ export default class ObPluginPlugin extends Plugin {
 
   private registerFeature(feature: FeatureModule): void {
     if (this.registrations.has(feature.id)) return;
-    this.registrations.set(feature.id, feature.register(this));
+    // 重新启用时先清掉上一轮登记，避免同一个命令 / 图标出现两行
+    this.capabilities.clearFeature(feature.id);
+    this.registrations.set(feature.id, feature.register(this.createHost(feature.id)));
   }
 
   private unregisterFeature(feature: FeatureModule): void {
@@ -92,6 +108,68 @@ export default class ObPluginPlugin extends Plugin {
     if (!registration) return;
     registration.dispose();
     this.registrations.delete(feature.id);
+    // 功能自己 dispose 时只能撤掉「注册那一刻」的元素；用户中途改过显隐的条目由登记表兜底
+    this.capabilities.clearFeature(feature.id);
+  }
+
+  /** 交给功能的宿主：命令 / 图标一律经登记表，其它能力直接转发插件 */
+  private createHost(featureId: string): FeatureHost {
+    const plugin = this;
+    return {
+      app: plugin.app,
+      manifest: plugin.manifest,
+      // 用取值器而不是快照：loadSettings 之后设置对象会整体替换
+      get settings() {
+        return plugin.settings;
+      },
+      saveSettings: () => plugin.saveSettings(),
+      addCommand: (command) => plugin.capabilities.addCommand(featureId, command),
+      removeCommand: (commandId) => plugin.capabilities.removeCommand(featureId, commandId),
+      addRibbonIcon: (icon, title, callback) =>
+        plugin.capabilities.addRibbonIcon(featureId, icon, title, callback),
+      registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),
+      addChild: (component) => plugin.addChild(component),
+      removeChild: (component) => plugin.removeChild(component),
+    };
+  }
+
+  /** 设置面板齿轮用：某功能当前注册了哪些命令与功能区图标 */
+  listCapabilities(featureId: string): CapabilityView[] {
+    return this.capabilities.list(featureId);
+  }
+
+  /**
+   * 保存一条能力的覆盖项并立即挂载 / 撤销。
+   * `pref` 传 null 表示恢复默认（隐藏、名字、图标全部回到功能注册时的值）。
+   */
+  async setCapability(
+    featureId: string,
+    key: string,
+    pref: CapabilityPref | null,
+  ): Promise<void> {
+    const entries = { ...(this.settings.capabilities[featureId] ?? {}) };
+    const normalized = pref ? normalizeCapabilityPref(pref) : {};
+    if (Object.keys(normalized).length > 0) entries[key] = normalized;
+    else delete entries[key];
+
+    const all = { ...this.settings.capabilities };
+    if (Object.keys(entries).length > 0) all[featureId] = entries;
+    else delete all[featureId];
+    this.settings.capabilities = all;
+
+    this.capabilities.apply(featureId, key);
+    await this.saveSettings();
+  }
+
+  /** 恢复某个功能的全部默认命令与图标 */
+  async resetCapabilities(featureId: string): Promise<void> {
+    if (!this.settings.capabilities[featureId]) return;
+    const all = { ...this.settings.capabilities };
+    delete all[featureId];
+    this.settings.capabilities = all;
+
+    this.capabilities.reset(featureId);
+    await this.saveSettings();
   }
 
   async loadSettings(): Promise<void> {

@@ -69,6 +69,25 @@
   background-color: var(--background-modifier-hover);
 }
 
+/* 功能卡片标题旁的齿轮：比插件名旁的更小、默认降透明度，悬停才提亮 */
+.obplugin-card-title + .obplugin-card-gear {
+  width: 20px;
+  height: 20px;
+  opacity: 0.6;
+  transition: opacity 120ms ease;
+}
+
+.obplugin-card-title + .obplugin-card-gear:hover,
+.obplugin-card-title + .obplugin-card-gear:focus-visible {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obplugin-card-title + .obplugin-card-gear {
+    transition: none;
+  }
+}
+
 .obplugin-feature-backdrop {
   display: none;
 }
@@ -542,6 +561,48 @@
   align-items: center;
   gap: var(--size-4-2);
   margin: var(--size-4-2) 0;
+}
+
+/* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
+.obplugin-capability-modal {
+  width: min(640px, 92vw);
+}
+
+.obplugin-capability-section {
+  margin-top: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+}
+
+.obplugin-capability-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: 6px 0;
+}
+
+.obplugin-capability-row + .obplugin-capability-row {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-capability-row .obplugin-capability-name {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+.obplugin-capability-row .obplugin-capability-icon {
+  flex: 0 0 132px;
+  width: 132px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+/* 隐藏的条目压暗，一眼看出哪些不再出现在命令面板 / 功能区 */
+.obplugin-capability-row.is-hidden .obplugin-capability-name,
+.obplugin-capability-row.is-hidden .obplugin-capability-icon {
+  opacity: 0.55;
 }
 
 /* 斜杠命令管理：主卡片入口 + 二级弹窗列表 */
