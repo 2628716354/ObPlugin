@@ -3,12 +3,17 @@
  *
  * 每条改动立即生效（命令面板 / 功能区马上变化），关闭弹窗即保存完毕；
  * 命令 id 不变，隐藏后再显示，用户原先绑定的快捷键仍然有效。
+ *
+ * 说明文字只挂在每行最前面的 ⓘ 图标上：提示不压在输入框上，避免遮挡输入与列表；
+ * 图标用带预览的选择器（IconPickerModal），不再手填图标名。
  */
 import { App, Modal, Notice, setIcon } from "obsidian";
 import type ObPluginPlugin from "../../main";
 import type { CapabilityView } from "../capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "../capabilities";
-import { attachTooltip, enhanceTooltips } from "../ui/tooltip";
+import { displayIconName } from "../icons";
+import { addInfoIcon, attachTooltip, enhanceTooltips } from "../ui/tooltip";
+import { IconPickerModal } from "./icon-picker-modal";
 
 /** 卡片标题旁的齿轮按钮（静态模板，由各功能 settingsCard() 直接拼进去） */
 export function capabilityGear(featureId: string): string {
@@ -31,17 +36,13 @@ interface CapabilityRow {
   view: CapabilityView;
   el: HTMLElement;
   labelInput: HTMLInputElement;
-  /** 只有功能区图标行有 */
-  iconInput: HTMLInputElement | null;
+  /** 当前选中的图标 id；空串表示沿用默认（只有功能区图标行有） */
+  icon: string;
+  glyph: HTMLElement | null;
+  iconNameEl: HTMLElement | null;
+  iconBtn: HTMLElement | null;
   toggle: HTMLInputElement;
   toggleWrap: HTMLElement;
-}
-
-/** 图标名是否真的能渲染：Obsidian 的 setIcon 对不存在的名字静默画空白 */
-function isValidIcon(name: string): boolean {
-  const probe = document.createElement("span");
-  setIcon(probe, name);
-  return probe.innerHTML.trim().length > 0;
 }
 
 export class CapabilityModal extends Modal {
@@ -106,19 +107,32 @@ export class CapabilityModal extends Modal {
     const el = root.createDiv({ cls: "obplugin-capability-row" });
     if (view.hidden) el.addClass("is-hidden");
 
+    // 说明只挂在行首的 ⓘ 上：悬停输入框本身不再弹提示，免得挡住输入与下面的列表
+    const info = addInfoIcon(
+      el,
+      view.kind === "ribbon"
+        ? [
+            "名称：显示在功能区图标的悬浮提示里，清空即回到默认名",
+            "图标：点右侧按钮，在带预览的选择器里挑；「恢复默认图标」回到原始图标",
+          ]
+        : ["名称：显示在命令面板里，清空即回到默认名"],
+    );
+    if (info) el.prepend(info);
+
     const labelInput = el.createEl("input", {
       cls: "obplugin-input obplugin-capability-name",
       attr: { type: "text" },
     });
     labelInput.value = view.label;
     labelInput.placeholder = view.defaultLabel;
-    attachTooltip(labelInput, "显示名：命令出现在命令面板，图标出现在悬浮提示；清空即回到默认名");
 
-    const iconInput = view.kind === "ribbon" ? el.createEl("input", { cls: "obplugin-input obplugin-capability-icon", attr: { type: "text" } }) : null;
-    if (iconInput) {
-      iconInput.value = view.icon;
-      iconInput.placeholder = view.defaultIcon;
-      attachTooltip(iconInput, "Obsidian 内置图标名，例如 message-square、file-text、palette；清空即回到默认图标");
+    let iconBtn: HTMLElement | null = null;
+    let glyph: HTMLElement | null = null;
+    let iconNameEl: HTMLElement | null = null;
+    if (view.kind === "ribbon") {
+      iconBtn = el.createEl("button", { cls: "obplugin-icon-select", attr: { type: "button" } });
+      glyph = iconBtn.createSpan({ cls: "obplugin-icon-select-glyph" });
+      iconNameEl = iconBtn.createSpan({ cls: "obplugin-icon-select-name" });
     }
 
     const toggleWrap = el.createEl("label", { cls: "obplugin-switch" });
@@ -127,22 +141,41 @@ export class CapabilityModal extends Modal {
     toggleWrap.createEl("span", { cls: "obplugin-slider" });
     attachTooltip(toggleWrap, view.hidden ? "点击显示" : "点击隐藏");
 
-    const row: CapabilityRow = { view, el, labelInput, iconInput, toggle, toggleWrap };
+    const row: CapabilityRow = {
+      view,
+      el,
+      labelInput,
+      // 与默认值同名（lucide- 前缀差异不算改动）时按「未改」处理
+      icon: displayIconName(view.icon) === displayIconName(view.defaultIcon) ? "" : view.icon,
+      glyph,
+      iconNameEl,
+      iconBtn,
+      toggle,
+      toggleWrap,
+    };
     this.rows.push(row);
+    this.refreshIcon(row);
 
     labelInput.addEventListener("change", () => void this.commit(row));
     toggle.addEventListener("change", () => void this.commit(row));
-    if (iconInput) {
-      iconInput.addEventListener("change", () => {
-        const value = iconInput.value.trim();
-        if (value && value !== view.defaultIcon && !isValidIcon(value)) {
-          new Notice(`未找到图标「${value}」，请填写 Obsidian 内置图标名（如 message-square）`, 6000);
-          iconInput.value = view.icon;
-          return;
-        }
+    iconBtn?.addEventListener("click", () => {
+      new IconPickerModal(this.app, row.icon || view.defaultIcon, view.defaultIcon, (picked) => {
+        row.icon = picked ?? "";
+        this.refreshIcon(row);
         void this.commit(row);
-      });
-    }
+      }).open();
+    });
+  }
+
+  /** 按钮上的实时预览：图标 + 名字，跟选择器里的格子一致 */
+  private refreshIcon(row: CapabilityRow): void {
+    if (!row.glyph || !row.iconNameEl || !row.iconBtn) return;
+    const icon = row.icon || row.view.defaultIcon;
+    row.glyph.empty();
+    // 用 Obsidian 的 setIcon 画真实图标，避免自己维护一份图标表
+    setIcon(row.glyph, icon);
+    row.iconNameEl.setText(displayIconName(icon));
+    attachTooltip(row.iconBtn, ["点击选择图标", `当前：${displayIconName(icon)}`]);
   }
 
   /** 把一行当前值写回设置（只存与默认值不同的部分），并立即重挂载 */
@@ -151,12 +184,13 @@ export class CapabilityModal extends Modal {
     // 清空等于「用默认名」：把输入框也显示回默认值，避免让人以为存了个空名字
     if (!label) row.labelInput.value = row.view.defaultLabel;
 
-    const icon = row.iconInput?.value.trim() ?? "";
     const pref: CapabilityPref = {};
     if (!row.toggle.checked) pref.hidden = true;
     const effectiveLabel = row.labelInput.value.trim();
     if (effectiveLabel && effectiveLabel !== row.view.defaultLabel) pref.label = effectiveLabel;
-    if (icon && icon !== row.view.defaultIcon) pref.icon = icon;
+    if (row.icon && displayIconName(row.icon) !== displayIconName(row.view.defaultIcon)) {
+      pref.icon = row.icon;
+    }
 
     const normalized = normalizeCapabilityPref(pref);
     const empty = Object.keys(normalized).length === 0;

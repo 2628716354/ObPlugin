@@ -11,6 +11,11 @@ import {
   type CapabilityPrefs,
 } from "../src/core/capabilities";
 import { CapabilityRegistry } from "../src/core/capability-registry";
+import {
+  displayIconName,
+  filterIconChoices,
+  normalizeIconChoices,
+} from "../src/core/icons";
 
 /** 极简功能区元素替身：只关心 remove() 是否被调用 */
 class FakeEl {
@@ -117,6 +122,36 @@ describe("能力偏好 · 纯逻辑", () => {
         { kind: "ribbon", hidden: false },
       ]),
     ).toBe("命令 2 · 图标 1（隐藏 1）");
+  });
+});
+
+describe("图标选择器 · 纯逻辑", () => {
+  it("按展示名去重，保留 Obsidian 给出的顺序", () => {
+    expect(normalizeIconChoices(["lucide-message-square", "message-square", " file ", ""])).toEqual([
+      { id: "lucide-message-square", name: "message-square" },
+      { id: "file", name: "file" },
+    ]);
+    expect(displayIconName("lucide-palette")).toBe("palette");
+    expect(displayIconName("palette")).toBe("palette");
+  });
+
+  it("关键词按空格分词全部命中，大小写不敏感，可限制条数", () => {
+    const choices = normalizeIconChoices([
+      "message-square",
+      "message-circle",
+      "file-text",
+      "palette",
+    ]);
+    expect(filterIconChoices(choices, "MESSAGE").map((item) => item.name)).toEqual([
+      "message-square",
+      "message-circle",
+    ]);
+    expect(filterIconChoices(choices, "message square").map((item) => item.name)).toEqual([
+      "message-square",
+    ]);
+    expect(filterIconChoices(choices, "").length).toBe(4);
+    expect(filterIconChoices(choices, "", 2).length).toBe(2);
+    expect(filterIconChoices(choices, "不存在的图标")).toEqual([]);
   });
 });
 

@@ -98,7 +98,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 20）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled` / `capabilities` 规整、`llm.slashCommands` 规整 |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
 | `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、齿轮浮层透明背板 + `window` 捕获关闭、卡片标题齿轮 `openCapabilities`） |
-| `src/core/settings/capability-modal.ts` | 卡片标题齿轮的二级弹窗：按功能列出命令 / 功能区图标，隐藏、改名、换图标（`isValidIcon` 用 `setIcon` 试画校验）立即生效，可一键恢复默认；`capabilityGear(featureId)` 生成齿轮按钮 HTML |
+| `src/core/settings/capability-modal.ts` | 卡片标题齿轮的二级弹窗：按功能列出命令 / 功能区图标，隐藏、改名、换图标立即生效，可一键恢复默认；`capabilityGear(featureId)` 生成齿轮按钮 HTML。说明文字只挂在行首 ⓘ 上，图标走带预览的选择器 |
+| `src/core/icons.ts` | 图标清单纯逻辑（可单测）：`normalizeIconChoices` 按去掉 `lucide-` 的展示名去重、`filterIconChoices` 空格分词全部命中的过滤 + 240 条上限、`displayIconName` |
+| `src/core/settings/icon-picker-modal.ts` | 图标选择器：`getIconIds()` 网格预览（真实图标 + 名字）、搜索、回车选第一个、当前项高亮、「恢复默认图标」；选中回传原始 id |
 | `src/core/config.ts` | 仓库地址、Release 附件清单等全局常量（settings / updater 共用） |
 | `src/core/node.ts` | 唯一的 `getNodeRequire()` 与桌面端 Node 能力守卫 |
 | `src/core/settings/llm-fields.ts` | LLM 数值夹紧（主面板与高级弹窗共用，空串保持原值） |
