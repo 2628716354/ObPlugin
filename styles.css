@@ -426,7 +426,7 @@
   color: var(--text-faint);
   font-size: 10px;
   line-height: 1;
-  cursor: help;
+  cursor: pointer;
   user-select: none;
   transition: color 0.15s ease, border-color 0.15s ease;
 }
@@ -566,6 +566,45 @@
 /* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
 .obplugin-capability-modal {
   width: min(640px, 92vw);
+  height: min(620px, 84vh);
+  max-height: none;
+}
+
+/* 弹窗内容自己不滚动：顶部说明与右上角「恢复默认」固定，只有下面的列表滚 */
+.obplugin-capability-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.obplugin-capability-root {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.obplugin-capability-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: var(--size-4-2);
+}
+
+.obplugin-capability-head .obplugin-advanced-note {
+  flex: 1 1 auto;
+}
+
+.obplugin-capability-restore {
+  flex: 0 0 auto;
+  margin-top: -2px;
+}
+
+.obplugin-capability-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
 }
 
 .obplugin-capability-section {
@@ -637,12 +676,32 @@
   max-height: none;
 }
 
+/* 标题与搜索行冻结：滚动发生在网格内部 */
+.obplugin-icon-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .obplugin-icon-picker {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--size-4-2);
   min-height: 0;
+}
+
+.obplugin-icon-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-icon-head .obplugin-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .obplugin-icon-grid {
@@ -693,11 +752,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.obplugin-icon-footer {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .obplugin-icon-empty {
@@ -2751,7 +2805,7 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   align-items: center;
   margin-left: 5px;
   color: var(--text-faint);
-  cursor: help;
+  cursor: pointer;
   vertical-align: middle;
 }
 .obplugin-setting-info:hover { color: var(--text-accent); }

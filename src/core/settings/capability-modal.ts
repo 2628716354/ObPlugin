@@ -72,7 +72,7 @@ export class CapabilityModal extends Modal {
     this.contentEl.empty();
     this.rows.length = 0;
 
-    const root = this.contentEl.createDiv({ cls: "obplugin-advanced" });
+    const root = this.contentEl.createDiv({ cls: "obplugin-advanced obplugin-capability-root" });
     const views = this.plugin.listCapabilities(this.featureId);
     if (views.length === 0) {
       root.createEl("p", {
@@ -82,19 +82,26 @@ export class CapabilityModal extends Modal {
       return;
     }
 
-    root.createEl("p", {
+    // 说明与「恢复默认」固定在顶部（只有下面的列表滚动），右上角只放一个图标按钮
+    const head = root.createDiv({ cls: "obplugin-capability-head" });
+    head.createEl("p", {
       cls: "obplugin-advanced-note",
       text: "隐藏后立即从命令面板 / 功能区移除；改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
     });
+    const restore = head.createEl("button", {
+      cls: "obplugin-icon-btn obplugin-capability-restore",
+      attr: { type: "button" },
+    });
+    setIcon(restore, "rotate-ccw");
+    attachTooltip(restore, "恢复默认：清掉该功能的隐藏 / 改名 / 换图标");
+    restore.addEventListener("click", () => void this.reset());
 
+    const list = root.createDiv({ cls: "obplugin-capability-list" });
     const commands = views.filter((view) => view.kind === "command");
     const ribbons = views.filter((view) => view.kind === "ribbon");
-    if (commands.length > 0) this.buildSection(root, "命令面板", commands);
-    if (ribbons.length > 0) this.buildSection(root, "功能区图标", ribbons);
+    if (commands.length > 0) this.buildSection(list, "命令面板", commands);
+    if (ribbons.length > 0) this.buildSection(list, "功能区图标", ribbons);
 
-    const actions = root.createDiv({ cls: "obplugin-slash-pref-actions" });
-    const reset = actions.createEl("button", { text: "恢复默认" });
-    reset.addEventListener("click", () => void this.reset());
     enhanceTooltips(this.contentEl);
   }
 

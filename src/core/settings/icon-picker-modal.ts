@@ -32,24 +32,27 @@ export class IconPickerModal extends Modal {
     this.titleEl.setText("选择图标");
 
     const root = this.contentEl.createDiv({ cls: "obplugin-icon-picker" });
-    const search = root.createEl("input", {
+    // 搜索框与「恢复默认」固定在顶部，只有下面的图标网格滚动
+    const head = root.createDiv({ cls: "obplugin-icon-head" });
+    const search = head.createEl("input", {
       cls: "obplugin-input",
       attr: { type: "text", placeholder: "搜索图标名，例如 message、file、palette" },
     });
     attachTooltip(search, "按名字过滤；回车直接选中第一个");
     search.focus();
 
-    this.gridEl = root.createDiv({ cls: "obplugin-icon-grid" });
-
-    const footer = root.createDiv({ cls: "obplugin-icon-footer" });
-    const reset = footer.createEl("button", {
-      cls: "obplugin-btn obplugin-btn--secondary",
-      text: `恢复默认图标（${displayIconName(this.defaultIcon)}）`,
+    const restore = head.createEl("button", {
+      cls: "obplugin-icon-btn",
+      attr: { type: "button" },
     });
-    reset.addEventListener("click", () => {
+    setIcon(restore, "rotate-ccw");
+    attachTooltip(restore, `恢复默认图标（${displayIconName(this.defaultIcon)}）`);
+    restore.addEventListener("click", () => {
       this.onPick(null);
       this.close();
     });
+
+    this.gridEl = root.createDiv({ cls: "obplugin-icon-grid" });
 
     const apply = (): void => this.renderGrid(search.value);
     search.addEventListener("input", apply);
