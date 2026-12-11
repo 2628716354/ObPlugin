@@ -1073,6 +1073,16 @@
   transform: translateY(1px);
 }
 
+/* 安装 / 卸载进行中：图标按钮禁用时不要再有悬停高亮 */
+.obplugin-icon-btn:disabled,
+.obplugin-icon-btn:disabled:hover {
+  color: var(--text-faint);
+  background: transparent;
+  border-color: transparent;
+  cursor: default;
+  transform: none;
+}
+
 /* 状态行 */
 .obplugin-status {
   display: flex;

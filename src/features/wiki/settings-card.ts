@@ -169,19 +169,31 @@ export function wikiSettingsCard(): string {
           x-on:click="installClaude"
         >安装</button>
         <button
-          class="obplugin-btn obplugin-btn--small"
+          class="obplugin-icon-btn"
           type="button"
+          data-tip="测试连接（握手一次）"
           x-show="claudeInstalled"
           x-bind:disabled="runtimeBusy"
           x-on:click="testClaude"
-        >测试</button>
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/>
+          </svg>
+          <span class="obplugin-sr-only">测试连接</span>
+        </button>
         <button
-          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          class="obplugin-icon-btn"
           type="button"
+          data-tip="卸载运行时"
           x-show="claudeInstalled"
           x-bind:disabled="runtimeBusy"
           x-on:click="uninstallClaude"
-        >卸载</button>
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
+          </svg>
+          <span class="obplugin-sr-only">卸载</span>
+        </button>
       </span>
     </div>
 
@@ -225,19 +237,31 @@ export function wikiSettingsCard(): string {
           x-on:click="installDsh"
         >安装</button>
         <button
-          class="obplugin-btn obplugin-btn--small"
+          class="obplugin-icon-btn"
           type="button"
+          data-tip="测试连接（握手一次）"
           x-show="dshInstalled"
           x-bind:disabled="runtimeBusy"
           x-on:click="testDsh"
-        >测试</button>
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/>
+          </svg>
+          <span class="obplugin-sr-only">测试连接</span>
+        </button>
         <button
-          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          class="obplugin-icon-btn"
           type="button"
+          data-tip="卸载运行时"
           x-show="dshManaged"
           x-bind:disabled="runtimeBusy"
           x-on:click="uninstallDsh"
-        >卸载</button>
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
+          </svg>
+          <span class="obplugin-sr-only">卸载</span>
+        </button>
       </span>
     </div>
 

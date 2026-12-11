@@ -48,6 +48,8 @@ interface DocTip {
   detach: (() => void) | null;
   /** 委托监听是否已经挂到这个文档 */
   bound: boolean;
+  /** 最近一次指针移动的时刻：用来区分「用户主动悬停」和「元素正好长在指针下面」 */
+  lastMove: number;
 }
 
 const bindings = new WeakMap<HTMLElement, Binding>();
@@ -56,7 +58,7 @@ const docs = new Map<Document, DocTip>();
 function stateFor(doc: Document): DocTip {
   let state = docs.get(doc);
   if (!state) {
-    state = { el: null, timer: 0, anchor: null, detach: null, bound: false };
+    state = { el: null, timer: 0, anchor: null, detach: null, bound: false, lastMove: 0 };
     docs.set(doc, state);
   }
   return state;
@@ -76,9 +78,6 @@ function isEmpty(content: TooltipContent): boolean {
 function resolveContent(content: TooltipContentSource): TooltipContent {
   return typeof content === "function" ? content() : content;
 }
-
-/** 绑定后多久内不自动弹出（指针没动过却刚好压在新元素上的情况） */
-const MOUNT_GRACE = 300;
 
 /** 先挂上去再量尺寸，然后定位：优先下方，放不下翻到上方，水平方向夹在视口内。 */
 function ensureTip(doc: Document): HTMLElement {
@@ -184,9 +183,9 @@ function enter(el: HTMLElement, fromPointer = true): void {
   state.anchor = el;
   state.timer = winOf(doc).setTimeout(() => {
     state.timer = 0;
-    // 面板刚渲染完时，新元素可能正好压在静止不动的指针下，浏览器会补发一个 pointerover：
-    // 那不是「用户主动悬停」，不要自动弹提示（键盘聚焦不受此限）
-    if (fromPointer && Date.now() - binding.createdAt < MOUNT_GRACE) return;
+    // 元素是刚渲染出来的、指针之后又没动过：浏览器补发的 pointerover 不算「用户主动悬停」
+    // （键盘 focusin 不受此限，走 fromPointer=false）
+    if (fromPointer && state.lastMove < binding.createdAt) return;
     show(el);
   }, binding.delay);
 }
@@ -196,6 +195,9 @@ function bindDelegates(doc: Document, state: DocTip): void {
   if (state.bound) return;
   state.bound = true;
 
+  doc.addEventListener("pointermove", () => {
+    stateFor(doc).lastMove = Date.now();
+  }, true);
   doc.addEventListener("pointerover", (event) => {
     const el = bindingTarget(event.target);
     if (el) enter(el);
