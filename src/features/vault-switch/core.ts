@@ -144,17 +144,29 @@ export function bringToFront(win: BrowserWindowLike): void {
   }
 }
 
-/** 采集当前窗口几何；最大化/全屏时用还原态矩形，避免把放大后的尺寸套给目标窗口 */
+/**
+ * 采集当前窗口几何。
+ *  - `rect`：还原态矩形（最大化/全屏时取 `getNormalBounds()`），套给目标窗口用；
+ *  - `view`：此刻屏幕上实际占的矩形（`getBounds()`），只用来判断「两个窗口看起来是不是一样」。
+ *    两条都要留：两个窗口都最大化时还原态矩形往往不同（各自记着自己的还原尺寸），
+ *    但屏幕上的观感完全一样，只比 `rect` 会误判成「需要搬动」。
+ */
 export function captureGeometry(win: BrowserWindowLike): Geometry {
   const maximized = win.isMaximized();
   const fullscreen = win.isFullScreen();
+  let view: WindowRect;
   let rect: WindowRect;
+  try {
+    view = win.getBounds();
+  } catch {
+    view = { x: 0, y: 0, width: 0, height: 0 };
+  }
   try {
     rect = maximized || fullscreen ? win.getNormalBounds() : win.getBounds();
   } catch {
-    rect = win.getBounds();
+    rect = view;
   }
-  return { maximized, fullscreen, rect: { ...rect } };
+  return { maximized, fullscreen, rect: { ...rect }, view: { ...view } };
 }
 
 /**
@@ -170,20 +182,41 @@ export interface GeometryAction {
   flag?: boolean;
 }
 
-export function geometryActions(geom: Geometry): GeometryAction[] {
+/** 矩形是否实质相同（差 2px 内算相同，避免 DPI 取整导致无意义搬动） */
+export function rectsEqual(a: WindowRect, b: WindowRect, tolerance = 2): boolean {
+  return (
+    Math.abs(a.x - b.x) <= tolerance &&
+    Math.abs(a.y - b.y) <= tolerance &&
+    Math.abs(a.width - b.width) <= tolerance &&
+    Math.abs(a.height - b.height) <= tolerance
+  );
+}
+
+/**
+ * 只生成**必要**的几何动作；目标窗口的观感已经一致时返回空数组。
+ *
+ * 这里是「切换时闪烁抖动」的修复（v1.40.36）：旧实现无条件走
+ * `unmaximize → setFullScreen(false) → setBounds → maximize`，即使两个窗口都最大化、
+ * 位置一模一样也照走一遍。Electron 这几个调用在主进程是**异步**的，`show()` 往往在
+ * 它们生效之前就返回，于是窗口先按旧尺寸闪一下、再被缩放/移动到位 —— 用户看到的就是抖动。
+ * 两个窗口都最大化（最常见场景）时现在什么都不做，直接 show，视觉上是一次干净的切换。
+ */
+export function planGeometry(current: Geometry, target: Geometry): GeometryAction[] {
+  const currentView = current.view ?? current.rect;
+  const targetView = target.view ?? target.rect;
+  const sameState =
+    current.maximized === target.maximized && current.fullscreen === target.fullscreen;
+  if (sameState && rectsEqual(currentView, targetView)) return [];
+
   const actions: GeometryAction[] = [];
-
-  // 先归一化目标窗口自身的状态，避免它原本最大化/全屏时 setBounds 不生效
-  actions.push({ kind: "unmaximize" });
-  actions.push({ kind: "setFullScreen", flag: false });
-  actions.push({ kind: "setBounds", rect: { ...geom.rect } });
-
-  if (geom.maximized) {
-    actions.push({ kind: "maximize" });
-  } else if (geom.fullscreen) {
-    actions.push({ kind: "setFullScreen", flag: true });
+  // 先归一化目标窗口自身的状态，否则 setBounds 对最大化/全屏窗口不生效
+  if (current.maximized) actions.push({ kind: "unmaximize" });
+  if (current.fullscreen) actions.push({ kind: "setFullScreen", flag: false });
+  if (!rectsEqual(current.rect, target.rect)) {
+    actions.push({ kind: "setBounds", rect: { ...target.rect } });
   }
-
+  if (target.maximized) actions.push({ kind: "maximize" });
+  else if (target.fullscreen) actions.push({ kind: "setFullScreen", flag: true });
   return actions;
 }
 

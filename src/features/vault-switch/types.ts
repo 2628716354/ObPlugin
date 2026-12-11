@@ -17,7 +17,10 @@ export interface WindowRect {
 export interface Geometry {
   maximized: boolean;
   fullscreen: boolean;
+  /** 还原态矩形：最大化/全屏时也有效，用于套给目标窗口 */
   rect: WindowRect;
+  /** 实际显示矩形（getBounds）。只用于判断「两个窗口看起来是否一致」，可比可缺 */
+  view?: WindowRect;
 }
 
 /** 一个 Electron BrowserWindow 的最小接口 */

@@ -34,11 +34,11 @@ import {
   applyGeometry,
   bringToFront,
   captureGeometry,
-  geometryActions,
   hasVisibleRootWindow,
   hiddenRootWindowIds,
   moveVaultLast,
   normalizeVaultPath,
+  planGeometry,
 } from "./core";
 import { patchSendSync, patchWindowClose, type SendSync } from "./bridge";
 import {
@@ -60,6 +60,8 @@ const TAKE_ACK_TIMEOUT_MS = 2200;
 const SHOW_TIMEOUT_MS = 1500;
 /** hide 自己之前留一点时间，让目标窗口先真正显示 */
 const HIDE_DELAY_MS = 90;
+/** 改完窗口尺寸后等窗口管理器落定的时间（这些调用在主进程是异步的） */
+const GEOMETRY_SETTLE_MS = 70;
 /** 收到 close-all 后延迟多久执行（留出「刷新而非关闭」的反悔窗口） */
 const CLOSE_ALL_DELAY_MS = 2500;
 /** hello 心跳间隔：隐藏窗口的定时器会被节流到 1s，这里宽松些即可 */
@@ -82,6 +84,7 @@ export interface ControllerDeps {
   locateIntervalMs?: number;
   askTimeoutMs?: number;
   takeAckTimeoutMs?: number;
+  geometrySettleMs?: number;
   /** 插件版本：写进日志与诊断，用来一眼分辨「旧窗口/旧实例」还是新 bug */
   version?: string;
 }
@@ -114,6 +117,7 @@ export class VaultSwitchController {
   private readonly locateIntervalMs: number;
   private readonly askTimeoutMs: number;
   private readonly takeAckTimeoutMs: number;
+  private readonly geometrySettleMs: number;
   private readonly version: string;
   /** 供选择器弹窗构造用 */
   readonly app: App;
@@ -129,6 +133,7 @@ export class VaultSwitchController {
     this.locateIntervalMs = deps.locateIntervalMs ?? LOCATE_INTERVAL_MS;
     this.askTimeoutMs = deps.askTimeoutMs ?? ASK_TIMEOUT_MS;
     this.takeAckTimeoutMs = deps.takeAckTimeoutMs ?? TAKE_ACK_TIMEOUT_MS;
+    this.geometrySettleMs = deps.geometrySettleMs ?? GEOMETRY_SETTLE_MS;
     this.version = deps.version ?? "?";
   }
 
@@ -491,7 +496,14 @@ export class VaultSwitchController {
   private async showFromHere(target: BrowserWindowLike, geom: Geometry | null): Promise<boolean> {
     try {
       if (target.isDestroyed()) return false;
-      if (geom) applyGeometry(target, geometryActions(geom));
+      if (geom) {
+        const actions = planGeometry(captureGeometry(target), geom);
+        if (actions.length) {
+          applyGeometry(target, actions);
+          await delay(this.geometrySettleMs);
+        }
+      }
+      if (this.disposed) return false;
       bringToFront(target);
     } catch (error) {
       this.deps.log(`显示目标窗口失败：${String(error)}`);
@@ -551,8 +563,15 @@ export class VaultSwitchController {
   /**
    * 别的窗口请我显示自己。
    * 这里是「隐藏窗口能被唤回」的核心：只有窗口自己能可靠地 show 自己。
+   *
+   * 几何只做**必要**的调整（`planGeometry`）：两个窗口都最大化、位置一样时一条动作都不下发，
+   * 避免 unmaximize → setBounds → maximize 那串异步窗口操作让窗口先闪一下再跳到位。
    */
   private serveTake(msg: Extract<SwitchMessage, { t: "take" }>): void {
+    void this.applyTake(msg);
+  }
+
+  private async applyTake(msg: Extract<SwitchMessage, { t: "take" }>): Promise<void> {
     if (!this.selfPath) return;
     if (normalizeVaultPath(msg.path) !== this.selfPath) return;
     const remote = this.deps.bridge.remote;
@@ -560,7 +579,16 @@ export class VaultSwitchController {
     let ok = false;
     if (self) {
       try {
-        if (msg.geometry) applyGeometry(self, geometryActions(msg.geometry));
+        if (msg.geometry) {
+          const actions = planGeometry(captureGeometry(self), msg.geometry);
+          if (actions.length) {
+            applyGeometry(self, actions);
+            // 这些调用在主进程是异步的：show 往往早于 resize 生效，会看到「旧尺寸闪一下再跳位」。
+            // 等它落定再显示，观感才是一次干净的切换。
+            await delay(this.geometrySettleMs);
+          }
+        }
+        if (this.disposed) return;
         bringToFront(self);
         ok = self.isVisible();
       } catch (error) {

@@ -6,13 +6,14 @@ import {
   captureGeometry,
   entryMatchesPath,
   findVaultId,
-  geometryActions,
   hasVisibleRootWindow,
   hiddenRootWindowIds,
   isRootWindow,
   moveVaultLast,
   normalizeVaultPath,
   orderVaultsForPicker,
+  planGeometry,
+  rectsEqual,
 } from "../src/features/vault-switch/core";
 import { CHANNEL_NAME, openChannel, parseMessage } from "../src/features/vault-switch/channel";
 import type { BrowserWindowLike, VaultList, WindowRect } from "../src/features/vault-switch/types";
@@ -163,20 +164,20 @@ describe("bringToFront", () => {
 });
 
 describe("几何接管", () => {
-  it("最大化/全屏时用还原态矩形", () => {
-    const bounds = { x: 10, y: 20, width: 1024, height: 768 };
-    const normal = { x: 30, y: 40, width: 800, height: 600 };
+  const normal = { x: 30, y: 40, width: 800, height: 600 };
+  const maxed = { x: -7, y: -7, width: 1722, height: 1034 };
+
+  it("最大化/全屏时 rect 用还原态，view 记录实际显示矩形", () => {
     const win = makeWindow({
       id: 1,
       isMaximized: () => true,
-      getBounds: () => bounds,
+      getBounds: () => maxed,
       getNormalBounds: () => normal,
     });
-    expect(captureGeometry(win)).toEqual({
-      maximized: true,
-      fullscreen: false,
-      rect: normal,
-    });
+    const geom = captureGeometry(win);
+    expect(geom.maximized).toBe(true);
+    expect(geom.rect).toEqual(normal); // 套给目标窗口用
+    expect(geom.view).toEqual(maxed); // 判断「看起来是否一致」用
   });
 
   it("普通状态用当前 bounds", () => {
@@ -186,25 +187,59 @@ describe("几何接管", () => {
     expect(captureGeometry(win).rect).not.toBe(bounds); // 复制，不共享引用
   });
 
-  it("最大化状态最后才 maximize，全屏最后才 setFullScreen", () => {
-    const actions = geometryActions({
-      maximized: true,
-      fullscreen: false,
-      rect: { x: 0, y: 0, width: 100, height: 100 },
-    });
-    expect(actions.map((a) => a.kind)).toEqual([
-      "unmaximize",
-      "setFullScreen",
-      "setBounds",
-      "maximize",
-    ]);
+  it("两个窗口都最大化且位置一致 → 不做任何动作（切换不闪烁的关键）", () => {
+    // 两份还原态矩形不同（各记各的），但屏幕上都是同一个最大化窗口
+    const current = { maximized: true, fullscreen: false, rect: normal, view: maxed };
+    const target = { maximized: true, fullscreen: false, rect: { x: 0, y: 0, width: 1200, height: 900 }, view: maxed };
+    expect(planGeometry(current, target)).toEqual([]);
+  });
 
-    const full = geometryActions({
-      maximized: false,
-      fullscreen: true,
-      rect: { x: 0, y: 0, width: 100, height: 100 },
-    });
-    expect(full[full.length - 1]).toMatchObject({ kind: "setFullScreen", flag: true });
+  it("两个窗口都全屏也不做动作", () => {
+    const current = { maximized: false, fullscreen: true, rect: normal, view: maxed };
+    expect(planGeometry(current, { ...current })).toEqual([]);
+  });
+
+  it("位置不同才搬：普通态只 setBounds，不折腾最大化", () => {
+    const current = { maximized: false, fullscreen: false, rect: normal, view: normal };
+    const target = { maximized: false, fullscreen: false, rect: { x: 500, y: 600, width: 1200, height: 900 }, view: { x: 500, y: 600, width: 1200, height: 900 } };
+    expect(planGeometry(current, target)).toEqual([
+      { kind: "setBounds", rect: { x: 500, y: 600, width: 1200, height: 900 } },
+    ]);
+  });
+
+  it("目标最大化而当前不是：先摆还原态再 maximize", () => {
+    const current = { maximized: false, fullscreen: false, rect: normal, view: normal };
+    const wanted = { x: 500, y: 300, width: 1200, height: 900 };
+    const target = { maximized: true, fullscreen: false, rect: wanted, view: maxed };
+    expect(planGeometry(current, target)).toEqual([
+      { kind: "setBounds", rect: wanted },
+      { kind: "maximize" },
+    ]);
+  });
+
+  it("还原态矩形已一致时不再无谓 setBounds", () => {
+    const current = { maximized: false, fullscreen: false, rect: normal, view: normal };
+    const target = { maximized: true, fullscreen: false, rect: normal, view: maxed };
+    expect(planGeometry(current, target).map((a) => a.kind)).toEqual(["maximize"]);
+  });
+
+  it("目标全屏：最后才 setFullScreen（设置全屏会覆盖 bounds）", () => {
+    const current = { maximized: false, fullscreen: false, rect: normal, view: normal };
+    const target = { maximized: false, fullscreen: true, rect: normal, view: maxed };
+    const actions = planGeometry(current, target);
+    expect(actions[actions.length - 1]).toMatchObject({ kind: "setFullScreen", flag: true });
+  });
+
+  it("当前最大化、目标普通：先 unmaximize 再 setBounds", () => {
+    const current = { maximized: true, fullscreen: false, rect: normal, view: maxed };
+    const target = { maximized: false, fullscreen: false, rect: { x: 100, y: 100, width: 900, height: 700 }, view: { x: 100, y: 100, width: 900, height: 700 } };
+    expect(planGeometry(current, target).map((a) => a.kind)).toEqual(["unmaximize", "setBounds"]);
+  });
+
+  it("rectsEqual 容忍 2px 内的 DPI 取整误差", () => {
+    const a = { x: 0, y: 0, width: 100, height: 100 };
+    expect(rectsEqual(a, { x: 2, y: -2, width: 102, height: 98 })).toBe(true);
+    expect(rectsEqual(a, { x: 5, y: 0, width: 100, height: 100 })).toBe(false);
   });
 
   it("applyGeometry 在单步抛错时继续后续动作", () => {
