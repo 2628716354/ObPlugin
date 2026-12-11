@@ -48,6 +48,19 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 轮询到 `conclusion` 为 `success` / `failure` 即可，不要按固定秒数 sleep 等待。
 
+## PowerShell 5 传 JSON 不要用 `curl.exe -d '{"..."}'`
+
+**现象**：在 PowerShell 5 里 `curl.exe -d '{"description":"","homepage":""}'` 会被原生参数传递剥掉引号，GitHub API 返回 `Problems parsing JSON`；`Set-Content -Encoding utf8NoBOM` 也不可用（那是 PowerShell 7 的枚举，PS5 只有 `UTF8` 且带 BOM）。
+
+**正确做法**：调 GitHub API 优先用 `Invoke-RestMethod`，把 JSON 作为 `-Body` 字符串、认证放 `-Headers`：
+
+```powershell
+$headers = @{ Authorization = "Bearer $token"; Accept = "application/vnd.github+json"; "User-Agent" = "obplugin" }
+Invoke-RestMethod -Method Patch -Uri 'https://api.github.com/repos/...' -Headers $headers -Body '{"description":"","homepage":""}' -ContentType 'application/json'
+```
+
+确需 `curl.exe` 时把 JSON 写到临时文件（用 .NET `[IO.File]::WriteAllText(..., New-Object Text.UTF8Encoding($false))` 写无 BOM），再 `--data-binary "@文件"`。
+
 ## 发版前先 commit，发版后若有改动要手动补推
 
 - `scripts/release.mjs` 预检要求**工作区干净**，所以改完代码必须先 `git add && git commit`，再 `npm run release -- --bump patch`；直接发版会被拒。

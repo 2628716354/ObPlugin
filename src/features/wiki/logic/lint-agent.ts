@@ -345,11 +345,14 @@ export function parseLintPlan(
     if (!path) throw new Error(`页面路径不合法：${rawPath}`);
     if (seen.has(path)) throw new Error(`页面路径重复：${path}`);
     seen.add(path);
+    const content = typeof page.content === "string" ? page.content : "";
+    // 空正文会直接把原页面清空：宁可本批失败，也不能静默覆盖
+    if (!content.trim()) throw new Error(`页面内容为空，拒绝覆盖：${path}`);
     pages.push({
       path,
       title:
         (typeof page.title === "string" ? page.title.trim() : "") || titleFromPath(path),
-      content: typeof page.content === "string" ? page.content : "",
+      content,
       tags: normalizeTags(page.tags, maxTags),
     });
   }

@@ -3,6 +3,7 @@
 > 由 `AGENTS.md` 第 2 节拆出（2026-12-11），保留原始表述。
 > 维护规则：改发版脚本 / 网络回退逻辑的同一提交必须同步更新本文和 AGENTS.md 摘要。
 
+- **检查更新依赖仓库公开**：四个版本源与自更新下载全部是匿名请求（jsDelivr、Gitee raw、GitHub contents/Releases），仓库改私有后会统一 404，不会静默降级。若必须私有源码，另建公开分发仓库（只放 `main.js` / `manifest.json` / `styles.css`）并把 `src/core/config.ts` 指向它；不要在 `main.js` 里硬编码 token（可被解包提取），也不要把「私有仓库 + jsDelivr」当可用组合。
 - **发版前工作区必须干净**：`scripts/release.mjs` 预检会拒绝脏工作区，所以改完代码先 `git add && git commit`，再 `npm run release -- --bump patch`。
 - **发版后如有后续提交，必须手动推两个远端**：发版脚本只在发版那一刻推送。`v1.40.37` 之后做的文档提交留在本地，用户在 Gitee 上找不到新文件；补推命令 `git push origin main && git push github main`。
 - **CI 查询**：本机 `gh` 不可用，用 `.gh-token` + `curl https://api.github.com/repos/2628716354/ObPlugin/actions/runs?per_page=1` 读 `status/conclusion`，轮询到非空即可（详见 `docs/tooling-notes.md`）。

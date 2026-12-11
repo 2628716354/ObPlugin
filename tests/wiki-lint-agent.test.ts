@@ -171,4 +171,15 @@ describe("Wiki 全局体检结果解析", () => {
     ).toThrow(/只能删除已存在的 Wiki 页面/);
     expect(() => parseLintPlan("not json", "AWiki", 5, [])).toThrow(/不是合法 JSON/);
   });
+
+  it("拒绝空正文，避免把原页面清空", () => {
+    expect(() =>
+      parseLintPlan(
+        '{"pages":[{"path":"AWiki/wiki/ai/agent.md","content":"   "}]}',
+        "AWiki",
+        5,
+        ["AWiki/wiki/ai/agent.md"],
+      ),
+    ).toThrow(/页面内容为空/);
+  });
 });
