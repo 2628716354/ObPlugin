@@ -21,7 +21,6 @@ export function capabilityGear(featureId: string): string {
         <button
           class="obplugin-gear obplugin-card-gear"
           type="button"
-          data-tip="管理命令与图标"
           data-feature-id="${featureId}"
           x-on:click="openCapabilities('${featureId}')"
         >
@@ -54,8 +53,6 @@ export class CapabilityModal extends Modal {
     private readonly plugin: ObPluginPlugin,
     private readonly featureId: string,
     private readonly featureName: string,
-    /** 每次改动 / 恢复默认后回调，用来刷新卡片齿轮上的「命令 N · 图标 M」提示 */
-    private readonly onChange?: () => void,
   ) {
     super(app);
   }
@@ -205,7 +202,6 @@ export class CapabilityModal extends Modal {
       await this.plugin.setCapability(this.featureId, row.view.key, empty ? null : normalized);
       row.el.toggleClass("is-hidden", !row.toggle.checked);
       attachTooltip(row.toggleWrap, row.toggle.checked ? "点击隐藏" : "点击显示");
-      this.onChange?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(`保存失败：${message}`, 8000);
@@ -216,7 +212,6 @@ export class CapabilityModal extends Modal {
     try {
       await this.plugin.resetCapabilities(this.featureId);
       new Notice("已恢复默认命令与图标", 3000);
-      this.onChange?.();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       new Notice(`恢复默认失败：${message}`, 8000);

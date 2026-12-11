@@ -19,6 +19,9 @@ import { setIcon } from "obsidian";
 
 export type TooltipContent = string | string[];
 
+/** 惰性内容：每次要显示时才求值（数量、状态这类会变的文案用它，避免先算后过期） */
+export type TooltipContentSource = TooltipContent | (() => TooltipContent);
+
 export interface TooltipOptions {
   /** 悬停多久后出现，默认 60ms（给快速划过一串图标留缓冲） */
   delay?: number;
@@ -31,8 +34,10 @@ const TIP_ID = "obplugin-shared-tooltip";
 const TIP_ATTR = "data-obplugin-tip";
 
 interface Binding {
-  content: TooltipContent;
+  content: TooltipContentSource;
   delay: number;
+  /** 绑定时刻：刚插入的元素正好落在静止指针下时，浏览器会补一个 pointerover，借此抑制「自动弹出」 */
+  createdAt: number;
 }
 
 interface DocTip {
@@ -66,6 +71,14 @@ function isEmpty(content: TooltipContent): boolean {
     ? content.every((line) => !line.trim())
     : !content.trim();
 }
+
+/** 惰性内容在这里求值；返回空串 / 全空行视为无内容 */
+function resolveContent(content: TooltipContentSource): TooltipContent {
+  return typeof content === "function" ? content() : content;
+}
+
+/** 绑定后多久内不自动弹出（指针没动过却刚好压在新元素上的情况） */
+const MOUNT_GRACE = 300;
 
 /** 先挂上去再量尺寸，然后定位：优先下方，放不下翻到上方，水平方向夹在视口内。 */
 function ensureTip(doc: Document): HTMLElement {
@@ -122,11 +135,13 @@ function clearTimer(doc: Document, state: DocTip): void {
 
 function show(anchor: HTMLElement): void {
   const binding = bindings.get(anchor);
-  if (!binding || !anchor.isConnected || isEmpty(binding.content)) return;
+  if (!binding || !anchor.isConnected) return;
+  const content = resolveContent(binding.content);
+  if (isEmpty(content)) return;
   const doc = anchor.ownerDocument;
   const state = stateFor(doc);
   const el = ensureTip(doc);
-  fill(el, binding.content);
+  fill(el, content);
   state.anchor = anchor;
   place(el, anchor);
   bindGlobal(doc, state);
@@ -158,7 +173,7 @@ function bindingTarget(target: unknown): HTMLElement | null {
   return el && bindings.has(el) ? el : null;
 }
 
-function enter(el: HTMLElement): void {
+function enter(el: HTMLElement, fromPointer = true): void {
   const binding = bindings.get(el);
   if (!binding) return;
   const doc = el.ownerDocument;
@@ -169,6 +184,9 @@ function enter(el: HTMLElement): void {
   state.anchor = el;
   state.timer = winOf(doc).setTimeout(() => {
     state.timer = 0;
+    // 面板刚渲染完时，新元素可能正好压在静止不动的指针下，浏览器会补发一个 pointerover：
+    // 那不是「用户主动悬停」，不要自动弹提示（键盘聚焦不受此限）
+    if (fromPointer && Date.now() - binding.createdAt < MOUNT_GRACE) return;
     show(el);
   }, binding.delay);
 }
@@ -199,7 +217,7 @@ function bindDelegates(doc: Document, state: DocTip): void {
   }, true);
   doc.addEventListener("focusin", (event) => {
     const el = bindingTarget(event.target);
-    if (el) enter(el);
+    if (el) enter(el, false);
   }, true);
   doc.addEventListener("focusout", (event) => {
     if (bindingTarget(event.target) === stateFor(doc).anchor) hideTooltip(doc);
@@ -228,10 +246,11 @@ export function hideTooltip(doc?: Document): void {
  */
 export function attachTooltip(
   el: HTMLElement,
-  content: TooltipContent,
+  content: TooltipContentSource,
   options: TooltipOptions = {},
 ): void {
-  if (isEmpty(content)) return;
+  // 惰性内容不能在这里求值（可能依赖稍后才就绪的状态），空判断留到 show()
+  if (typeof content !== "function" && isEmpty(content)) return;
   const delay = options.delay ?? SHOW_DELAY;
   const doc = el.ownerDocument;
   const state = stateFor(doc);
@@ -243,13 +262,18 @@ export function attachTooltip(
     existing.content = content;
     existing.delay = delay;
     if (state.anchor === el && state.el && state.el.style.display !== "none") {
-      fill(state.el, content);
-      place(state.el, el);
+      const resolved = resolveContent(content);
+      if (isEmpty(resolved)) {
+        hideTooltip(doc);
+      } else {
+        fill(state.el, resolved);
+        place(state.el, el);
+      }
     }
     return;
   }
 
-  bindings.set(el, { content, delay });
+  bindings.set(el, { content, delay, createdAt: Date.now() });
   el.setAttribute(TIP_ATTR, "1");
   el.setAttribute("aria-describedby", TIP_ID);
 }

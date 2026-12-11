@@ -21,8 +21,9 @@ function escapeAttr(value: string): string {
 }
 
 export function featureCardHeader(options: FeatureCardHeaderOptions): string {
+  // 用真实换行而不是 &#10;：属性值里的 `&#10;` 会被当成字面文本显示出来
   const help = options.help?.length
-    ? `<span class="obplugin-help" data-tip="${escapeAttr(options.help.join("&#10;"))}">?</span>`
+    ? `<span class="obplugin-help" data-tip="${escapeAttr(options.help.join("\n"))}">?</span>`
     : "";
   return `
     <div class="obplugin-card-header">
