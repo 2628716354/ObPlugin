@@ -81,6 +81,8 @@ export interface ControllerDeps {
   locateIntervalMs?: number;
   askTimeoutMs?: number;
   takeAckTimeoutMs?: number;
+  /** 插件版本：写进日志与诊断，用来一眼分辨「旧窗口/旧实例」还是新 bug */
+  version?: string;
 }
 
 function newNonce(): string {
@@ -109,6 +111,7 @@ export class VaultSwitchController {
   private readonly locateIntervalMs: number;
   private readonly askTimeoutMs: number;
   private readonly takeAckTimeoutMs: number;
+  private readonly version: string;
   /** 供选择器弹窗构造用 */
   readonly app: App;
 
@@ -123,6 +126,7 @@ export class VaultSwitchController {
     this.locateIntervalMs = deps.locateIntervalMs ?? LOCATE_INTERVAL_MS;
     this.askTimeoutMs = deps.askTimeoutMs ?? ASK_TIMEOUT_MS;
     this.takeAckTimeoutMs = deps.takeAckTimeoutMs ?? TAKE_ACK_TIMEOUT_MS;
+    this.version = deps.version ?? "?";
   }
 
   /** 安装补丁、开会话通道并向其它窗口登记自己；返回是否具备桌面端能力 */
@@ -156,7 +160,9 @@ export class VaultSwitchController {
       this.deps.log("窗口间通道不可用，定位只能靠新窗口 / 隐藏窗口兜底");
     }
 
-    this.deps.log(`仓库切换已启用：窗口 ${this.selfId} → ${this.selfPath || "(未知路径)"}`);
+    this.deps.log(
+      `仓库切换已启用 v${this.version}：窗口 ${this.selfId} → ${this.selfPath || "(未知路径)"}`,
+    );
     return true;
   }
 
@@ -197,6 +203,7 @@ export class VaultSwitchController {
   describe(): string {
     const remote = this.deps.bridge.remote;
     const lines: string[] = [
+      `版本=${this.version}`,
       `窗口 id=${this.selfId} wc=${this.selfWcId}`,
       `自身路径=${this.selfPath || "(未知)"}`,
       `通道=${this.channel ? "可用" : "不可用"}`,

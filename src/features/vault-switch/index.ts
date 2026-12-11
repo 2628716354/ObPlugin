@@ -72,12 +72,15 @@ function register(plugin: FeatureHost): FeatureRegistration {
     };
   }
 
+  const version = plugin.manifest.version;
   const instance = new VaultSwitchController({
     app: plugin.app,
     bridge,
+    version,
     notify: (message, duration) => new Notice(message, duration ?? 5000),
-    // 用 warn 而非 debug：Chromium 控制台默认过滤 debug，诊断日志要能看到
-    log: (message) => console.warn("[obplugin] 仓库切换", message),
+    // 用 warn 而非 debug：Chromium 控制台默认过滤 debug，诊断日志要能看到。
+    // 带版本号：多窗口各自跑一份插件实例，靠它一眼分辨是旧窗口/旧实例还是新 bug。
+    log: (message) => console.warn(`[obplugin] 仓库切换 v${version}`, message),
     // 保存原始 sendSync：控制器内部调 vault-open / vault-list 时走它，避免被自己的补丁重入
     rawSendSync: bridge.ipcRenderer.sendSync.bind(bridge.ipcRenderer),
   });
