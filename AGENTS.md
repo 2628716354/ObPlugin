@@ -82,7 +82,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 发版前确认远端没领先；**发版后如有后续提交，必须单独推送两个远端**（v1.40.37 后漏推过一次）。
 - 仓库切换：隐藏窗口只能自己 show 自己；几何只做差量；show 失败绝不 hide 当前窗口。
 - 双仓库必须保持公开：检查更新 / 自更新全部走匿名 jsDelivr、Gitee raw、GitHub contents，改私有后统一 404；要私有源码就另建公开分发仓库，不要把 token 打进 `main.js`。
-- 功能的命令 / 功能区图标只能经 `FeatureHost` 注册（`main.createHost()` → `CapabilityRegistry`），不要直接 `this.addCommand` / `this.addRibbonIcon`：否则卡片齿轮里改不了，用户中途隐藏又显示后，功能的 `dispose()` 也撤不掉那一次重挂的元素。
+- 功能的命令 / 功能区图标只能经 `FeatureHost` 注册（`main.createHost()` → `CapabilityRegistry`），不要直接 `this.addCommand` / `this.addRibbonIcon`：否则卡片齿轮里改不了，用户中途隐藏又显示后，功能的 `dispose()` 也撤不掉那一次重挂的元素。另注意 `Plugin.addCommand` 会**就地**给命令 id / name 加前缀，`removeCommand` 只接受未加前缀的 id —— 撤销用原始 id、重挂传副本（细节见 `docs/conventions-notes.md`）。
 
 ## 4. 代码地图
 

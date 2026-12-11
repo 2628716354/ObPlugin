@@ -20,19 +20,29 @@ class FakeEl {
   }
 }
 
-/** 宿主替身：记录命令与图标的挂载状态 */
+/** 宿主替身：记录命令与图标的挂载状态，并复刻 Obsidian 的前缀行为 */
 class FakeHost {
   readonly commands = new Map<string, { id: string; name: string }>();
   readonly ribbons: { icon: string; title: string; el: FakeEl }[] = [];
 
   addCommand(command: { id: string; name: string }): { id: string; name: string } {
-    // 与 Obsidian 一致：同 id 再注册是替换，不是追加
+    // 与 Obsidian 真实实现一致：**就地**给 id / name 加前缀，再按完整 id 存
+    command.id = `obplugin:${command.id}`;
+    command.name = `★ ObPlugin: ${command.name}`;
     this.commands.set(command.id, command);
     return command;
   }
 
   removeCommand(id: string): void {
-    this.commands.delete(id);
+    // 只接受未加前缀的 id（加过前缀的会删掉一个不存在的命令）
+    this.commands.delete(`obplugin:${id}`);
+  }
+
+  /** 当前挂载的命令名（去掉插件名前缀），用来断言没有重复前缀 / 重复行 */
+  names(): string[] {
+    return [...this.commands.values()].map((command) =>
+      command.name.replace("★ ObPlugin: ", ""),
+    );
   }
 
   addRibbonIcon(icon: string, title: string): HTMLElement {
@@ -116,7 +126,7 @@ describe("能力登记表 · 挂载与撤销", () => {
     registry.addCommand("export", { id: "a", name: "命令 A" });
     registry.addRibbonIcon("export", "message-square", "LLM 对话", () => undefined);
 
-    expect(host.commands.get("a")?.name).toBe("命令 A");
+    expect(host.names()).toEqual(["命令 A"]);
     expect(host.ribbons).toHaveLength(1);
     expect(registry.list("export")).toHaveLength(2);
   });
@@ -124,15 +134,43 @@ describe("能力登记表 · 挂载与撤销", () => {
   it("隐藏后不挂载，恢复后重新挂上（命令 id 不变）", () => {
     const { host, registry, prefs } = makeRegistry({});
     registry.addCommand("wiki", { id: "open-llm-chat", name: "打开面板" });
-    expect(host.commands.has("open-llm-chat")).toBe(true);
+    expect(host.names()).toEqual(["打开面板"]);
 
     prefs.wiki = { "command:open-llm-chat": { hidden: true } };
     registry.apply("wiki", "command:open-llm-chat");
-    expect(host.commands.has("open-llm-chat")).toBe(false);
+    expect(host.names()).toEqual([]);
 
     prefs.wiki = {};
     registry.apply("wiki", "command:open-llm-chat");
-    expect(host.commands.get("open-llm-chat")?.name).toBe("打开面板");
+    expect(host.names()).toEqual(["打开面板"]);
+  });
+
+  it("反复隐藏 / 显示不会留下重复命令，名字也只加一层前缀", () => {
+    const { host, registry, prefs } = makeRegistry({});
+    registry.addCommand("vault-switch", { id: "vault-switch-picker", name: "快速切换仓库" });
+
+    for (let round = 0; round < 3; round += 1) {
+      prefs["vault-switch"] = { "command:vault-switch-picker": { hidden: true } };
+      registry.apply("vault-switch", "command:vault-switch-picker");
+      prefs["vault-switch"] = {};
+      registry.apply("vault-switch", "command:vault-switch-picker");
+    }
+
+    expect(host.names()).toEqual(["快速切换仓库"]);
+    expect([...host.commands.keys()]).toEqual(["obplugin:vault-switch-picker"]);
+  });
+
+  it("改名后再隐藏 / 显示，仍然按未加前缀的 id 撤销", () => {
+    const { host, registry, prefs } = makeRegistry({});
+    registry.addCommand("export", { id: "docx", name: "导出 DOCX" });
+
+    prefs.export = { "command:docx": { label: "导出 Word" } };
+    registry.apply("export", "command:docx");
+    expect(host.names()).toEqual(["导出 Word"]);
+
+    prefs.export = { "command:docx": { label: "导出 Word", hidden: true } };
+    registry.apply("export", "command:docx");
+    expect(host.names()).toEqual([]);
   });
 
   it("改名会按新名字重挂，隐藏时返回值仍是可 remove 的占位元素", () => {
@@ -165,20 +203,20 @@ describe("能力登记表 · 挂载与撤销", () => {
       export: { "command:docx": { hidden: true, label: "改名了" } },
     });
     registry.addCommand("export", { id: "docx", name: "导出 DOCX" });
-    expect(host.commands.has("docx")).toBe(false);
+    expect(host.names()).toEqual([]);
 
     delete prefs.export;
     registry.reset("export");
-    expect(host.commands.get("docx")?.name).toBe("导出 DOCX");
+    expect(host.names()).toEqual(["导出 DOCX"]);
   });
 
   it("功能主动撤销命令时登记行一起消失，不会再被「显示」复活", () => {
     const { host, registry } = makeRegistry({});
     registry.addCommand("style-settings", { id: "toggle", name: "切换样式" });
-    expect(host.commands.has("toggle")).toBe(true);
+    expect(host.names()).toEqual(["切换样式"]);
 
     registry.removeCommand("style-settings", "toggle");
-    expect(host.commands.has("toggle")).toBe(false);
+    expect(host.names()).toEqual([]);
     expect(registry.list("style-settings")).toEqual([]);
   });
 
@@ -196,6 +234,5 @@ describe("能力登记表 · 挂载与撤销", () => {
     registry.clearFeature("wiki");
     expect(host.commands.size).toBe(0);
     expect(host.ribbons.every((ribbon) => ribbon.el.removed)).toBe(true);
-    expect(registry.list("wiki")).toEqual([]);
-  });
+    expect(registry.list("wiki")).toEqual([]);  });
 });

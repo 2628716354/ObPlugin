@@ -47,6 +47,13 @@ interface Entry {
   defaultIcon: string;
   /** 命令的原始定义（含 checkCallback），改名时只覆盖 name */
   command?: Command;
+  /**
+   * 命令的**未加前缀** id。
+   * Obsidian 的 `Plugin.addCommand` 会就地改写传入对象的 id / name（加上 `obplugin:` 与
+   * `★ ObPlugin: ` 前缀），而 `Plugin.removeCommand` 只接受没加前缀的 id，
+   * 所以这里必须自己记住原始 id，并且永远传副本进去。
+   */
+  commandId?: string;
   /** 功能区图标的点击回调 */
   callback?: (event: MouseEvent) => unknown;
   element: HTMLElement | null;
@@ -73,6 +80,7 @@ export class CapabilityRegistry {
       defaultLabel: command.name,
       defaultIcon: "",
       command,
+      commandId: command.id,
     });
     return entry.command ?? command;
   }
@@ -176,9 +184,12 @@ export class CapabilityRegistry {
 
     const label = resolveCapabilityLabel(pref, entry.defaultLabel);
     if (entry.kind === "command" && entry.command) {
-      // 名字没改就复用原对象，避免无意义的拷贝
-      const command = label === entry.command.name ? entry.command : { ...entry.command, name: label };
-      this.host.addCommand(command);
+      // 必须传副本：addCommand 会就地往 id / name 上加前缀，改坏我们留着的原始定义
+      this.host.addCommand({
+        ...entry.command,
+        id: entry.commandId ?? entry.command.id,
+        name: label,
+      });
     } else if (entry.kind === "ribbon" && entry.callback) {
       entry.element = this.host.addRibbonIcon(
         resolveCapabilityIcon(pref, entry.defaultIcon),
@@ -192,7 +203,8 @@ export class CapabilityRegistry {
   private unmount(entry: Entry): void {
     if (!entry.mounted) return;
     if (entry.kind === "command" && entry.command) {
-      this.host.removeCommand(entry.command.id);
+      // removeCommand 只接受未加前缀的 id；用被改写过的 id 会删掉一个不存在的命令
+      this.host.removeCommand(entry.commandId ?? entry.command.id);
     } else {
       entry.element?.remove();
       entry.element = null;
