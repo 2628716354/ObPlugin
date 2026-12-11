@@ -200,6 +200,9 @@ describe("主进程定位桥代码守卫", () => {
     expect(MAIN_CODE).toContain("vaultsJson:");
     expect(MAIN_CODE).toContain("findShowingById:");
     expect(MAIN_CODE).toContain("pathForWc:");
+    // 主进程 vm 里没有裸 require，必须走 process.mainModule.require（否则 helper 恒为 null）
+    expect(MAIN_CODE).toContain("process.mainModule.require.bind(process.mainModule)");
+    expect(MAIN_CODE).toContain('req("electron")');
     expect(MAIN_CODE).toContain('ipcMain.listeners("vault")');
     expect(MAIN_CODE).toContain('ipcMain.listeners("vault-list")');
     // 按 vault id 定位（不是路径字符串），这是重启后能正确切的关键

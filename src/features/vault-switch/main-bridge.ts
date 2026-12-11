@@ -33,12 +33,16 @@ export interface MainWindowBridge {
  * 幂等：globalThis 上的表只建一次，多次 runInThisContext 共享同一份。
  */
 export const MAIN_CODE = String.raw`(function () {
+  // vm.runInThisContext 在主进程执行，那里没有裸 require；
+  // 必须走 process.mainModule.require（Same Window 插件验证过的写法）。
+  var req = (typeof process !== "undefined" && process.mainModule && process.mainModule.require)
+    ? process.mainModule.require.bind(process.mainModule)
+    : null;
+  if (!req) return null;
   var electron = null;
-  try { electron = require("electron"); } catch (e) {}
+  try { electron = req("electron"); } catch (e) {}
   var ipcMain = (electron && electron.ipcMain);
   var BrowserWindow = (electron && electron.BrowserWindow);
-  if (!ipcMain && typeof globalThis !== "undefined" && globalThis.ipcMain) ipcMain = globalThis.ipcMain;
-  if (!BrowserWindow && typeof globalThis !== "undefined" && globalThis.BrowserWindow) BrowserWindow = globalThis.BrowserWindow;
   if (!ipcMain || !BrowserWindow) return null;
 
   var vaultListeners = ipcMain.listeners("vault");

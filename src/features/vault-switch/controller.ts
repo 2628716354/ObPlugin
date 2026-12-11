@@ -95,7 +95,9 @@ export class VaultSwitchController {
     if (!bridge.ipcRenderer || !bridge.remote) return false;
 
     // 让主进程知道「这个窗口显示的是哪个仓库」，切回隐藏窗口时据此精确定位
-    this.bridgeToMain()?.register(this.selfId, this.selfPath);
+    const main = this.bridgeToMain();
+    if (main) main.register(this.selfId, this.selfPath);
+    else this.deps.log("警告：未取得主进程 helper，窗口定位将只能靠新窗口/聚焦兜底");
 
     const unPatchSend = patchSendSync(bridge, (channel, args) =>
       this.onSendSync(channel, args),
