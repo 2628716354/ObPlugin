@@ -6,7 +6,6 @@
  */
 import { Notice, TFile, TFolder } from "obsidian";
 import type { TAbstractFile } from "obsidian";
-import { Packer } from "docx";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { prepareSaveExport, writeSavePlan } from "../../core/save";
 import type { SavePlan } from "../../core/save";
@@ -92,13 +91,7 @@ function exportNote(plugin: FeatureHost, file: TFile): Promise<boolean> {
     extension: "docx",
     filterName: "Word 文档",
     title: "导出为内嵌图片 DOCX",
-    render: async (tree, resolver) => {
-      const { doc, missing } = await buildDocument(tree, resolver, file.basename);
-      // 打包为 docx 二进制（图片已全部内嵌进包体）
-      const blob = await Packer.toBlob(doc);
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      return { bytes, missing };
-    },
+    render: (tree, resolver) => buildDocument(tree, resolver, file.basename),
   });
 }
 

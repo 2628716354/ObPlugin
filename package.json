@@ -34,7 +34,6 @@
   "dependencies": {
     "@alpinejs/csp": "^3.17.5",
     "alpinejs": "^3.17.5",
-    "docx": "^9.0.0",
     "fflate": "^0.8.3",
     "remark": "^15.0.1",
     "remark-gfm": "^4.0.0"
