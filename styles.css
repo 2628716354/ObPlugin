@@ -1091,6 +1091,17 @@
   border-color: var(--background-modifier-border);
 }
 
+/* 危险动作（删除 / 卸载）：常态就标红，别让人找不着，但要和普通动作区分开 */
+.obplugin-icon-btn--danger {
+  color: var(--text-error);
+}
+
+.obplugin-icon-btn--danger:hover {
+  color: var(--text-on-accent);
+  background-color: var(--text-error);
+  border-color: var(--text-error);
+}
+
 .obplugin-icon-btn:active {
   background-color: var(--background-modifier-active, var(--background-modifier-hover));
   transform: translateY(1px);

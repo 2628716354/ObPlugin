@@ -36,6 +36,8 @@ export interface RuntimeIconButton {
   show?: string;
   /** 禁用条件（Alpine 表达式） */
   disabled?: string;
+  /** 危险动作（删除 / 卸载）：图标标红，提醒不可撤销 */
+  danger?: boolean;
 }
 
 export function runtimeIconButton(options: RuntimeIconButton): string {
@@ -43,8 +45,9 @@ export function runtimeIconButton(options: RuntimeIconButton): string {
   const disabled = options.disabled
     ? `\n          x-bind:disabled="${escapeAttr(options.disabled)}"`
     : "";
+  const cls = options.danger ? "obplugin-icon-btn obplugin-icon-btn--danger" : "obplugin-icon-btn";
   return `<button
-          class="obplugin-icon-btn"
+          class="${cls}"
           type="button"
           data-tip="${escapeAttr(options.tip)}"${show}${disabled}
           x-on:click="${escapeAttr(options.onClick)}"

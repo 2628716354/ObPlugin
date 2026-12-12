@@ -83,6 +83,7 @@ function runtimeRow(runtime: RuntimeRow): string {
       runtimeIconButton({
         icon: ROW_ICONS.trash,
         tip: "卸载运行时",
+        danger: true,
         show: managed,
         disabled: "runtimeBusy",
         onClick: `uninstallRuntime('${runtime.id}')`,

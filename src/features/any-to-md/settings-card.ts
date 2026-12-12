@@ -56,6 +56,7 @@ function converterRow(converter: Converter): string {
       runtimeIconButton({
         icon: RUNTIME_ICONS.trash,
         tip: `移除运行时（删除安装目录里的 ${converter.id} 目录）`,
+        danger: true,
         show: `${field}.installed`,
         disabled: `${field}.busy`,
         onClick: `uninstallConverter('${converter.id}')`,
