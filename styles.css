@@ -2066,6 +2066,25 @@
   padding-right: var(--size-4-1);
 }
 
+/* 参数栏标题行：重置图标优先挂标题栏，取不到时落在这行右侧 */
+.obplugin-pdf-export-side-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-height: 24px;
+}
+
+.obplugin-pdf-export-side-title {
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+}
+
+.obplugin-pdf-export-reset-slot {
+  display: flex;
+  margin-left: auto;
+}
+
 .obplugin-pdf-export-label {
   margin-top: var(--size-4-2);
   color: var(--text-muted);

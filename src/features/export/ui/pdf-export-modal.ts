@@ -92,7 +92,7 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
-    this.buildResetButton();
+    this.mountResetButton();
     enhanceTooltips(modalEl);
 
     // 先让弹窗画出首帧，再解析/渲染正文：大笔记的 mdast 解析与图片转 base64 都是同步活，
@@ -107,11 +107,13 @@ export class PdfExportModal extends Modal {
     this.contentEl.empty();
   }
 
-  /** 「恢复默认」图标按钮：挂在标题栏右上角（关闭按钮左侧） */
-  private buildResetButton(): void {
-    const closeButton = this.modalEl.querySelector(".modal-close-button");
-    const header = closeButton?.parentElement;
-    if (!header || !closeButton) return;
+  /**
+   * 「恢复默认」图标按钮：固定放在参数栏标题行的右上角。
+   * 不挂到 Obsidian 的标题栏 —— 那个 header 是宿主结构，不同版本里创建时机与类名不保证，
+   * 之前挂过去时按钮会悄悄不出现；这里的 DOM 完全由自己掌控。
+   */
+  private mountResetButton(): void {
+    if (!this.resetSlot) return;
 
     const button = document.createElement("button");
     button.type = "button";
@@ -119,7 +121,7 @@ export class PdfExportModal extends Modal {
     button.setAttribute("data-tip", "恢复默认排版参数");
     button.innerHTML = RESET_ICON;
     button.addEventListener("click", () => this.resetHandler?.());
-    header.insertBefore(button, closeButton);
+    this.resetSlot.appendChild(button);
   }
 
   /* ============================ 左侧预览 ============================ */
@@ -187,6 +189,11 @@ export class PdfExportModal extends Modal {
   /* ============================ 右侧参数 ============================ */
 
   private buildControls(side: HTMLElement): void {
+    // 顶部标题行：「恢复默认」优先挂到弹窗标题栏右上角，拿不到标题栏时落在这一行的右侧
+    const head = side.createDiv("obplugin-pdf-export-side-head");
+    head.createSpan({ cls: "obplugin-pdf-export-side-title", text: "排版参数" });
+    this.resetSlot = head.createDiv("obplugin-pdf-export-reset-slot");
+
     // 导出范围
     side.createDiv({ cls: "obplugin-pdf-export-label", text: "导出范围" });
     this.selectDropdown(
@@ -270,10 +277,10 @@ export class PdfExportModal extends Modal {
     };
 
     const actions = side.createDiv("obplugin-pdf-export-actions");
-    // 「恢复默认」是图标按钮，挂在弹窗右上角（见 buildResetButton），这里只留中性的导出按钮
+    // 「恢复默认」是图标按钮，挂在标题栏右上角（见 mountResetButton），这里只留导出按钮
     const exportButton = actions.createEl("button", {
-      cls: "obplugin-btn",
-      text: "导出 PDF",
+      cls: "obplugin-btn mod-cta",
+      text: "导出",
     });
     exportButton.addEventListener("click", () => {
       const scope = this.exportScope;
@@ -286,6 +293,8 @@ export class PdfExportModal extends Modal {
   private readonly dropdownLabels: Array<() => void> = [];
   /** 「恢复默认」的动作（输入框句柄在 buildControls 里，这里只留回调） */
   private resetHandler: (() => void) | null = null;
+  /** 参数栏标题行右侧的重置图标占位（拿不到弹窗标题栏时用） */
+  private resetSlot: HTMLElement | null = null;
   /** 自绘下拉的收起句柄（文档级点击时统一收起） */
   private readonly dropdowns: Array<{ wrapper: HTMLElement; close: () => void }> = [];
   /** 文档级点击监听（onClose 里摘掉） */
