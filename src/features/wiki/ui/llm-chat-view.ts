@@ -43,6 +43,7 @@ import {
   type IngestChange,
 } from "./chat-utils";
 import { SessionStore, type ChatSession } from "../llm/sessions";
+import { messageRowState, sameRowState, type MessageRowState } from "./message-row";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
 import type { ChatMessage, ChatRole, StreamUsage } from "../llm/types";
 import {
@@ -112,6 +113,14 @@ const ROLE_LABELS: Record<ChatRole, string> = {
   assistant: "助手",
 };
 
+/**
+ * 已渲染的消息行：状态快照 + DOM 节点。
+ * 比较规则在 `message-row.ts`（纯逻辑、可单测），这里只管节点。
+ */
+interface RenderedRow extends MessageRowState {
+  el: HTMLElement;
+}
+
 /** 最近一次回复的统计数据，按会话各存一份 */
 interface SessionStats {
   speed: number | null;
@@ -160,6 +169,11 @@ export class LlmChatView extends ItemView {
 
   private sessionSelect: HTMLSelectElement | null = null;
   private messagesEl: HTMLElement | null = null;
+  /** 已渲染的消息行（增量重绘用） */
+  private renderedRows: RenderedRow[] = [];
+  private renderedSessionId: string | null = null;
+  /** 空会话提示；有消息后要移除 */
+  private emptyEl: HTMLElement | null = null;
   /** 用户是否停在消息底部；否时流式输出不再抢占滚动条 */
   private pinnedToBottom = true;
   private composerEl: HTMLTextAreaElement | null = null;
@@ -667,28 +681,105 @@ export class LlmChatView extends ItemView {
     select.value = this.store.active()?.id ?? "";
   }
 
+  /**
+   * 重绘消息区。
+   * 长会话（几百条）每次全量重建会重跑所有 Markdown 渲染、丢滚动位置并明显卡顿，
+   * 所以默认增量：只替换状态变化的消息行、追加新行；仅在会话切换、消息变少
+   * （删除 / 分支）或 DOM 已被清空时整体重建。
+   */
   renderMessages(): void {
     const container = this.messagesEl;
     if (!container) return;
+    const session = this.store.active();
+    const messages = session?.messages ?? [];
+    const patchable =
+      session !== null &&
+      messages.length > 0 &&
+      session.id === this.renderedSessionId &&
+      messages.length >= this.renderedRows.length &&
+      this.renderedRows.every((row) => row.el.isConnected);
+    if (patchable) this.patchMessages(container, messages);
+    else this.rebuildMessages(container, messages);
+    // 流式中途若发生过重绘，必须重新抓流式节点，否则后续增量写进已移除的元素
+    if (this.streaming) this.captureStreamingEl();
+    this.renderPending();
+    this.scrollToBottom();
+  }
 
+  /** 增量：只重建变化的行，新增行插在状态行之前 */
+  private patchMessages(container: HTMLElement, messages: ChatMessage[]): void {
+    if (this.emptyEl) {
+      this.emptyEl.remove();
+      this.emptyEl = null;
+    }
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index];
+      const row = this.renderedRows[index];
+      if (row && this.sameRow(row, message, index, messages)) continue;
+      const holder = document.createElement("div");
+      const el = this.renderMessage(holder, message, index);
+      const pending = this.pendingEl;
+      if (row) row.el.replaceWith(el);
+      else if (pending && pending.parentElement === container) {
+        container.insertBefore(el, pending);
+      } else {
+        container.appendChild(el);
+      }
+      this.renderedRows[index] = { el, ...this.rowState(message, index, messages) };
+    }
+    this.renderedRows.length = messages.length;
+  }
+
+  /** 全量重建：重置行缓存与空会话提示 */
+  private rebuildMessages(container: HTMLElement, messages: ChatMessage[]): void {
+    const session = this.store.active();
+    this.renderedSessionId = session?.id ?? null;
+    this.renderedRows = [];
+    this.emptyEl = null;
     container.empty();
     this.pendingEl = null;
-    this.pendingLabel = "";
-    const session = this.store.active();
-    if (!session || session.messages.length === 0) {
-      container.createDiv({
+    if (!session || messages.length === 0) {
+      this.emptyEl = container.createDiv({
         cls: "obplugin-chat-empty",
         text: "开始一段新对话。输入问题，或用 @[[笔记]] 引用笔记作为上下文。",
       });
-      this.renderPending();
       return;
     }
-
-    for (const [index, message] of session.messages.entries()) {
-      this.renderMessage(container, message, index);
+    for (const [index, message] of messages.entries()) {
+      const el = this.renderMessage(container, message, index);
+      this.renderedRows.push({ el, ...this.rowState(message, index, messages) });
     }
-    this.renderPending();
-    this.scrollToBottom();
+  }
+
+  /** 一行的可比较状态：任一字段变化就重建这一行 */
+  private rowState(
+    message: ChatMessage,
+    index: number,
+    messages: ChatMessage[],
+  ): Omit<RenderedRow, "el"> {
+    return messageRowState(message, messages[index + 1], this.rowEnv(message));
+  }
+
+  private sameRow(
+    row: RenderedRow,
+    message: ChatMessage,
+    index: number,
+    messages: ChatMessage[],
+  ): boolean {
+    return sameRowState(row, this.rowState(message, index, messages));
+  }
+
+  /**
+   * 影响这一行的外部因素：
+   * - 用户消息的操作按钮受「本次是否在生成」影响
+   * - ingest 结果消息的「查看改动」按钮受快照历史影响
+   */
+  private rowEnv(message: ChatMessage): string {
+    if (message.role === "user") return `${this.streaming ? 1 : 0}${this.ingesting ? 1 : 0}`;
+    if (this.isIngestMessage(message)) {
+      return `${this.ingestHistory.length}/${this.ingestChanges.size}`;
+    }
+    return "";
   }
 
   /** 设置执行中状态（空串表示清除）；相同文本不重置计时 */
@@ -770,7 +861,7 @@ export class LlmChatView extends ItemView {
     this.scrollToBottom();
   }
 
-  private renderMessage(container: HTMLElement, message: ChatMessage, index: number): void {
+  private renderMessage(container: HTMLElement, message: ChatMessage, index: number): HTMLElement {
     const row = container.createDiv({ cls: `obplugin-chat-msg obplugin-chat-msg--${message.role}` });
     const head = row.createDiv({ cls: "obplugin-chat-msg-head" });
     head.createDiv({ cls: "obplugin-chat-role", text: ROLE_LABELS[message.role] });
@@ -826,6 +917,7 @@ export class LlmChatView extends ItemView {
         if (time) head.createDiv({ cls: "obplugin-chat-time", text: time });
       }
     }
+    return row;
   }
 
   /** 判断是否 ingest 结果消息（旧消息没有 kind，用内容前缀兜底） */
