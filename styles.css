@@ -2075,6 +2075,17 @@
   padding-right: var(--size-4-1);
 }
 
+/* 顶部一行：全局落盘去向 + 同名处理（长路径省略号，不撑破布局） */
+.obplugin-pdf-export-target {
+  flex: 0 0 auto;
+  margin-bottom: var(--size-4-2);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* 参数栏标题行：重置图标优先挂标题栏，取不到时落在这行右侧 */
 .obplugin-pdf-export-side-head {
   display: flex;

@@ -136,6 +136,10 @@ function openExportDialog(plugin: FeatureHost, file: TFile, format: ExportFormat
         markdown,
         filePath: file.path,
         format,
+        target: {
+          folder: plugin.settings.exportModule.folder,
+          conflictMode: plugin.settings.exportModule.conflictMode,
+        },
         settings: resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter),
         onSettingsChange: (next) => {
           Object.assign(plugin.settings.exportModule.pdf, next);

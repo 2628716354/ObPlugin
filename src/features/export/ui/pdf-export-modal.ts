@@ -84,6 +84,8 @@ export interface PdfExportModalOptions {
   filePath: string;
   /** 打开时默认选中的格式（三个导出命令各自预设一种） */
   format?: ExportFormat;
+  /** 全局导出去向（弹窗左上角展示）：folder 为空表示每次弹另存为 */
+  target: { folder: string; conflictMode: "overwrite" | "rename" };
   /** 已合并 front matter 的生效参数 */
   settings: PdfSettings;
   /** 参数变更时回写设置（调用方负责 saveSettings） */
@@ -123,6 +125,10 @@ export class PdfExportModal extends Modal {
     this.titleEl.setText("导出");
     contentEl.empty();
 
+    // 顶部一行：全局配置的落盘去向（留空 = 每次询问）与同名处理，简洁到一眼能看完
+    const target = contentEl.createDiv("obplugin-pdf-export-target");
+    target.setText(this.describeTarget());
+
     // 左右两栏：内容容器必须是 modal-content 的子节点，
     // 直接给 contentEl 加类会和 Obsidian 的 `.modal-content { flex-direction: column }` 打架（会变成上下排列）
     const body = contentEl.createDiv("obplugin-pdf-export");
@@ -138,6 +144,15 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
+    // 弹窗内回车 = 点「导出」；下拉展开时把 Enter 留给下拉自己
+    this.keydown = (event: KeyboardEvent) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      if (this.dropdowns.some((item) => item.wrapper.getAttribute("data-open") === "true")) return;
+      event.preventDefault();
+      this.triggerExport();
+    };
+    modalEl.addEventListener("keydown", this.keydown);
+
     enhanceTooltips(modalEl);
 
     // 弹窗会自动聚焦第一个可聚焦控件（现在是「导出格式」下拉），一进来就顶着一圈焦点框很像「坏了」。
@@ -152,9 +167,37 @@ export class PdfExportModal extends Modal {
     window.setTimeout(() => void this.renderPreview(), 0);
   }
 
+  /** 触发导出：底部按钮与 Enter 键共用；导出进行中再按不会重复触发 */
+  private triggerExport(): void {
+    if (this.exporting) return;
+    this.exporting = true;
+
+    const choice = { format: this.format, scope: this.exportScope };
+    // 只有真的导出成功才关弹窗：用户在系统「另存为」里点取消时保持打开，可改参数再导
+    void this.options.onExport(choice).then(
+      (done) => {
+        this.exporting = false;
+        if (done) this.close();
+      },
+      () => {
+        this.exporting = false;
+      },
+    );
+  }
+
+  /** 顶部那行的文案：保存位置 + 同名处理，尽量短 */
+  private describeTarget(): string {
+    const { folder, conflictMode } = this.options.target;
+    const where = folder.trim() ? `保存到 ${folder.trim()}` : "每次询问保存位置";
+    const conflict = conflictMode === "overwrite" ? "同名覆盖" : "同名加序号";
+    return `${where} · ${conflict}`;
+  }
+
   onClose(): void {
     if (this.documentClick) document.removeEventListener("click", this.documentClick);
     this.documentClick = null;
+    if (this.keydown) this.modalEl.removeEventListener("keydown", this.keydown);
+    this.keydown = null;
     this.dropdowns.length = 0;
     this.contentEl.empty();
   }
@@ -340,13 +383,7 @@ export class PdfExportModal extends Modal {
       cls: "obplugin-btn mod-cta",
       text: "导出",
     });
-    exportButton.addEventListener("click", () => {
-      const choice = { format: this.format, scope: this.exportScope };
-      // 只有真的导出成功才关弹窗：用户在系统「另存为」里点取消时保持打开，可改参数再导
-      void this.options.onExport(choice).then((done) => {
-        if (done) this.close();
-      });
-    });
+    exportButton.addEventListener("click", () => this.triggerExport());
   }
 
   /** PDF 的全部参数 */
@@ -454,10 +491,14 @@ export class PdfExportModal extends Modal {
   private resetHandler: (() => void) | null = null;
   /** 参数栏标题行右侧的重置图标占位（拿不到弹窗标题栏时用） */
   private resetSlot: HTMLElement | null = null;
-  /** 自绘下拉的收起句柄（文档级点击时统一收起） */
-  private readonly dropdowns: Array<{ wrapper: HTMLElement; close: () => void }> = [];
   /** 文档级点击监听（onClose 里摘掉） */
   private documentClick: ((event: MouseEvent) => void) | null = null;
+  /** 弹窗内 Enter = 点「导出」 */
+  private keydown: ((event: KeyboardEvent) => void) | null = null;
+  /** 导出进行中（防止连按 Enter 重复导出） */
+  private exporting = false;
+  /** 自绘下拉的收起句柄（文档级点击时统一收起） */
+  private readonly dropdowns: Array<{ wrapper: HTMLElement; close: () => void }> = [];
 
   /**
    * 自绘下拉（与设置面板同款样式）：items 是展示文案，label 惰性取当前值，
