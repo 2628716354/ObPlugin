@@ -45,8 +45,16 @@ export async function renderHtml(
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
 ): Promise<RenderHtmlResult> {
   const { blocks, missing } = await renderBlocks(root, resolver);
+  return { html: buildHtmlDocument(blocks, title, settings), missing };
+}
 
-  const html = [
+/** 把正文块拼成完整打印文档；单篇与多篇合并导出共用 */
+export function buildHtmlDocument(
+  blocks: string[],
+  title: string,
+  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
+): string {
+  return [
     "<!doctype html>",
     '<html lang="zh-CN"><head><meta charset="utf-8" />',
     `<title>${escapeHtml(title)}</title>`,
@@ -55,8 +63,6 @@ export async function renderHtml(
     blocks.join("\n") || "<p>（空笔记）</p>",
     "</body></html>",
   ].join("\n");
-
-  return { html, missing };
 }
 
 /* ============================ 图片地址 ============================ */
@@ -97,4 +103,6 @@ mark { background: #fff3a3; color: inherit; padding: 0 1px; }
 .pdf-underline { text-decoration: underline; }
 .pdf-missing { color: #c00000; font-weight: 600; }
 hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }
+/* 多篇合并导出：每篇笔记从新页开始，书签仍由各自标题生成 */
+.pdf-chapter + .pdf-chapter { break-before: page; page-break-before: always; }
 `;

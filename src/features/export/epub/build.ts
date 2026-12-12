@@ -7,7 +7,8 @@
 import { App, TFile } from "obsidian";
 import { parseMarkdown } from "../markdown/parse";
 import { ImageResolver } from "../images/resolve";
-import { extractLinkedNotes, removeNoteEmbeds } from "./links";
+import { walkLinkedNotes } from "../notes";
+import { removeNoteEmbeds } from "./links";
 import { buildEpubPackage, type EpubChapter, type EpubImage } from "./package";
 import { renderEpubChapter } from "./render";
 
@@ -24,7 +25,7 @@ export interface EpubBuildResult {
   chapterCount: number;
 }
 
-/** 递归收集并打包；visited 以 Vault 路径去重，天然防止链接环 */
+/** 递归收集并打包；遍历顺序与去重由共享的 notes.ts 决定 */
 export async function buildEpub(
   app: App,
   startFile: TFile,
@@ -33,10 +34,8 @@ export async function buildEpub(
   const chapters: EpubChapter[] = [];
   const images: EpubImage[] = [];
   const missing: { linkpath: string; reason: string }[] = [];
-  const visited = new Set<string>([startFile.path]);
 
-  const visit = async (file: TFile): Promise<void> => {
-    const markdown = await app.vault.cachedRead(file);
+  await walkLinkedNotes(app, startFile, async ({ file, markdown }) => {
     const tree = parseMarkdown(markdown);
     // ![[某笔记]] 会作为独立章节收录，这里剔除误判成图片的节点
     removeNoteEmbeds(tree, app, file.path);
@@ -55,16 +54,7 @@ export async function buildEpub(
     });
     images.push(...rendered.images);
     missing.push(...rendered.missing);
-
-    // 按文档中链接出现顺序递归，先当前笔记的直接子笔记，再深入
-    for (const linked of extractLinkedNotes(app, markdown, file.path)) {
-      if (visited.has(linked.file.path)) continue;
-      visited.add(linked.file.path);
-      await visit(linked.file);
-    }
-  };
-
-  await visit(startFile);
+  });
 
   const bytes = buildEpubPackage({
     title: startFile.basename,

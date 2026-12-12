@@ -55,6 +55,17 @@ export async function renderPdf(
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
   metadata: PdfMetadata = {},
 ): Promise<RenderPdfResult> {
+  const { html, missing } = await renderHtml(root, resolver, title, settings);
+  return { bytes: await printHtmlDocument(html, title, settings, metadata), missing };
+}
+
+/** 把已组装好的打印 HTML 打成 PDF（多篇合并导出直接复用，避免再拼一遍窗口逻辑） */
+export async function printHtmlDocument(
+  html: string,
+  title: string,
+  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
+  metadata: PdfMetadata = {},
+): Promise<Uint8Array> {
   const req = getNodeRequire();
   if (!req) throw new Error("仅桌面端支持导出 PDF");
 
@@ -71,8 +82,6 @@ export async function renderPdf(
   try {
     // 渲染、临时目录创建、HTML 写入都纳入 try：任何一步失败都走 finally 清理，
     // 避免在 %TEMP% 下泄漏 obplugin-pdf-* 目录
-    const { html, missing } = await renderHtml(root, resolver, title, settings);
-
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "obplugin-pdf-"));
     const htmlPath = path.join(dir, "note.html");
     fs.writeFileSync(htmlPath, html, "utf8");
@@ -85,7 +94,7 @@ export async function renderPdf(
     await loadFileWithTimeout(win, htmlPath);
     const pdf: Buffer = await win.webContents.printToPDF(printOptions(settings, title));
     // 文档属性：Chromium 只填标题，作者 / 主题 / 关键词靠追加增量更新段补上
-    return { bytes: injectPdfMetadata(new Uint8Array(pdf), metadata), missing };
+    return injectPdfMetadata(new Uint8Array(pdf), metadata);
   } finally {
     if (win) {
       try {

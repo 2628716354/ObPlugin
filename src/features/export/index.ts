@@ -1,9 +1,11 @@
 /**
- * 「导出」功能：把当前笔记导出为 DOCX / PDF / EPUB。
+ * 「导出」功能：把当前笔记导出为 DOCX / PDF / EPUB，PDF 另有排版预览、
+ * 合并导出（含链接到的子笔记）与整文件夹批量导出。
  *
  * 命令注册、导出流水线与设置卡片都收敛在这里；共享的保存/更新逻辑在 core。
  */
-import { Notice, TFile } from "obsidian";
+import { Notice, TFile, TFolder } from "obsidian";
+import type { TAbstractFile } from "obsidian";
 import { Packer } from "docx";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { saveExport } from "../../core/save";
@@ -12,22 +14,35 @@ import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
+import { buildMergedPdf } from "./pdf/merge";
 import { resolvePdfSettings } from "./pdf/options";
 import { metadataFromFrontmatter } from "./pdf/metadata";
 import { PdfPreviewModal } from "./ui/preview-modal";
+import { FolderPickerModal } from "./ui/folder-picker-modal";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
 
-/** 注册三个导出命令（命令 ID 保持不变，避免用户快捷键失效） */
+/** 渲染结果：字节 + 未嵌入的图片清单（口径三条流水线一致） */
+type RenderOutput = {
+  bytes: Uint8Array;
+  missing: { linkpath: string; reason: string }[];
+};
+
+/** 注册导出命令（已有命令 ID 保持不变，避免用户快捷键失效） */
 function register(plugin: FeatureHost): FeatureRegistration {
+  const openFile = (): TFile | null => {
+    const file = plugin.app.workspace.getActiveFile();
+    // 没有打开笔记，或当前文件不是 markdown 时隐藏命令
+    return file && file.extension === "md" ? file : null;
+  };
+
   const commands = [
     plugin.addCommand({
       id: "export-current-note-as-docx",
       name: "导出当前笔记为内嵌图片DOCX",
       checkCallback: (checking: boolean) => {
-        const file = plugin.app.workspace.getActiveFile();
-        // 没有打开笔记，或当前文件不是 markdown 时隐藏命令
-        if (!file || file.extension !== "md") return false;
+        const file = openFile();
+        if (!file) return false;
         if (!checking) void exportNote(plugin, file);
         return true;
       },
@@ -37,8 +52,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
       id: "export-current-note-as-pdf",
       name: "导出当前笔记为 PDF",
       checkCallback: (checking: boolean) => {
-        const file = plugin.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
+        const file = openFile();
+        if (!file) return false;
         if (!checking) void exportNoteAsPdf(plugin, file);
         return true;
       },
@@ -48,19 +63,36 @@ function register(plugin: FeatureHost): FeatureRegistration {
       id: "preview-current-note-pdf-layout",
       name: "预览当前笔记的 PDF 排版",
       checkCallback: (checking: boolean) => {
-        const file = plugin.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
+        const file = openFile();
+        if (!file) return false;
         if (!checking) previewNoteAsPdf(plugin, file);
         return true;
       },
     }),
 
     plugin.addCommand({
+      id: "export-note-links-as-single-pdf",
+      name: "合并导出为单本 PDF（含链接到的子笔记）",
+      checkCallback: (checking: boolean) => {
+        const file = openFile();
+        if (!file) return false;
+        if (!checking) void exportMergedPdf(plugin, file);
+        return true;
+      },
+    }),
+
+    plugin.addCommand({
+      id: "batch-export-folder-as-pdf",
+      name: "批量导出文件夹为 PDF",
+      callback: () => batchExportFolder(plugin),
+    }),
+
+    plugin.addCommand({
       id: "export-current-note-as-epub",
       name: "导出当前笔记为 EPUB",
       checkCallback: (checking: boolean) => {
-        const file = plugin.app.workspace.getActiveFile();
-        if (!file || file.extension !== "md") return false;
+        const file = openFile();
+        if (!file) return false;
         if (!checking) void exportNoteAsEpub(plugin, file);
         return true;
       },
@@ -74,9 +106,11 @@ function register(plugin: FeatureHost): FeatureRegistration {
   };
 }
 
+/* ============================ 单篇导出 ============================ */
+
 /** 导出当前笔记为 DOCX */
 function exportNote(plugin: FeatureHost, file: TFile): void {
-  void runExport(plugin, file, {
+  void exportWithNotices(plugin, file, {
     label: "DOCX",
     extension: "docx",
     filterName: "Word 文档",
@@ -88,6 +122,29 @@ function exportNote(plugin: FeatureHost, file: TFile): void {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       return { bytes, missing };
     },
+  });
+}
+
+/** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
+function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
+  void exportWithNotices(plugin, file, {
+    label: "PDF",
+    extension: "pdf",
+    filterName: "PDF 文档",
+    title: "导出为 PDF",
+    render: pdfRenderer(plugin, file),
+  });
+}
+
+/** 导出当前笔记为 EPUB（递归收录链接到的子笔记，合并成一本书） */
+function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
+  void exportWithNotices(plugin, file, {
+    label: "EPUB",
+    extension: "epub",
+    filterName: "EPUB 电子书",
+    title: "导出为 EPUB",
+    // EPUB 需要自己读子笔记，这里忽略已解析的 tree
+    render: () => buildEpub(plugin.app, file),
   });
 }
 
@@ -111,79 +168,171 @@ function previewNoteAsPdf(plugin: FeatureHost, file: TFile): void {
   })();
 }
 
-/** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
-function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
-  // 排版参数来自设置，笔记 front matter 可逐篇覆盖（pdf-page-size / pdf-margin / ...）
+/**
+ * PDF 渲染器：排版参数来自设置，笔记 front matter 可逐篇覆盖
+ * （pdf-page-size / pdf-margin / pdf-header / pdf-footer / pdf-print-background）。
+ */
+function pdfRenderer(
+  plugin: FeatureHost,
+  file: TFile,
+): (tree: ReturnType<typeof parseMarkdown>, resolver: ImageResolver) => Promise<RenderOutput> {
+  const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+  const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
+  const metadata = metadataFromFrontmatter(frontmatter);
+  return (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf, metadata);
+}
+
+/* ============================ 合并 / 批量导出 ============================ */
+
+/** 合并导出：当前笔记 + 链接到的子笔记 → 一本 PDF，每篇一章 */
+function exportMergedPdf(plugin: FeatureHost, file: TFile): void {
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
   const metadata = metadataFromFrontmatter(frontmatter);
 
-  void runExport(plugin, file, {
-    label: "PDF",
+  void exportWithNotices(plugin, file, {
+    label: "合并 PDF",
     extension: "pdf",
     filterName: "PDF 文档",
-    title: "导出为 PDF",
-    render: (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf, metadata),
+    title: "合并导出为 PDF",
+    fileName: `${file.basename}-合集`,
+    render: () => buildMergedPdf(plugin.app, file, pdf, metadata),
   });
 }
 
-/** 导出当前笔记为 EPUB（递归收录链接到的子笔记，合并成一本书） */
-function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
-  void runExport(plugin, file, {
-    label: "EPUB",
-    extension: "epub",
-    filterName: "EPUB 电子书",
-    title: "导出为 EPUB",
-    // EPUB 需要自己读子笔记，这里忽略已解析的 tree
-    render: () => buildEpub(plugin.app, file),
-  });
+/** 批量导出：选一个文件夹，把里面所有 markdown 逐篇导出成 PDF */
+function batchExportFolder(plugin: FeatureHost): void {
+  if (!plugin.settings.exportModule.folder.trim()) {
+    new Notice(
+      "批量导出需要固定的落盘位置：请先在 设置 → 导出 → 默认导出目录 填一个目录",
+      12000,
+    );
+    return;
+  }
+
+  new FolderPickerModal(plugin.app, (folder) => {
+    void runBatchExport(plugin, folder);
+  }).open();
+}
+
+async function runBatchExport(plugin: FeatureHost, folder: TFolder): Promise<void> {
+  const files = markdownFilesIn(folder);
+  if (files.length === 0) {
+    new Notice(`「${folder.isRoot() ? "全库" : folder.path}」下没有 markdown 笔记`, 6000);
+    return;
+  }
+
+  const notice = new Notice(`正在批量导出 1/${files.length}：${files[0].basename}`, 0);
+  const failures: string[] = [];
+  let done = 0;
+
+  for (const [index, file] of files.entries()) {
+    notice.setMessage(`正在批量导出 ${index + 1}/${files.length}：${file.basename}`);
+    try {
+      const result = await runExport(plugin, file, {
+        label: "PDF",
+        extension: "pdf",
+        filterName: "PDF 文档",
+        title: "批量导出为 PDF",
+        render: pdfRenderer(plugin, file),
+      });
+      if (result) done += 1;
+    } catch (error) {
+      console.error(`[obplugin] 批量导出失败：${file.path}`, error);
+      failures.push(`${file.basename}：${errorMessage(error)}`);
+    }
+  }
+
+  notice.hide();
+  if (failures.length === 0) {
+    new Notice(`批量导出完成：共 ${done} 篇 PDF`, 8000);
+    return;
+  }
+  new Notice(
+    `批量导出完成：成功 ${done} 篇，失败 ${failures.length} 篇\n${failures.slice(0, 3).join("\n")}`,
+    15000,
+  );
+}
+
+/** 递归列出文件夹内所有 markdown（按路径排序，顺序稳定） */
+function markdownFilesIn(folder: TFolder): TFile[] {
+  const files: TFile[] = [];
+  const walk = (current: TFolder): void => {
+    for (const child of current.children as TAbstractFile[]) {
+      if (child instanceof TFile) {
+        if (child.extension === "md") files.push(child);
+      } else if (child instanceof TFolder) {
+        walk(child);
+      }
+    }
+  };
+  walk(folder);
+  return files.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/* ============================ 导出流水线 ============================ */
+
+interface ExportOptions {
+  label: string;
+  extension: string;
+  filterName: string;
+  title?: string;
+  /** 覆盖默认文件名（默认取笔记名；合并导出用「xxx-合集」） */
+  fileName?: string;
+  render: (
+    tree: ReturnType<typeof parseMarkdown>,
+    resolver: ImageResolver,
+  ) => Promise<RenderOutput>;
 }
 
 /**
- * 统一导出流水线：读笔记 → 解析 → 渲染 → 保存 → 提示。
- * DOCX / PDF / EPUB 的差异（打包步骤、扩展名、文案）通过参数注入，
- * 缺失图片提示口径三条流水线完全一致。
+ * 统一导出流水线：读笔记 → 解析 → 渲染 → 保存。
+ * 不弹任何提示、失败直接抛错 —— 提示由单篇（exportWithNotices）或批量导出自己汇总。
+ * 返回 null 表示用户在系统对话框里取消了保存。
  */
 async function runExport(
   plugin: FeatureHost,
   file: TFile,
-  options: {
-    label: string;
-    extension: string;
-    filterName: string;
-    title?: string;
-    render: (
-      tree: ReturnType<typeof parseMarkdown>,
-      resolver: ImageResolver,
-    ) => Promise<{ bytes: Uint8Array; missing: { linkpath: string; reason: string }[] }>;
-  },
+  options: ExportOptions,
+): Promise<{ path: string; overwrote: boolean; missing: number } | null> {
+  const markdown = await plugin.app.vault.cachedRead(file);
+  const tree = parseMarkdown(markdown);
+  const resolver = new ImageResolver(plugin.app, file.path);
+  const { bytes, missing } = await options.render(tree, resolver);
+
+  const result = await saveExport(plugin.app, bytes, {
+    fileName: options.fileName ?? file.basename,
+    folder: plugin.settings.exportModule.folder,
+    overwrite: plugin.settings.exportModule.conflictMode === "overwrite",
+    extension: options.extension,
+    filterName: options.filterName,
+    title: options.title,
+  });
+  if (!result) return null;
+
+  if (missing.length > 0) console.warn("[obplugin] 未嵌入的图片：", missing);
+  return { path: result.path, overwrote: result.overwrote, missing: missing.length };
+}
+
+/** 单篇导出的提示包装：进度、取消、图片缺失与失败文案 */
+async function exportWithNotices(
+  plugin: FeatureHost,
+  file: TFile,
+  options: ExportOptions,
 ): Promise<void> {
   const progress = new Notice(`正在导出 ${options.label}…`, 0);
 
   try {
-    const markdown = await plugin.app.vault.cachedRead(file);
-    const tree = parseMarkdown(markdown);
-    const resolver = new ImageResolver(plugin.app, file.path);
-    const { bytes, missing } = await options.render(tree, resolver);
-
-    const result = await saveExport(plugin.app, bytes, {
-      fileName: file.basename,
-      folder: plugin.settings.exportModule.folder,
-      overwrite: plugin.settings.exportModule.conflictMode === "overwrite",
-      extension: options.extension,
-      filterName: options.filterName,
-      title: options.title,
-    });
+    const result = await runExport(plugin, file, options);
     if (!result) {
       new Notice("已取消导出");
       return;
     }
 
     const action = result.overwrote ? "已覆盖" : "已导出";
-    if (missing.length > 0) {
-      console.warn("[obplugin] 未嵌入的图片：", missing);
+    if (result.missing > 0) {
       new Notice(
-        `${action}：${result.path}\n其中 ${missing.length} 张图片未能嵌入，文中已标注【图片缺失】`,
+        `${action}：${result.path}\n其中 ${result.missing} 张图片未能嵌入，文中已标注【图片缺失】`,
         12000,
       );
     } else {
@@ -191,10 +340,7 @@ async function runExport(
     }
   } catch (error) {
     console.error(`[obplugin] 导出 ${options.label} 失败`, error);
-    new Notice(
-      `导出 ${options.label} 失败：${errorMessage(error)}`,
-      12000,
-    );
+    new Notice(`导出 ${options.label} 失败：${errorMessage(error)}`, 12000);
   } finally {
     progress.hide();
   }
