@@ -140,10 +140,6 @@ async function rewriteMarkdown(
   }
 
   const chunks = splitForRewrite(input.markdown);
-  const fixed: string[] = [];
-  const leftover: QualityIssue[] = [];
-  let repaired = 0;
-  let failedChunks = 0;
   logConversion("rewrite-start", {
     file: file.name,
     converterId: input.converterId,
@@ -189,18 +185,16 @@ async function rewriteMarkdown(
     return { text };
   };
 
-  for (let index = 0; index < chunks.length; index += 1) {
+  /** 单段：修复 → 本地校验 → 带问题重试一次 */
+  const repairOne = async (index: number): Promise<ChunkOutcome> => {
     const part = index + 1;
-    const label = chunks.length > 1 ? `第 ${part}/${chunks.length} 段` : "全文";
-    stage(`AI 修复${label}（${model}）…`);
-
     const first = await repair(chunks[index], part);
     let text = first.text;
     let issues = text ? inspectMarkdown(text) : [];
 
     // 本地结构校验没通过（代码还拍平 / 页码还在 / 段落还是碎的）：带着问题清单重试一次
     if (text && issues.length > 0) {
-      stage(`AI 修复${label}仍有 ${issues.length} 处问题，重试一次（${model}）…`);
+      stage(`AI 重试 ${part}/${chunks.length} · ${model}`);
       const second = await repair(chunks[index], part, issueLines(issues));
       const secondIssues = second.text ? inspectMarkdown(second.text) : [];
       if (second.text && secondIssues.length < issues.length) {
@@ -209,17 +203,46 @@ async function rewriteMarkdown(
       }
     }
 
-    if (!text) {
-      // 单段失败保留原文：整篇作废等于白转一次，局部没修总比丢掉强
-      fixed.push(chunks[index]);
-      failedChunks += 1;
-      continue;
-    }
+    return {
+      text,
+      ok: Boolean(text),
+      issues,
+      changed: Boolean(text) && squash(text) !== squash(chunks[index]),
+    };
+  };
 
-    fixed.push(text);
-    repaired += 1;
-    leftover.push(...issues);
-  }
+  // 各段互不依赖，并行发请求：原来 3 段串行要 100 秒，并行后基本只等最慢的一段
+  const outcomes: ChunkOutcome[] = new Array(chunks.length);
+  let cursor = 0;
+  let finished = 0;
+  stage(`AI 修复 0/${chunks.length} · ${model}`);
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= chunks.length) return;
+      outcomes[index] = await repairOne(index);
+      finished += 1;
+      stage(`AI 修复 ${finished}/${chunks.length} · ${model}`);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(REWRITE_CONCURRENCY, chunks.length) }, () => worker()),
+  );
+
+  const fixed = outcomes.map((outcome, index) => (outcome.ok ? outcome.text : chunks[index]));
+  const repaired = outcomes.filter((outcome) => outcome.ok).length;
+  const changed = outcomes.filter((outcome) => outcome.changed).length;
+  const leftover =
+    outcomes.reduce((sum, outcome) => sum + outcome.issues.length + (outcome.ok ? 0 : 1), 0);
+
+  logConversion("rewrite-done", {
+    file: file.name,
+    chunks: chunks.length,
+    repaired,
+    changed,
+    leftover,
+  });
 
   if (repaired === 0) {
     const logPath = conversionLogPath();
@@ -229,8 +252,33 @@ async function rewriteMarkdown(
     );
     return null;
   }
-  return { markdown: fixed.join("\n\n"), leftover: leftover.length + failedChunks };
+  // 模型把原文一字不改地吐回来：不提示的话用户只会觉得"等了半天啥也没变"
+  if (changed === 0) {
+    new Notice(
+      `AnyToMd：${model} 原样返回、没有改动任何内容，建议换更强的模型（设置 → Wiki 维护）`,
+      12000,
+    );
+    return null;
+  }
+  return { markdown: fixed.join("\n\n"), leftover };
 }
+
+/** 单段修复结果 */
+interface ChunkOutcome {
+  text: string;
+  ok: boolean;
+  issues: QualityIssue[];
+  /** 和原文相比是否真的有改动 */
+  changed: boolean;
+}
+
+/** 比较"有没有改动"时忽略空白差异（只合并段落不加字的情况也算改过） */
+function squash(text: string): string {
+  return text.replace(/\s+/g, "");
+}
+
+/** 同时在跑的修复段数：再大容易撞服务商并发限制 */
+const REWRITE_CONCURRENCY = 3;
 
 /** 右键菜单点击：按勾选顺序逐个转换 → 本地校验 / AI 打分择优 → 原文落盘 → 必要时原地修复 */
 async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> {
@@ -261,18 +309,9 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
 
   const ai = settings?.ai ?? { enabled: true, threshold: 7 };
   const model = modelLabel(plugin);
-  let stageText = `正在转换 ${file.name}…`;
-  const progress = new Notice(stageText, 0);
+  const progress = startProgress(plugin, file);
+  const stage = progress.stage;
   const started = Date.now();
-  const paint = (): void => {
-    const seconds = Math.round((Date.now() - started) / 1000);
-    progress.setMessage(`${stageText}（${seconds}s）`);
-  };
-  const stage: Stage = (text) => {
-    stageText = text;
-    paint();
-  };
-  const ticker = window.setInterval(paint, 1000);
 
   // 用对象装可变状态：回调里赋值后，TypeScript 不会把它收窄成 null
   const state: {
@@ -304,7 +343,7 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
             chars: markdown.length,
             target: state.raw.path,
           });
-          stage(`已写入 ${state.raw.name}（${converterById(converterId).name}），准备 AI 修复…`);
+          stage(`原文已落盘 · ${converterById(converterId).name}`);
         },
       },
     );
@@ -324,8 +363,8 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
     let target: WrittenMarkdown | null = raw;
     if (outcome.rewritten && raw) {
       // 修复成功：原地覆盖刚写出的那一份，用户不用在多份 (1)(2) 里挑
-      stage("写入 AI 修复结果…");
-      await overwriteConversionMarkdown(plugin, raw.path, outcome.markdown);
+      stage("写入 AI 修复结果");
+      await overwriteConversionMarkdown(plugin, raw, file.name, outcome.markdown);
     } else if (!raw) {
       target = await writeConversionMarkdown(plugin, file, outcome.markdown);
     }
@@ -371,9 +410,56 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
     logConversion("convert-error", { file: file.name, message: errorMessage(error) });
     new Notice(`转换失败：${conversionErrorText(error)}`, 12000);
   } finally {
-    window.clearInterval(ticker);
-    progress.hide();
+    progress.finish();
   }
+}
+
+/** 状态栏进度：常驻显示、不截断、不自动消失；结束时移除元素 */
+interface StatusProgress {
+  stage: Stage;
+  finish(): void;
+}
+
+/**
+ * 长任务进度放状态栏。
+ * 之前用 Notice：宽度有限、几秒后消失，长文案被截成一句「AI 修复第 1/3 段…」，
+ * 用户根本看不出在干什么。状态栏可以一直挂着，还能显示耗时。
+ */
+function startProgress(plugin: FeatureHost, file: TFile): StatusProgress {
+  const started = Date.now();
+  let text = `AnyToMd · 转换 ${file.name}`;
+  let bar: HTMLElement | null = null;
+  try {
+    bar = plugin.addStatusBarItem();
+    bar.addClass("obplugin-anytomd-status");
+  } catch {
+    bar = null;
+  }
+
+  const paint = (): void => {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    const line = `${text} · ${seconds}s`.replace(/\s+/g, " ").trim();
+    if (!bar) return;
+    const withSetter = bar as HTMLElement & { setText?: (value: string) => void };
+    if (typeof withSetter.setText === "function") withSetter.setText(line);
+    else bar.textContent = line;
+    bar.setAttribute("aria-label", line);
+    bar.setAttribute("title", line);
+  };
+
+  const ticker = window.setInterval(paint, 1000);
+  paint();
+
+  return {
+    stage: (next) => {
+      text = next;
+      paint();
+    },
+    finish: () => {
+      window.clearInterval(ticker);
+      bar?.remove();
+    },
+  };
 }
 
 function register(plugin: FeatureHost): FeatureRegistration {

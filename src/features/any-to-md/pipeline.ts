@@ -123,7 +123,7 @@ export async function runPipeline(
   });
 
   for (const converter of config.converters) {
-    deps.onProgress?.(`正在用 ${converter.name} 转换…`);
+    deps.onProgress?.(`转换 · ${converter.name}`);
 
     let markdown: string;
     try {
@@ -148,7 +148,7 @@ export async function runPipeline(
     // 结构已干净才值得花 token 复核语义；结构有硬伤时打分没有意义（必然要修）
     let score: MarkdownScore | null = null;
     if (issues.length === 0) {
-      deps.onProgress?.(`${converter.name} 结构完好，正在让 AI 复核…`);
+      deps.onProgress?.(`AI 复核 · ${converter.name}`);
       score = await deps.score({
         converterId: converter.id,
         markdown,
@@ -171,10 +171,10 @@ export async function runPipeline(
     }
 
     if (issues.length > 0) {
-      deps.onProgress?.(`${converter.name} 有 ${issues.length} 处结构问题，换下一个转换器…`);
+      deps.onProgress?.(`换下一个 · ${converter.name} 有 ${issues.length} 处问题`);
     } else {
       deps.onProgress?.(
-        `${converter.name} 得分 ${score?.score ?? 0}/10，低于 ${config.threshold} 分，换下一个转换器…`,
+        `换下一个 · ${converter.name} ${score?.score ?? 0}/10 低于 ${config.threshold}`,
       );
     }
   }
@@ -199,11 +199,9 @@ export async function runPipeline(
   await deps.onRawReady?.(best.markdown, best.converterId);
 
   if (best.issues.length > 0) {
-    deps.onProgress?.(
-      `最好的一份仍有 ${best.issues.length} 处结构问题，正在让 AI 修复…`,
-    );
+    deps.onProgress?.(`AI 修复 · 原文 ${best.issues.length} 处问题`);
   } else {
-    deps.onProgress?.(`最高得分 ${best.score?.score ?? 0}/10，正在让 AI 修复…`);
+    deps.onProgress?.(`AI 修复 · 得分 ${best.score?.score ?? 0}/10`);
   }
 
   const fixed = await deps.rewrite({
@@ -216,6 +214,6 @@ export async function runPipeline(
     return converted(fixed, best.converterId, true);
   }
 
-  deps.onProgress?.("AI 修复没有返回可用结果，保留原始转换结果");
+  deps.onProgress?.("AI 修复无结果 · 保留原文");
   return converted(best.markdown, best.converterId, false);
 }

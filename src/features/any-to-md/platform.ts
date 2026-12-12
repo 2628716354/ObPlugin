@@ -136,3 +136,24 @@ export function markdownTargetName(
   const { base } = splitName(sourceName);
   return nextAvailableName(existing, `${base}.md`, caseInsensitive);
 }
+
+/** 生成文件头部的标记前缀（Obsidian 阅读视图里不可见，纯注释） */
+const ANY_TO_MD_MARKER = "<!-- anytomd";
+
+/** 头部标记：写明来源文件，也是"这份 md 归 AnyToMd 管、可以原地更新"的凭据 */
+export function anyToMdMarker(sourceName: string): string {
+  return `${ANY_TO_MD_MARKER} · 源文件：${sourceName} -->`;
+}
+
+/** 给写出的 Markdown 加头标记 */
+export function withMarker(markdown: string, sourceName: string): string {
+  return `${anyToMdMarker(sourceName)}\n\n${markdown}`;
+}
+
+/**
+ * 判断文件内容是不是 AnyToMd 之前生成的。
+ * 是的话下次转换直接原地更新，不再越堆越多 `(1)(2)`，用户也不会打开旧文件误以为"没变化"。
+ */
+export function isAnyToMdOutput(text: string): boolean {
+  return text.trimStart().startsWith(ANY_TO_MD_MARKER);
+}

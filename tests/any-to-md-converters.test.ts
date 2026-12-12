@@ -13,6 +13,7 @@ import {
   pickExecutable,
   supportsPath,
 } from "../src/features/any-to-md/converters";
+import { anyToMdMarker, isAnyToMdOutput, withMarker } from "../src/features/any-to-md/platform";
 
 describe("转换器清单", () => {
   it("两个转换器的元数据", () => {
@@ -153,5 +154,23 @@ describe("各转换器支持的格式", () => {
         expect(ext.startsWith(".")).toBe(false);
       }
     }
+  });
+});
+
+describe("生成文件标记（决定能否原地覆盖）", () => {
+  it("加标记后能被认出来，且标记是注释（阅读视图不可见）", () => {
+    const text = withMarker("# 标题\n\n正文", "报告.pdf");
+    expect(text.startsWith("<!-- anytomd")).toBe(true);
+    expect(text).toContain("报告.pdf");
+    expect(text.endsWith("# 标题\n\n正文")).toBe(true);
+    expect(isAnyToMdOutput(text)).toBe(true);
+  });
+
+  it("用户自己写的同名 md 不会被认成生成物（不能覆盖）", () => {
+    expect(isAnyToMdOutput("# 我的笔记\n\n正文")).toBe(false);
+    // 只有开头才是标记，中间出现不算
+    expect(isAnyToMdOutput("# 标题\n\n<!-- anytomd · 源文件：a.pdf -->")).toBe(false);
+    // 前面有 BOM / 空行也能认
+    expect(isAnyToMdOutput(`${anyToMdMarker("a.pdf")}\n\n正文`)).toBe(true);
   });
 });

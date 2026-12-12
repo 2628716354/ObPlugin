@@ -95,6 +95,9 @@ describe("提示词", () => {
     expect(prompt).toContain("合并成自然段落");
     expect(prompt).toContain("标题按层级补");
     expect(prompt).toContain("``` 围栏");
+    // 弱模型照着示例更容易把代码围起来、把逐行碎文合并
+    expect(prompt).toContain("示例");
+    expect(prompt).toContain("function toScreen");
   });
 
   it("分段修复时带段号，并要求不要补开场白 / 结尾", () => {

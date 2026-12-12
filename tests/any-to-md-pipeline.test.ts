@@ -282,8 +282,8 @@ describe("转换流水线：本地校验优先", () => {
     );
 
     expect(outcome.rewritten).toBe(true);
-    expect(messages[0]).toBe("正在用 anydoc 转换…");
-    expect(messages.some((text) => text.includes("处结构问题"))).toBe(true);
-    expect(messages.some((text) => text.includes("正在让 AI 修复"))).toBe(true);
+    expect(messages[0]).toBe("转换 · anydoc");
+    expect(messages.some((text) => text.includes("处问题"))).toBe(true);
+    expect(messages.some((text) => text.startsWith("AI 修复 ·"))).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ import { type App, type PluginManifest, type TFile } from "obsidian";
 import { errorMessage } from "../../core/errors";
 import { folderOfVaultPath, joinVaultPath } from "../file-ops/paths";
 import { supportsPath, type Converter, type InstalledRuntime } from "./converters";
-import { markdownTargetName } from "./platform";
+import { isAnyToMdOutput, markdownTargetName, withMarker } from "./platform";
 import { installedRuntime } from "./runtime";
 
 /** 功能宿主：FeatureHost 与插件实例都满足（只要 app 与 manifest） */
@@ -94,8 +94,11 @@ export interface WrittenMarkdown {
 }
 
 /**
- * 把 Markdown 写到源文件同目录（`名字.md`，已存在则加 (1)、(2)）。
- * 不覆盖已有文件；写失败会抛错。
+ * 把 Markdown 写到源文件同目录。
+ *
+ * 同名文件如果是 AnyToMd 之前生成的（带头部标记），直接原地更新；否则按 `(1)(2)` 避让。
+ * 原地更新的意义：同一份源文件始终对应同一份 md，不会越转越多，也不会出现
+ * 「改了 (3) 但用户打开的是最老的那份，看起来毫无变化」。
  */
 export async function writeConversionMarkdown(
   host: ConverterHost,
@@ -103,14 +106,34 @@ export async function writeConversionMarkdown(
   markdown: string,
 ): Promise<WrittenMarkdown> {
   const folder = folderOfVaultPath(file.path);
+  const adapter = host.app.vault.adapter;
+  const baseName = markdownTargetName(new Set(), file.name, caseInsensitiveFs());
+  const basePath = joinVaultPath(folder, baseName);
+
+  if (await isOwnOutput(host.app, basePath)) {
+    await adapter.write(basePath, withMarker(markdown, file.name));
+    return { name: baseName, path: basePath };
+  }
+
   const targetName = markdownTargetName(
     siblingNames(host.app, folder),
     file.name,
     caseInsensitiveFs(),
   );
   const targetPath = joinVaultPath(folder, targetName);
-  await host.app.vault.adapter.write(targetPath, markdown);
+  await adapter.write(targetPath, withMarker(markdown, file.name));
   return { name: targetName, path: targetPath };
+}
+
+/** 目标文件已存在且带 AnyToMd 标记 → 可以安全覆盖 */
+async function isOwnOutput(app: ConverterHost["app"], path: string): Promise<boolean> {
+  const adapter = app.vault.adapter;
+  try {
+    if (!(await adapter.exists(path))) return false;
+    return isAnyToMdOutput(await adapter.read(path));
+  } catch {
+    return false;
+  }
 }
 
 /** 转换失败文案：扫描版 PDF 本地没有 OCR，先给结论再把原始错误留在同一条提示里 */
@@ -120,14 +143,15 @@ export function conversionErrorText(error: unknown): string {
 }
 
 /**
- * 用 AI 修复结果覆盖**已经写过**的那份文件。
+ * 用 AI 修复结果覆盖**已经写过**的那份文件（保留头部标记）。
  * 「先落盘原文、再原地升级」是刻意的：AI 修复失败时磁盘上一定留着可用的原始转换结果，
  * 用户也不用在一堆 `(1)(2)` 里猜哪份是修过的。
  */
 export async function overwriteConversionMarkdown(
   host: ConverterHost,
-  targetVaultPath: string,
+  target: WrittenMarkdown,
+  sourceName: string,
   markdown: string,
 ): Promise<void> {
-  await host.app.vault.adapter.write(targetVaultPath, markdown);
+  await host.app.vault.adapter.write(target.path, withMarker(markdown, sourceName));
 }
