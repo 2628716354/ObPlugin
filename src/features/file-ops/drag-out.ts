@@ -13,6 +13,7 @@
  * 编辑器不接收、还会因为拖拽状态残留把上一次的文件当成这次拖拽的源），已回退。
  */
 import type { App } from "obsidian";
+import type { HostScope } from "../../core/host/scope";
 import { getNodeRequire } from "../../core/node";
 
 /** 拖拽时跟随鼠标的小图标（1×1 透明 PNG，系统会显示文件自身的图标） */
@@ -79,10 +80,10 @@ function startNativeDrag(file: string, icon: string): boolean {
 }
 
 /**
- * 安装拖拽外发：返回卸载函数。
+ * 安装拖拽外发：监听挂进功能作用域，随功能停用 / 插件卸载自动撤销。
  * 只接管「按住 Ctrl / Cmd 拖文件列表里的文件」，其余拖拽保持 Obsidian 原行为。
  */
-export function installDragOut(app: App): () => void {
+export function installDragOut(app: App, scope: HostScope): void {
   let lastDragAt = 0;
 
   const reset = (): void => {
@@ -132,14 +133,8 @@ export function installDragOut(app: App): () => void {
     }
   };
 
-  document.addEventListener("dragstart", onDragStart, true);
+  scope.onDom(document, "dragstart", onDragStart, true);
   // 拖拽结束 / 中途取消都要解锁，否则下一次拖拽会被冷却判断挡掉
-  document.addEventListener("dragend", reset, true);
-  document.addEventListener("drop", reset, true);
-
-  return () => {
-    document.removeEventListener("dragstart", onDragStart, true);
-    document.removeEventListener("dragend", reset, true);
-    document.removeEventListener("drop", reset, true);
-  };
+  scope.onDom(document, "dragend", reset, true);
+  scope.onDom(document, "drop", reset, true);
 }

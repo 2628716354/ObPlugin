@@ -6,6 +6,7 @@
  * 设置模板只负责拼接卡片，新增功能无需再改入口文件。
  */
 import type { App, Command, Component, PluginManifest, View, WorkspaceLeaf } from "obsidian";
+import type { HostScope } from "./host/scope";
 import type { ObPluginSettings } from "./settings/config";
 
 /** 功能模块能使用的插件能力（由 main 的插件实例实现） */
@@ -13,6 +14,11 @@ export interface FeatureHost {
   app: App;
   manifest: PluginManifest;
   settings: ObPluginSettings;
+  /**
+   * 生命周期作用域：`workspace.on` / `document.addEventListener` / 定时器一律挂这里，
+   * 停用功能或卸载插件时自动回收。不要自己挂裸监听再手写 `off` —— 忘了就是重复菜单项那类 bug。
+   */
+  scope: HostScope;
   saveSettings(): Promise<void>;
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
@@ -22,6 +28,9 @@ export interface FeatureHost {
   addChild<T extends Component>(component: T): T;
   removeChild<T extends Component>(component: T): T;
 }
+
+/** 只读写设置的宿主：设置面板里的弹窗用它，不必为了传参硬凑一个完整 FeatureHost */
+export type SettingsHost = Pick<FeatureHost, "settings" | "saveSettings">;
 
 /** 功能注册结果；停用功能时调用 dispose 撤销命令、图标与面板 */
 export interface FeatureRegistration {

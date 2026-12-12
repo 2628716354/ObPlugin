@@ -9,29 +9,32 @@ import type { FeatureModule } from "../feature";
 import { attachTooltip, enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import { capabilitySummary } from "../capabilities";
 import { orderFeatures } from "./config";
+import { FeatureScope } from "../host/scope";
 import { createSettingsState } from "./state";
 import { buildTemplate } from "./template";
 
 export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
   private readonly features: FeatureModule[];
-  /** 点击齿轮菜单外部 / 窗口失焦时收起浮层 */
-  private outsideHandler: ((event: Event) => void) | null = null;
-  /** Esc 收起浮层 */
-  private escapeHandler: ((event: Event) => void) | null = null;
-  /** 窗口失焦（切到其它应用）时收起浮层 */
-  private blurHandler: (() => void) | null = null;
-  private clickHandler: ((event: Event) => void) | null = null;
+  /**
+   * 面板级作用域：`display()` 每次重绘都换一份，`hide()` 时释放。
+   * 窗口 / 容器上的监听全挂这里，避免面板反复重绘时监听叠加。
+   */
+  private scope: FeatureScope;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
     this.plugin = plugin;
     this.features = features;
+    this.scope = new FeatureScope(app.workspace);
   }
 
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
+    // 重绘前先换一份干净的作用域：上一次 display 挂的监听不撤会叠加
+    this.scope.dispose();
+    this.scope = new FeatureScope(this.app.workspace);
 
     const root = containerEl.createDiv();
     const orderedFeatures = orderFeatures(this.features, this.plugin.settings.featureOrder);
@@ -74,16 +77,12 @@ export class ObPluginSettingTab extends PluginSettingTab {
       const target = event.target as HTMLElement | null;
       if (target?.classList.contains("obplugin-feature-backdrop")) closeAll();
     };
-    root.addEventListener("click", onClick);
-    this.clickHandler = onClick;
+    this.scope.onDom(root, "click", onClick);
 
     // 用 window 捕获阶段：比 document 更早，Obsidian 自己的事件处理挡不住
-    window.addEventListener("pointerdown", closeMenus, true);
-    window.addEventListener("keydown", closeOnEscape, true);
-    window.addEventListener("blur", closeOnBlur);
-    this.outsideHandler = closeMenus;
-    this.escapeHandler = closeOnEscape;
-    this.blurHandler = closeOnBlur;
+    this.scope.onDom(window, "pointerdown", closeMenus, true);
+    this.scope.onDom(window, "keydown", closeOnEscape, true);
+    this.scope.onDom(window, "blur", closeOnBlur);
 
     // 每次 display 前重新注册，保证拿到最新的插件实例与设置
     Alpine.data("obpluginSettings", () =>
@@ -113,22 +112,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
-    if (this.outsideHandler) {
-      window.removeEventListener("pointerdown", this.outsideHandler, true);
-      this.outsideHandler = null;
-    }
-    if (this.escapeHandler) {
-      window.removeEventListener("keydown", this.escapeHandler, true);
-      this.escapeHandler = null;
-    }
-    if (this.blurHandler) {
-      window.removeEventListener("blur", this.blurHandler);
-      this.blurHandler = null;
-    }
-    if (this.clickHandler) {
-      this.containerEl.removeEventListener("click", this.clickHandler);
-      this.clickHandler = null;
-    }
+    this.scope.dispose();
     Alpine.destroyTree(this.containerEl);
     hideTooltip(this.containerEl.ownerDocument);
   }

@@ -12,6 +12,7 @@
  */
 import { Notice, Plugin } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "./core/feature";
+import { FeatureScope } from "./core/host/scope";
 import { CapabilityRegistry, type CapabilityView } from "./core/capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "./core/capabilities";
 import {
@@ -43,8 +44,10 @@ export default class ObPluginPlugin extends Plugin {
     anyToMdFeature,
     vaultSwitchFeature,
   ];
-  /** 已注册功能的清理句柄，停用时撤销命令、图标与面板 */
+  /** 已注册功能的清理句柄，停用功能时撤销命令、图标与面板 */
   private readonly registrations = new Map<string, FeatureRegistration>();
+  /** 每个功能一份生命周期作用域：功能挂的监听与定时器都在这里统一回收 */
+  private readonly scopes = new Map<string, FeatureScope>();
   /**
    * 功能注册的命令 / 功能区图标登记表：按设置决定挂不挂、叫什么、用哪个图标。
    * 设置面板里每张卡片标题旁的齿轮就是它的入口。
@@ -72,6 +75,14 @@ export default class ObPluginPlugin extends Plugin {
       const due = Date.now() - (this.settings.lastCheckAt ?? 0) > 6 * 60 * 60 * 1000;
       if (due) this.app.workspace.onLayoutReady(() => void this.checkForUpdates(true));
     }
+  }
+
+  /**
+   * 卸载时先撤掉各功能：功能里的监听都挂在 `FeatureScope` 上
+   * （Obsidian 只自动回收 `registerEvent` 那一套），不主动 dispose 就会跨重载存活。
+   */
+  onunload(): void {
+    for (const feature of this.features) this.unregisterFeature(feature);
   }
 
   /** 功能是否启用（不在停用列表里即为启用） */
@@ -107,7 +118,10 @@ export default class ObPluginPlugin extends Plugin {
     if (this.registrations.has(feature.id)) return;
     // 重新启用时先清掉上一轮登记，避免同一个命令 / 图标出现两行
     this.capabilities.clearFeature(feature.id);
-    this.registrations.set(feature.id, feature.register(this.createHost(feature.id)));
+    // 每个功能一份作用域：功能挂的监听、定时器都由它统一回收，功能不用自己记着 off
+    const scope = new FeatureScope(this.app.workspace);
+    this.scopes.set(feature.id, scope);
+    this.registrations.set(feature.id, feature.register(this.createHost(feature.id, scope)));
   }
 
   private unregisterFeature(feature: FeatureModule): void {
@@ -117,24 +131,18 @@ export default class ObPluginPlugin extends Plugin {
     this.registrations.delete(feature.id);
     // 功能自己 dispose 时只能撤掉「注册那一刻」的元素；用户中途改过显隐的条目由登记表兜底
     this.capabilities.clearFeature(feature.id);
-  }
-
-  /**
-   * 卸载时撤掉各功能自己挂的监听。
-   * 功能里的 `workspace.on` / `document.on` 是自己挂的，Obsidian 只回收经 `registerEvent` 登记的，
-   * 不主动 dispose 就会跨重载存活，下一次加载再挂一遍 —— 右键菜单越叠越多就是这么来的。
-   */
-  onunload(): void {
-    for (const registration of this.registrations.values()) registration.dispose();
-    this.registrations.clear();
+    // 功能没自己撤干净的监听，由作用域兜底
+    this.scopes.get(feature.id)?.dispose();
+    this.scopes.delete(feature.id);
   }
 
   /** 交给功能的宿主：命令 / 图标一律经登记表，其它能力直接转发插件 */
-  private createHost(featureId: string): FeatureHost {
+  private createHost(featureId: string, scope: FeatureScope): FeatureHost {
     const plugin = this;
     return {
       app: plugin.app,
       manifest: plugin.manifest,
+      scope,
       // 用取值器而不是快照：loadSettings 之后设置对象会整体替换
       get settings() {
         return plugin.settings;

@@ -5,8 +5,9 @@
  * 展示用的绑定表达式与自己的按钮 HTML，业务逻辑不进这里。
  *
  * 行的布局：`[单选] 名称 (?) [状态胶囊] ……… [打开目录] [更新 / 下载] [展开 ▾]`。
- * 说明文字不再平铺，收进名称后的 `?`；次要动作收进行尾的 `<details>` 浮层。
+ * 说明文字不再平铺，收进名称后的 `?`；次要动作收进行尾的浮层（core/ui/popover）。
  */
+import { renderPopover } from "../ui/popover";
 import { escapeAttr } from "./setting-row";
 
 /** 运行时行用到的图标，只写一次；新增图标直接加在这里 */
@@ -176,31 +177,18 @@ export function runtimeRow(options: RuntimeRowOptions): string {
         </div>`;
   const primary = options.primary ? `\n        ${options.primary}` : "";
   /**
-   * 折叠用原生 Popover API（Chromium 114+）：浏览器自己做「点外部任意位置 / Esc 就关」的
-   * light dismiss，不依赖我们自己挂事件——之前用 <details> 加监听，在宿主里始终收不到点击。
-   * 定位用 CSS anchor positioning（Chromium 125+，Obsidian 1.7+ 满足），浮层贴按钮右下方。
+   * 行尾「展开」：触发按钮 + 浮层都由 core/ui/popover 统一产出，
+   * 开合与「点外部 / Esc 收起」交给原生 Popover，样式红线也收在组件里。
    */
-  const anchor = `obplugin-more-${options.id}`;
-  const more = options.more
-    ? `
-        <button
-          type="button"
-          class="obplugin-icon-btn obplugin-runtime-more-toggle"
-          popovertarget="${escapeAttr(anchor)}"
-          style="anchor-name:--${escapeAttr(anchor)}"
-        >
-          ${RUNTIME_ICONS.expand}
-          <span class="obplugin-sr-only">更多操作</span>
-        </button>
-        <div
-          popover
-          id="${escapeAttr(anchor)}"
-          class="obplugin-runtime-more-menu"
-          style="position-anchor:--${escapeAttr(anchor)}"
-        >
-          ${options.more}
-        </div>`
-    : "";
+  const popover = options.more
+    ? renderPopover({
+        id: options.id,
+        icon: RUNTIME_ICONS.expand,
+        label: "更多操作",
+        content: options.more,
+      })
+    : null;
+  const more = popover ? `\n        ${popover.toggle}\n        ${popover.panel}` : "";
 
   return `
     <div class="obplugin-runtime-row">

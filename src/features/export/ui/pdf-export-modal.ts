@@ -139,6 +139,7 @@ export class PdfExportModal extends Modal {
         if (!dropdown.wrapper.contains(event.target as Node)) dropdown.close();
       }
     };
+    // Modal 不是 Component，拿不到 registerDomEvent：关闭时在 onClose 里显式摘掉
     document.addEventListener("click", this.documentClick);
 
     // 回车 = 点「导出」。监听必须挂在 document 上：打开弹窗后我们会主动 blur 掉控件，

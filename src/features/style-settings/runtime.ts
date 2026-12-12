@@ -4,7 +4,8 @@
  * 负责生命周期、CSS 扫描、命令与视图注册；解析/校验在 core/，界面在 ui/。
  * 与旧版唯一的外部契约不变：FeatureHost 提供读写设置、命令与视图能力。
  */
-import type { App, Command, Component, EventRef, WorkspaceLeaf, View } from "obsidian";
+import type { App, Command, Component, WorkspaceLeaf, View } from "obsidian";
+import { FeatureScope } from "../../core/host/scope";
 import { StyleSettingsStore, type CssVarValues } from "./core/manager";
 import { parseStyleSheet } from "./core/parse";
 import { createSchemeId, sanitizeSettingValues, type StyleScheme } from "./core/schemes";
@@ -84,7 +85,8 @@ export class StyleSettingsRuntime {
   private commandList: Command[] = [];
   private lightEl!: HTMLElement;
   private darkEl!: HTMLElement;
-  private readonly eventRefs: EventRef[] = [];
+  /** 运行时自己的生命周期作用域：workspace 监听挂这里，stop() 一次释放 */
+  private readonly scope: FeatureScope;
   private parseTimer = 0;
   private startPromise: Promise<void> | null = null;
   private disposed = false;
@@ -95,6 +97,7 @@ export class StyleSettingsRuntime {
 
   constructor(private readonly host: StyleSettingsHost) {
     this.app = host.app;
+    this.scope = new FeatureScope(this.app.workspace);
     this.store = new StyleSettingsStore({
       getCSSVar: (id) => this.getCSSVar(id),
       writeValues: (values) => this.host.writeValues(values),
@@ -117,19 +120,15 @@ export class StyleSettingsRuntime {
     this.schemes = (await this.host.schemeFiles?.list()) ?? [];
     if (this.disposed) return;
 
-    this.eventRefs.push(
-      this.app.workspace.on("css-change", (data?: { source?: string }) => {
-        if (data?.source === "style-settings") return;
-        this.cssVarCache.clear();
-        this.parseCSS();
-      }),
-    );
-    this.eventRefs.push(
-      this.app.workspace.on("parse-style-settings" as never, () => {
-        this.cssVarCache.clear();
-        this.parseCSS();
-      }),
-    );
+    this.scope.onWorkspace("css-change", (data?: { source?: string }) => {
+      if (data?.source === "style-settings") return;
+      this.cssVarCache.clear();
+      this.parseCSS();
+    });
+    this.scope.onWorkspace("parse-style-settings", () => {
+      this.cssVarCache.clear();
+      this.parseCSS();
+    });
 
     this.lightEl = document.body.createDiv("theme-light style-settings-ref");
     this.darkEl = document.body.createDiv("theme-dark style-settings-ref");
@@ -145,7 +144,7 @@ export class StyleSettingsRuntime {
     window.clearTimeout(this.parseTimer);
     this.parseTimer = 0;
 
-    for (const ref of this.eventRefs.splice(0)) this.app.workspace.offref(ref);
+    this.scope.dispose();
     for (const command of this.commandList) this.host.removeCommand(command.id);
     this.commandList = [];
 

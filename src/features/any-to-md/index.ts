@@ -7,45 +7,19 @@
  *
  * 仅桌面端生效（转换器要么靠 Node 的 require 加载，要么要起子进程），移动端不注册菜单。
  */
-import { Notice, TFile, type Menu, type TAbstractFile } from "obsidian";
+import { Notice, TFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
+import { contributeFileMenuItem } from "../../core/host/menu";
+import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
 import { convertFile } from "./convert";
 import { converterById, supportsPath } from "./converters";
 import { converterStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
-/** 右键菜单项标题 */
+/** 右键菜单项标题（同时也是去重用的贡献点 id，见 core/host/menu.ts） */
+const MENU_ID = "any-to-md";
 const MENU_TITLE = "AnyToMd：转换为 Markdown";
-
-/**
- * 同一个 Menu 只挂一条菜单项。
- *
- * 标记直接打在 Menu 对象上：插件热重载 / 自更新残留的旧实例和新实例拿到的是同一个菜单对象，
- * 各自模块作用域里的变量互相看不见，菜单对象上的标记却是共享的。
- * 之前按 `menu.items` 里的标题去重不生效——Obsidian 内部结构里取不到 item 标题。
- */
-const MENU_CLAIM = "__obpluginAnyToMdMenu";
-
-function claimMenu(menu: Menu): boolean {
-  const target = menu as unknown as Record<string, unknown>;
-  if (target[MENU_CLAIM]) return false;
-  target[MENU_CLAIM] = true;
-  return true;
-}
-
-/** 打开本插件的设置面板（未公开接口，只用到打开 + 定位页签） */
-function openPluginSettings(plugin: FeatureHost): void {
-  const setting = (plugin.app as unknown as {
-    setting?: { open?(): void; openTabById?(id: string): void };
-  }).setting;
-  try {
-    setting?.open?.();
-    setting?.openTabById?.(plugin.manifest.id);
-  } catch (error) {
-    console.warn("[obplugin] 打开设置面板失败", error);
-  }
-}
 
 /** 右键菜单点击：先确认当前选中的转换器可用，再转换 */
 function convertFromMenu(plugin: FeatureHost, file: TFile): void {
@@ -70,29 +44,22 @@ function register(plugin: FeatureHost): FeatureRegistration {
     return { dispose: () => undefined };
   }
 
-  const handler = (menu: Menu, file: TAbstractFile): void => {
-    // 设置里的启用开关关掉后，右键菜单即时不再出现（不用重挂监听）
-    if (plugin.settings.anyToMd?.enabled === false) return;
-    if (!(file instanceof TFile)) return;
-    // 只给当前选中转换器支持的格式显示菜单项
-    if (!supportsPath(converterById(plugin.settings.anyToMd?.converter), file.path)) return;
-    if (!claimMenu(menu)) return;
-    menu.addItem((item) =>
-      item
-        .setTitle(MENU_TITLE)
-        .setIcon("file-text")
-        .onClick(() => convertFromMenu(plugin, file)),
-    );
-  };
-
-  plugin.app.workspace.on("file-menu", handler);
-
-  return {
-    dispose: () => {
-      // `off` 的回调签名是 `(...data: unknown[])`，带类型参数的 handler 需要放宽一次
-      plugin.app.workspace.off("file-menu", handler as unknown as (...data: unknown[]) => unknown);
+  contributeFileMenuItem(plugin.scope, {
+    id: MENU_ID,
+    title: MENU_TITLE,
+    icon: "file-text",
+    // 设置里关掉开关即时不再出现；只给当前选中转换器支持的格式显示
+    match: (file) => {
+      if (plugin.settings.anyToMd?.enabled === false) return false;
+      if (!(file instanceof TFile)) return false;
+      return supportsPath(converterById(plugin.settings.anyToMd?.converter), file.path);
     },
-  };
+    run: (file) => {
+      if (file instanceof TFile) convertFromMenu(plugin, file);
+    },
+  });
+
+  return { dispose: () => undefined };
 }
 
 export const anyToMdFeature: FeatureModule = {

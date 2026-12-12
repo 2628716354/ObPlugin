@@ -1123,26 +1123,25 @@
 }
 
 /* 运行时行的展开面板：按钮 + 原生 popover 浮层（浏览器负责点外部 / Esc 收起） */
-.obplugin-runtime-more-toggle svg {
+.obplugin-popover-toggle svg {
   transition: transform 120ms ease;
 }
 
-.obplugin-runtime-more-toggle:focus-visible {
+.obplugin-popover-toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .obplugin-runtime-more-toggle svg {
+  .obplugin-popover-toggle svg {
     transition: none;
   }
 }
 
-/* 浮层用原生 popover：定位交给 CSS anchor positioning，贴在按钮右下方。
-   注意：给 [popover] 写 display 会盖掉浏览器「关闭时 display:none」的默认样式，
-   所以这里默认写 none，只有 :popover-open 时才用 flex —— 宁可写错打不开，
-   也不能写错一直挂着。 */
-.obplugin-runtime-more-menu[popover] {
+/* 通用浮层组件（core/ui/popover.ts）：原生 popover + CSS anchor positioning，贴在触发按钮右下方。
+   红线：不要给 [popover] 无条件写 display —— 会盖掉浏览器「关闭时 display:none」的默认样式，
+   浮层会一直挂着、点旁边也关不掉。这里默认 none，只有 :popover-open 才用 flex。 */
+.obplugin-popover[popover] {
   display: none;
   position: fixed;
   inset: auto;
@@ -1158,7 +1157,7 @@
   box-shadow: var(--shadow-s);
 }
 
-.obplugin-runtime-more-menu[popover]:popover-open {
+.obplugin-popover[popover]:popover-open {
   display: flex;
   flex-direction: column;
   gap: 2px;

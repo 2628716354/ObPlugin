@@ -6,7 +6,7 @@
  * 排序复用 core/ui/sortable-list 通用组件（Pointer Events + transform）。
  */
 import { App, Modal, Notice, setIcon } from "obsidian";
-import type { FeatureHost } from "../../../core/feature";
+import type { SettingsHost } from "../../../core/feature";
 import { SortableList } from "../../../core/ui/sortable-list";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import {
@@ -32,7 +32,7 @@ export class SlashCommandModal extends Modal {
 
   constructor(
     app: App,
-    private readonly plugin: FeatureHost,
+    private readonly plugin: SettingsHost,
     private readonly onSaved: () => void,
   ) {
     super(app);

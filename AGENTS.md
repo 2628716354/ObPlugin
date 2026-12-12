@@ -76,7 +76,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 读文件区分「不存在」与「读取失败」：失败必须抛错，不能当空内容覆盖。
 - 未支持的语法走 `fallbackText` 兜底，**绝不丢文本**。
 - 所有悬浮提示统一走 `src/core/ui/tooltip.ts` 的 `data-tip`，不要加 `aria-label`。
-- 往右键菜单加项前先在 `Menu` 对象上打标记去重（`claimMenu`）：插件热重载 / 自更新残留的旧实例和新实例共用同一个菜单对象，而各自模块作用域里的变量互相看不见；**不要靠 `menu.items` 里的标题去重**，Obsidian 内部结构取不到 item 标题，等于没去重。功能里的 `workspace.on` 必须在 `dispose` 里 `off`，`main.ts` 的 `onunload` 会统一 dispose 所有功能（Obsidian 只自动回收 `registerEvent` 登记的监听）。
+- 往右键菜单加项一律走 `core/host/menu.ts` 的 `contributeFileMenuItem`（id 去重 + `scope` 回收）；**不要靠 `menu.items` 里的标题去重**，Obsidian 内部结构取不到 item 标题，等于没去重。功能里的 `workspace.on` / `document.addEventListener` / 定时器一律挂 `host.scope`，`main.ts` 的 `onunload` 会统一 dispose（Obsidian 只自动回收 `registerEvent` 登记的监听；弹窗内部自己挂的 document 监听仍要在 `onClose` 里摘）。
 - 图标名 / 宿主类名不要猜：从 `obsidian.asar` 的 `app.js` 里查（`npx asar extract-file`），`setIcon` 写错名字会静默渲染成空白。
 - 所有会改动 Wiki 的指令执行前后都要 Git 快照；**取消 ≠ 回滚**。
 - LLM 协议层不依赖 obsidian / DOM；ACP 只做协议，桌面端子进程走守卫。
@@ -91,7 +91,11 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | 路径 | 职责 |
 |---|---|
 | `src/main.ts` | 入口：加载设置、按 `disabledFeatures` 注册已启用功能、`setFeatureEnabled` 运行时启停、设置面板与 `checkForUpdates`（不含具体业务） |
-| `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `removeCommand`） |
+| `src/core/feature.ts` | 功能契约：`FeatureModule`（register 返回 `FeatureRegistration.dispose` + settingsCard）与 `FeatureHost`（插件暴露给功能的能力，含 `scope` 生命周期作用域与 `removeCommand`）；`SettingsHost` 是「只读写设置」的窄类型，设置面板里的弹窗用它 |
+| `src/core/host/scope.ts` | 功能级生命周期作用域：`onWorkspace` / `onDom` / `interval` / `cleanup` 全登记在 scope 上，功能停用或插件卸载时统一回收（`main.ts` 每个功能一份，`tab.ts` 每次 `display()` 换一份）。**功能里不要写裸 `workspace.on` / `document.addEventListener`** —— 忘了 `off` 就会跨热重载残留，右键菜单叠出多条就是这么来的 |
+| `src/core/host/menu.ts` | 右键菜单贡献点：`contributeFileMenuItem(scope, {id,title,icon,match,run})` 一处处理「是否显示 / 去重 / 随功能回收」；去重标记打在 `Menu` 对象上（`claimMenuItem`），跨插件实例共享 |
+| `src/core/host/plugin-settings.ts` | `openPluginSettings(host)`：打开本插件设置页并定位页签（未公开接口 + 降级 try/catch），不要在功能里各写一遍 |
+| `src/core/ui/popover.ts` | 通用浮层组件 `renderPopover({id,icon,label,content})` → `{toggle,panel}`：原生 Popover API（点外部 / Esc 由浏览器收起）+ CSS anchor positioning，样式在 styles.css 的 `.obplugin-popover` |
 | `src/core/capabilities.ts` | 功能能力偏好纯逻辑：`capabilityKey` / `normalizeCapabilities` / `resolveCapabilityLabel` / `capabilitySummary`（不依赖 obsidian，可单测） |
 | `src/core/capability-registry.ts` | 能力登记表：`createHost()` 交给功能的 addCommand / addRibbonIcon 都经这里，按 `settings.capabilities` 决定挂不挂、叫什么、用哪个图标；支持 `apply` / `reset` / `removeCommand` / `clearFeature`，隐藏时给功能区返回脱管占位元素 |
 | `src/core/ui/tooltip.ts` | 全局悬浮提示基层组件：`attachTooltip` / `addInfoIcon` / `enhanceTooltips` / `hideTooltip`；每文档共用一个提示节点，悬停 60ms 即出、多行、越界翻转，`display` 同步显隐；支持**惰性内容** `() => string`（数量 / 状态类文案在显示那一刻才求值）；自动弹出有两道闸：指针触发要求「元素挂上之后指针真的动过」，focus 触发只认 Tab 键盘导航（点击 / 弹窗开关导致的焦点归还不弹） |
@@ -99,9 +103,9 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/ui/sortable-list.ts` | 通用拖拽排序组件：Pointer Events + transform 预览、键盘 ↑/↓ 排序、`data-sort-key` 行 + `onReorder` 回调；**监听器委托到 `document` 捕获阶段**（`capture:true`，不在手柄上逐个绑、也不用 MutationObserver，行重建无需补绑），`pointerdown` 用 `closest(handleSelector)` 认手柄、`ignoreSelector` 先排除；拖动期间只要指针在文档里就一直跟手，`setPointerCapture` 失败不能卡住 `drag`，新的 `pointerdown` 会重置没收到 `pointerup` 的陈旧状态；斜杠命令弹窗与齿轮功能菜单共用 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 22，22 = 新增 `anyToMd.enabled` / `anyToMd.converter`）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled` / `capabilities` 规整、`llm.slashCommands` 规整 |
 | `src/core/ui/confirm-modal.ts` | 通用二次确认弹窗 `confirmAction(app, {title, message, cta, onConfirm})`：卸载运行时这类不可撤销动作统一走它，默认焦点在「取消」；不要用点两次或 `window.confirm` |
-| `src/features/any-to-md/` | AnyToMd：`converters.ts`（转换器抽象 + `run`/`test`）、`platform.ts`（平台→资产名/下载源，纯逻辑）、`runtime.ts`（安装/状态/检查更新/自检/卸载/打开目录，`version.txt` 两行记版本 + 实际文件名）、`docling-models.ts`（docling 的 PDF ONNX 模型清单/路径映射/下载计划，纯逻辑）、`convert.ts`（转同目录同名 .md）、右键菜单按标题去重。docling 无 `layout_heron.onnx` 时 PDF 自动走 `--text-layer-only`（数字版可用），扫描件由用户点「下载 PDF 模型」（约 200~300MB，并发 3、断点续传、重装保留 `.models`） |
+| `src/features/any-to-md/` | AnyToMd：`converters.ts`（转换器抽象 + `run`/`test`）、`platform.ts`（平台→资产名/下载源，纯逻辑）、`runtime.ts`（安装/状态/检查更新/自检/卸载/打开目录，`version.txt` 两行记版本 + 实际文件名）、`docling-models.ts`（docling 的 PDF ONNX 模型清单/路径映射/下载计划，纯逻辑）、`convert.ts`（转同目录同名 .md）、右键菜单走 `core/host/menu.ts` 贡献点。docling 无 `layout_heron.onnx` 时 PDF 自动走 `--text-layer-only`（数字版可用），扫描件由用户点「下载 PDF 模型」（约 200~300MB，并发 3、断点续传、重装保留 `.models`） |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
-| `src/core/settings/tab.ts` | `ObPluginSettingTab` 面板壳：拼模板、齿轮浮层透明背板 + `window` 捕获关闭、卡片标题齿轮的 `refreshCapabilityTips`「命令 N · 图标 M（隐藏 K）」；Alpine 状态由 `settings/state/` 拼装 |
+| `src/core/settings/tab.ts` | `ObPluginSettingTab` 面板壳：拼模板、齿轮浮层透明背板 + `window` 捕获关闭（监听挂 `FeatureScope`，每次 `display()` 换新、`hide()` 释放）、卡片标题齿轮的 `refreshCapabilityTips`「命令 N · 图标 M（隐藏 K）」；Alpine 状态由 `settings/state/` 拼装 |
 | `src/core/settings/state/` | Alpine 状态分片（一卡片一文件）：`types`（`SettingsContext` / `AlpineScope`）、`update`（版本检查与自更新）、`export`（目录与同名处理）、`llm`（服务商 / 密钥 / 采样 / 高级设置 / 斜杠命令摘要 / Wiki 根目录与标签）、`runtime`（ACP 运行时安装 / 检查更新 / 测试连接 / 卸载与进度）、`features`（功能清单 / 启停 / 拖拽排序 / 齿轮弹窗 / 样式与仓库切换入口）；`index.ts` 用展开拼成 `SettingsState` 并放跨分片的 `init()`（autoCheck 监听、`SortableList` 绑定、首次刷新运行时） |
 | `src/core/settings/feature-card.ts` | 功能卡片统一标题区 `featureCardHeader({featureId,title,desc,help})`：标题 + 齿轮一行，卡片级说明挂在描述行最前面的 `?` 上（四个功能卡片都走这里，标题行结构一致、高度自然对齐） |
 | `src/core/settings/capability-modal.ts` | 卡片标题齿轮的二级弹窗：按功能列出命令 / 功能区图标，隐藏、改名、换图标立即生效，可一键恢复默认；`capabilityGear(featureId)` 生成齿轮按钮 HTML（齿轮的悬浮提示在 `tab.ts` 里按实际注册数改写）。行首 ⓘ 只放该行独有的命令 / 图标 id，通用规则写在顶部 |

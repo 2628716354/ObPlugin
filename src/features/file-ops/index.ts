@@ -184,19 +184,12 @@ function register(plugin: FeatureHost): FeatureRegistration {
     pasteFiles();
   };
 
-  const removeDragOut = installDragOut(plugin.app);
-  document.addEventListener("mousedown", onPointerDown, true);
-  document.addEventListener("keydown", onKeyDown, true);
-  document.addEventListener("paste", onPaste, true);
+  installDragOut(plugin.app, plugin.scope);
+  plugin.scope.onDom(document, "mousedown", onPointerDown, true);
+  plugin.scope.onDom(document, "keydown", onKeyDown, true);
+  plugin.scope.onDom(document, "paste", onPaste, true);
 
-  return {
-    dispose: () => {
-      document.removeEventListener("mousedown", onPointerDown, true);
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("paste", onPaste, true);
-      removeDragOut();
-    },
-  };
+  return { dispose: () => undefined };
 }
 
 export const fileOpsFeature: FeatureModule = {

@@ -5,14 +5,14 @@
  * 使用原生 DOM，避免把 Alpine 作用域带进 Modal（CSP 构建更稳）。
  */
 import { App, Modal, Notice } from "obsidian";
-import type { FeatureHost } from "../../../core/feature";
+import type { SettingsHost } from "../../../core/feature";
 import { clampLlmNumbers } from "../../../core/settings/llm-fields";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
 export class AdvancedSettingsModal extends Modal {
   constructor(
     app: App,
-    private readonly plugin: FeatureHost,
+    private readonly plugin: SettingsHost,
     private readonly onSaved: () => void,
   ) {
     super(app);
