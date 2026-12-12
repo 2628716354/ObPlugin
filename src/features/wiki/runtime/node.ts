@@ -6,6 +6,7 @@
  */
 import { unzipSync } from "fflate";
 import { getNodeRequire } from "../../../core/node";
+import { migrateDirectoryOnce, runtimeRoot } from "../../../core/runtime-root";
 import { ACP_RUNTIME_VERSION } from "./agent";
 
 interface DirentLike {
@@ -80,12 +81,23 @@ export function isMusl(fs: NodeApi["fs"]): boolean {
   }
 }
 
+/** ACP 运行时的公共父目录：优先 D:\.obplugin\runtime，没有 D 盘才用 ~/.obplugin\runtime */
+function acpRuntimeBase(node: NodeApi): string {
+  const legacy = node.path.join(node.os.homedir(), ".obplugin", "runtime");
+  const root = runtimeRoot();
+  if (!root) return legacy;
+  const next = node.path.join(root, "runtime");
+  // 旧版本装在用户目录，首次解析时整体搬一次（搬不动就继续用旧目录）
+  migrateDirectoryOnce(legacy, next);
+  return next;
+}
+
 export function claudeDir(node: NodeApi): string {
-  return node.path.join(node.os.homedir(), ".obplugin", "runtime", "claude-code", ACP_RUNTIME_VERSION);
+  return node.path.join(acpRuntimeBase(node), "claude-code", ACP_RUNTIME_VERSION);
 }
 
 export function dshRoot(node: NodeApi): string {
-  return node.path.join(node.os.homedir(), ".obplugin", "runtime", "deepseek-harness");
+  return node.path.join(acpRuntimeBase(node), "deepseek-harness");
 }
 
 export function dshNodeDir(node: NodeApi): string {

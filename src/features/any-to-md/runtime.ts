@@ -8,6 +8,7 @@
  */
 import { requestUrl, type App, type PluginManifest } from "obsidian";
 import { getNodeRequire } from "../../core/node";
+import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
 import {
   ANYDOC_FALLBACK_VERSION,
@@ -58,8 +59,22 @@ function joinPath(...parts: string[]): string {
     .join("/");
 }
 
-/** 插件目录下的安装目录：`<vault>/.obsidian/plugins/<id>/bin/anydoc` */
+/**
+ * 安装目录：统一放在运行时根目录的 `anydoc` 下（Windows 上是 `D:\.obplugin\anydoc`），
+ * 旧版本的 `<插件目录>/bin/anydoc` 首次解析时整体搬过来。
+ */
 export function anydocInstallDir(app: App, manifest: PluginManifest): string | null {
+  const legacy = legacyInstallDir(app, manifest);
+  const root = runtimeRoot();
+  if (!root) return legacy;
+
+  const next = joinPath(root, "anydoc");
+  if (legacy) migrateDirectoryOnce(legacy, next);
+  return next;
+}
+
+/** 旧版本安装位置：插件目录下的 bin/anydoc */
+function legacyInstallDir(app: App, manifest: PluginManifest): string | null {
   const base = vaultBasePath(app);
   const configDir = app.vault.configDir || ".obsidian";
   if (!base || !configDir) return null;
@@ -277,6 +292,8 @@ export function openAnyDocDirectory(app: App, manifest: PluginManifest): Promise
 
   const platform = (require("os") as { platform(): string }).platform();
   const command = platform === "win32" ? "explorer.exe" : platform === "darwin" ? "open" : "xdg-open";
+  // explorer.exe 对混用 / 的路径会当成无效路径，直接落到「文档」；统一换成反斜杠
+  const target = platform === "win32" ? dir.replace(/\//g, "\\") : dir;
 
   return new Promise((resolve, reject) => {
     const child = (
@@ -287,7 +304,7 @@ export function openAnyDocDirectory(app: App, manifest: PluginManifest): Promise
           options: { cwd: string },
         ): { on(event: string, cb: (...args: unknown[]) => void): void };
       }
-    ).spawn(command, [dir], { cwd: dir });
+    ).spawn(command, [target], { cwd: target });
     child.on("error", (...args) => reject(args[0] as Error));
     // 文件管理器是常驻进程，spawn 成功即视为已打开
     child.on("spawn", () => resolve());
