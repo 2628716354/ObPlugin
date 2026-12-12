@@ -2075,13 +2075,9 @@
   padding-right: var(--size-4-1);
 }
 
-/* 顶部一行：全局落盘去向 + 同名处理（长路径省略号，不撑破布局） */
-.obplugin-pdf-export-target {
-  flex: 0 0 auto;
-  margin-bottom: var(--size-4-2);
+/* 标题带落盘去向（导出 - E:\ · 同名覆盖），路径长时省略而不是换行 */
+.obplugin-pdf-export-modal .modal-title {
   overflow: hidden;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

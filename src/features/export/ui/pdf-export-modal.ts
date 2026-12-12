@@ -122,12 +122,9 @@ export class PdfExportModal extends Modal {
   async onOpen(): Promise<void> {
     const { contentEl, modalEl } = this;
     modalEl.addClass("obplugin-pdf-export-modal");
-    this.titleEl.setText("导出");
+    // 标题直接带上去向：导出 - E:\ · 同名覆盖
+    this.titleEl.setText(`导出 - ${this.describeTarget()}`);
     contentEl.empty();
-
-    // 顶部一行：全局配置的落盘去向（留空 = 每次询问）与同名处理，简洁到一眼能看完
-    const target = contentEl.createDiv("obplugin-pdf-export-target");
-    target.setText(this.describeTarget());
 
     // 左右两栏：内容容器必须是 modal-content 的子节点，
     // 直接给 contentEl 加类会和 Obsidian 的 `.modal-content { flex-direction: column }` 打架（会变成上下排列）
@@ -144,14 +141,17 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
-    // 弹窗内回车 = 点「导出」；下拉展开时把 Enter 留给下拉自己
+    // 回车 = 点「导出」。监听必须挂在 document 上：打开弹窗后我们会主动 blur 掉控件，
+    // 此时按键目标是 body，事件不会经过 modalEl，挂在弹窗上根本收不到
     this.keydown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.isComposing) return;
+      if (!this.isTopmost()) return;
+      // 下拉展开时把 Enter 留给下拉自己
       if (this.dropdowns.some((item) => item.wrapper.getAttribute("data-open") === "true")) return;
       event.preventDefault();
       this.triggerExport();
     };
-    modalEl.addEventListener("keydown", this.keydown);
+    document.addEventListener("keydown", this.keydown);
 
     enhanceTooltips(modalEl);
 
@@ -185,10 +185,17 @@ export class PdfExportModal extends Modal {
     );
   }
 
-  /** 顶部那行的文案：保存位置 + 同名处理，尽量短 */
+  /** 自己是不是最上层弹窗（上面盖着别的弹窗时不要抢 Enter） */
+  private isTopmost(): boolean {
+    const containers = Array.from(document.querySelectorAll(".modal-container"));
+    const own = this.modalEl.closest(".modal-container");
+    return !own || containers[containers.length - 1] === own;
+  }
+
+  /** 标题里的去向文案：保存位置 + 同名处理，尽量短 */
   private describeTarget(): string {
     const { folder, conflictMode } = this.options.target;
-    const where = folder.trim() ? `保存到 ${folder.trim()}` : "每次询问保存位置";
+    const where = folder.trim() ? folder.trim() : "每次询问保存位置";
     const conflict = conflictMode === "overwrite" ? "同名覆盖" : "同名加序号";
     return `${where} · ${conflict}`;
   }
@@ -196,7 +203,7 @@ export class PdfExportModal extends Modal {
   onClose(): void {
     if (this.documentClick) document.removeEventListener("click", this.documentClick);
     this.documentClick = null;
-    if (this.keydown) this.modalEl.removeEventListener("keydown", this.keydown);
+    if (this.keydown) document.removeEventListener("keydown", this.keydown);
     this.keydown = null;
     this.dropdowns.length = 0;
     this.contentEl.empty();
