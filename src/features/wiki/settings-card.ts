@@ -7,20 +7,13 @@
  * 单模型的协议、地址、采样参数仍收在「高级设置」弹窗。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
+import {
+  RUNTIME_ICONS as ROW_ICONS,
+  runtimeIconButton,
+  runtimeProgress,
+  runtimeRow as runtimeCardRow,
+} from "../../core/settings/runtime-block";
 import { settingRow } from "../../core/settings/setting-row";
-
-/** 运行时行用到的图标：每个只在这里写一次，避免两行各抄一份 SVG */
-const ROW_ICONS = {
-  folder: `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-            <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-          </svg>`,
-  test: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/>
-          </svg>`,
-  trash: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
-          </svg>`,
-} as const;
 
 interface RuntimeRow {
   /** 运行时 id，命令都带这个参数 */
@@ -55,68 +48,47 @@ const RUNTIMES: RuntimeRow[] = [
 
 function runtimeRow(runtime: RuntimeRow): string {
   const managed = runtime.managed ?? runtime.installed;
-  return `
-    <div class="obplugin-runtime-row">
-      <label class="obplugin-runtime-main">
-        <input
-          type="radio"
-          name="obplugin-runtime"
-          value="${runtime.id}"
-          x-model="runtimeId"
-          x-on:change="persistRuntime"
-        />
-        <span class="obplugin-runtime-text">
-          <span class="obplugin-row-title">${runtime.name}</span>
-          <span class="obplugin-runtime-desc">${runtime.desc}</span>
-        </span>
-      </label>
-      <span
-        class="obplugin-acp-status"
-        x-bind:data-state="${runtime.installed} ? 'installed' : 'not-installed'"
-        x-text="${runtime.statusText}"
-      ></span>
-      <span class="obplugin-runtime-actions">
-        <button
-          class="obplugin-icon-btn"
-          type="button"
-          data-tip="打开安装目录"
-          x-show="${runtime.installed}"
-          x-on:click="openRuntimeFolder('${runtime.id}')"
-        >
-          ${ROW_ICONS.folder}
-          <span class="obplugin-sr-only">打开安装目录</span>
-        </button>
-        <button
+  return runtimeCardRow({
+    title: runtime.name,
+    desc: runtime.desc,
+    radio: {
+      name: "obplugin-runtime",
+      value: runtime.id,
+      model: "runtimeId",
+      onChange: "persistRuntime",
+    },
+    statusText: runtime.statusText,
+    statusState: `${runtime.installed} ? 'installed' : 'not-installed'`,
+    actions: [
+      runtimeIconButton({
+        icon: ROW_ICONS.folder,
+        tip: "打开安装目录",
+        show: runtime.installed,
+        onClick: `openRuntimeFolder('${runtime.id}')`,
+      }),
+      `<button
           class="obplugin-btn obplugin-btn--small"
           type="button"
           x-show="${runtime.installed} === false"
           x-bind:disabled="runtimeBusy"
           x-on:click="installRuntime('${runtime.id}')"
-        >安装</button>
-        <button
-          class="obplugin-icon-btn"
-          type="button"
-          data-tip="测试连接（握手一次）"
-          x-show="${runtime.installed}"
-          x-bind:disabled="runtimeBusy"
-          x-on:click="testRuntime('${runtime.id}')"
-        >
-          ${ROW_ICONS.test}
-          <span class="obplugin-sr-only">测试连接</span>
-        </button>
-        <button
-          class="obplugin-icon-btn"
-          type="button"
-          data-tip="卸载运行时"
-          x-show="${managed}"
-          x-bind:disabled="runtimeBusy"
-          x-on:click="uninstallRuntime('${runtime.id}')"
-        >
-          ${ROW_ICONS.trash}
-          <span class="obplugin-sr-only">卸载</span>
-        </button>
-      </span>
-    </div>`;
+        >安装</button>`,
+      runtimeIconButton({
+        icon: ROW_ICONS.test,
+        tip: "测试连接（握手一次）",
+        show: runtime.installed,
+        disabled: "runtimeBusy",
+        onClick: `testRuntime('${runtime.id}')`,
+      }),
+      runtimeIconButton({
+        icon: ROW_ICONS.trash,
+        tip: "卸载运行时",
+        show: managed,
+        disabled: "runtimeBusy",
+        onClick: `uninstallRuntime('${runtime.id}')`,
+      }),
+    ].join("\n        "),
+  });
 }
 
 export function wikiSettingsCard(): string {
@@ -241,31 +213,20 @@ ${settingRow({
 
     <div x-show="acpEnabled">
 ${RUNTIMES.map(runtimeRow).join("\n")}
-
-    <div class="obplugin-runtime-row obplugin-runtime-row--muted">
-      <div class="obplugin-runtime-main">
-        <span class="obplugin-runtime-text">
-          <span class="obplugin-row-title">Codex CLI · Gemini CLI · Qwen Code</span>
-          <span class="obplugin-runtime-desc">CLI 传输层已就绪，后续版本开放安装</span>
-        </span>
-      </div>
-      <span class="obplugin-acp-status" data-state="not-installed">即将支持</span>
-    </div>
-
-    <div class="obplugin-runtime-progress" x-show="runtimeProgressVisible">
-      <div class="obplugin-progress-track">
-        <div class="obplugin-progress-fill" x-bind:style="runtimeProgressStyle"></div>
-      </div>
-      <div class="obplugin-progress-row">
-        <span class="obplugin-progress-text" x-text="runtimeProgressText"></span>
-        <button
-          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
-          type="button"
-          x-show="runtimeCanCancel"
-          x-on:click="cancelRuntime"
-        >取消</button>
-      </div>
-    </div>
+${runtimeCardRow({
+  title: "Codex CLI · Gemini CLI · Qwen Code",
+  desc: "CLI 传输层已就绪，后续版本开放安装",
+  statusText: "即将支持",
+  statusState: "not-installed",
+  statusLiteral: true,
+  muted: true,
+})}
+${runtimeProgress({
+  visible: "runtimeProgressVisible",
+  style: "runtimeProgressStyle",
+  text: "runtimeProgressText",
+  cancel: { show: "runtimeCanCancel", onClick: "cancelRuntime" },
+})}
 
     <div class="obplugin-card-desc" x-show="runtimeReady === false">
       已启用 ACP，但当前选中的运行时还没安装；安装完成后对话才会走代理。

@@ -1,0 +1,186 @@
+/**
+ * 「运行时管理」通用块：标题 + 说明 + 若干运行时行（状态胶囊 + 行内动作）+ 进度条。
+ *
+ * ACP 运行时（Wiki 卡片）与 AnyToMd 转换器共用这一套 DOM 结构，各自只提供
+ * 展示用的绑定表达式与自己的按钮 HTML，业务逻辑不进这里。
+ */
+import { escapeAttr } from "./setting-row";
+
+/** 运行时行用到的图标，只写一次；新增图标直接加在这里 */
+export const RUNTIME_ICONS = {
+  folder: `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5v-9Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          </svg>`,
+  test: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/>
+          </svg>`,
+  trash: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
+          </svg>`,
+  download: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12M12 15l4-4M12 15l-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>`,
+  reinstall: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3.2-6.9M21 4v5h-5"/>
+          </svg>`,
+} as const;
+
+/** 行内图标按钮：和运行时行里的动作按钮保持同一套尺寸与提示 */
+export interface RuntimeIconButton {
+  icon: string;
+  /** 悬浮提示与读屏文案 */
+  tip: string;
+  onClick: string;
+  /** 显示条件（Alpine 表达式），不传则一直显示 */
+  show?: string;
+  /** 禁用条件（Alpine 表达式） */
+  disabled?: string;
+}
+
+export function runtimeIconButton(options: RuntimeIconButton): string {
+  const show = options.show ? `\n          x-show="${escapeAttr(options.show)}"` : "";
+  const disabled = options.disabled
+    ? `\n          x-bind:disabled="${escapeAttr(options.disabled)}"`
+    : "";
+  return `<button
+          class="obplugin-icon-btn"
+          type="button"
+          data-tip="${escapeAttr(options.tip)}"${show}${disabled}
+          x-on:click="${escapeAttr(options.onClick)}"
+        >
+          ${options.icon}
+          <span class="obplugin-sr-only">${options.tip}</span>
+        </button>`;
+}
+
+export interface RuntimeRowOptions {
+  title: string;
+  desc: string;
+  /** 状态胶囊的文案（Alpine 表达式，如 anydocStatusText） */
+  statusText: string;
+  /** 状态胶囊的 data-state 表达式；`installed` 为绿色 */
+  statusState?: string;
+  /** 状态文案是字面量而不是表达式 */
+  statusLiteral?: boolean;
+  /** 左侧单选（ACP 里选择用哪个运行时） */
+  radio?: { name: string; value: string; model: string; onChange: string };
+  /** 行内动作按钮 HTML，用 runtimeIconButton / 普通按钮自己拼 */
+  actions?: string;
+  /** 置灰行（尚未支持的运行时） */
+  muted?: boolean;
+}
+
+/** 一行运行时：名称 + 说明 + 状态胶囊 + 动作按钮 */
+export function runtimeRow(options: RuntimeRowOptions): string {
+  const text = `<span class="obplugin-runtime-text">
+          <span class="obplugin-row-title">${options.title}</span>
+          <span class="obplugin-runtime-desc">${options.desc}</span>
+        </span>`;
+
+  const main = options.radio
+    ? `<label class="obplugin-runtime-main">
+        <input
+          type="radio"
+          name="${escapeAttr(options.radio.name)}"
+          value="${escapeAttr(options.radio.value)}"
+          x-model="${escapeAttr(options.radio.model)}"
+          x-on:change="${escapeAttr(options.radio.onChange)}"
+        />
+        ${text}
+      </label>`
+    : `<div class="obplugin-runtime-main">
+        ${text}
+      </div>`;
+
+  const state = !options.statusState
+    ? ""
+    : options.statusLiteral
+      ? ` data-state="${escapeAttr(options.statusState)}"`
+      : `\n        x-bind:data-state="${escapeAttr(options.statusState)}"`;
+  const status = options.statusLiteral
+    ? `<span class="obplugin-acp-status"${state}>${options.statusText}</span>`
+    : `<span
+        class="obplugin-acp-status"${state}
+        x-text="${escapeAttr(options.statusText)}"
+      ></span>`;
+  const actions = options.actions ? `\n      <span class="obplugin-runtime-actions">${options.actions}\n      </span>` : "";
+  const rowClass = options.muted
+    ? "obplugin-runtime-row obplugin-runtime-row--muted"
+    : "obplugin-runtime-row";
+
+  return `
+    <div class="${rowClass}">
+      ${main}
+      ${status}${actions}
+    </div>`;
+}
+
+export interface RuntimeProgressOptions {
+  /** 显示条件（Alpine 表达式） */
+  visible: string;
+  /** 进度条宽度的样式绑定（Alpine 表达式） */
+  style: string;
+  /** 进度文案字段（Alpine 表达式） */
+  text: string;
+  /** 可取消时给出取消按钮的显示条件与回调 */
+  cancel?: { show: string; onClick: string };
+}
+
+/** 进度条：所有运行时共用一条，装在不同卡片里靠字段名区分 */
+export function runtimeProgress(options: RuntimeProgressOptions): string {
+  const cancel = options.cancel
+    ? `
+        <button
+          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          type="button"
+          x-show="${escapeAttr(options.cancel.show)}"
+          x-on:click="${escapeAttr(options.cancel.onClick)}"
+        >取消</button>`
+    : "";
+  return `
+    <div class="obplugin-runtime-progress" x-show="${escapeAttr(options.visible)}">
+      <div class="obplugin-progress-track">
+        <div class="obplugin-progress-fill" x-bind:style="${escapeAttr(options.style)}"></div>
+      </div>
+      <div class="obplugin-progress-row">
+        <span class="obplugin-progress-text" x-text="${escapeAttr(options.text)}"></span>${cancel}
+      </div>
+    </div>`;
+}
+
+export interface RuntimeSectionOptions {
+  title: string;
+  desc?: string;
+  /** 标题行右侧的额外控件（如 ACP 启用开关） */
+  aside?: string;
+  rows: string[];
+  progress?: RuntimeProgressOptions;
+  /** 整块内容的显示条件（如 ACP 未启用时隐藏） */
+  show?: string;
+  /** 进度条下方的补充说明（原样插入，自己带 class 与 x-show） */
+  footer?: string;
+}
+
+/** 完整的「运行时管理」区块：分区标题 + 行列表 + 进度条 */
+export function runtimeSection(options: RuntimeSectionOptions): string {
+  const aside = options.aside ? `\n      ${options.aside}` : "";
+  const desc = options.desc ? `\n        <div class="obplugin-card-desc">${options.desc}</div>` : "";
+  const body = [
+    ...options.rows,
+    options.progress ? runtimeProgress(options.progress) : "",
+    options.footer ? `\n    ${options.footer}` : "",
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n");
+  const show = options.show ? ` x-show="${escapeAttr(options.show)}"` : "";
+
+  return `
+    <div class="obplugin-section-head">
+      <div class="obplugin-section-head-text">
+        <div class="obplugin-section-title">${options.title}</div>${desc}
+      </div>${aside}
+    </div>
+
+    <div${show}>${body}
+    </div>`;
+}
