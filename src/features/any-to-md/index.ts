@@ -32,6 +32,7 @@ import {
 } from "./convert";
 import { converterById, selectedConverters, supportsPath } from "./converters";
 import { runPipeline, type PipelineConverter } from "./pipeline";
+import { inspectChunk, issueLines, issueSummary, type QualityIssue } from "./quality";
 import { converterStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
@@ -87,42 +88,77 @@ async function rewriteMarkdown(
 
   const chunks = splitForRewrite(input.markdown);
   const fixed: string[] = [];
+  const leftover: QualityIssue[] = [];
   let repaired = 0;
 
-  for (let index = 0; index < chunks.length; index += 1) {
-    const part = index + 1;
-    if (chunks.length > 1) onProgress(`AI 正在修复第 ${part}/${chunks.length} 段…`);
-
+  /** 让模型修一段；失败返回空文本（提示由调用方决定） */
+  const repair = async (
+    markdown: string,
+    part: number,
+    previousIssues?: string[],
+  ): Promise<{ text: string; message?: string }> => {
     const result = await completeText(
       plugin.settings.llm,
       buildRewritePrompt({
         fileName: file.name,
         converterName: converterById(input.converterId).name,
-        markdown: chunks[index],
+        markdown,
         score: input.score,
         reason: input.reason,
         part: chunks.length > 1 ? part : undefined,
         total: chunks.length > 1 ? chunks.length : undefined,
+        previousIssues,
       }),
       { temperature: 0.2, maxTokens: 8192 },
     );
+    if (!result.ok) return { text: "", message: result.message };
+    return { text: unwrapFence(result.text) };
+  };
 
-    const text = result.ok ? unwrapFence(result.text) : "";
-    if (text) {
-      fixed.push(text);
-      repaired += 1;
+  for (let index = 0; index < chunks.length; index += 1) {
+    const part = index + 1;
+    const label = chunks.length > 1 ? `第 ${part}/${chunks.length} 段` : "全文";
+    onProgress(`AI 正在修复${label}…`);
+
+    const first = await repair(chunks[index], part);
+    let text = first.text;
+    let issues = text ? inspectChunk(text) : [];
+
+    // 本地结构校验没通过（代码还拍平 / 页码还在 / 段落还是碎的）：带着问题清单重试一次
+    if (text && issues.length > 0) {
+      onProgress(`${label}有 ${issues.length} 处没修干净，正在重试…`);
+      const second = await repair(chunks[index], part, issueLines(issues));
+      const secondIssues = second.text ? inspectChunk(second.text) : [];
+      if (second.text && secondIssues.length < issues.length) {
+        text = second.text;
+        issues = secondIssues;
+      }
+    }
+
+    if (!text) {
+      // 单段失败保留原文：整篇作废等于白转一次，局部没修总比丢掉强
+      fixed.push(chunks[index]);
+      if (first.message) {
+        new Notice(`AI 修复${label}失败（${first.message}），该段保留原样`, 6000);
+      }
       continue;
     }
-    // 单段失败保留原文：整篇作废等于白转一次，局部没修总比丢掉强
-    fixed.push(chunks[index]);
-    if (!result.ok) {
-      new Notice(`AI 修复第 ${part} 段失败（${result.message}），该段保留原样`, 6000);
-    }
+
+    fixed.push(text);
+    repaired += 1;
+    leftover.push(...issues);
   }
 
   if (repaired === 0) {
     new Notice("AnyToMd：AI 修复没有返回可用结果，保留原始转换结果", 8000);
     return null;
+  }
+  // 重试后仍有残留：如实告诉用户，别让一份"看起来修过"的稿子被当成干净素材
+  if (leftover.length > 0) {
+    new Notice(
+      `AI 修复后仍有 ${leftover.length} 处结构问题：${issueSummary(leftover)}。可换转换器或换更强的模型再试`,
+      12000,
+    );
   }
   return fixed.join("\n\n");
 }

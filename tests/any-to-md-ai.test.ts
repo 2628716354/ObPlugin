@@ -111,6 +111,20 @@ describe("提示词", () => {
     expect(prompt).toContain("不要写开场白");
     expect(prompt).toContain("半截代码");
   });
+
+  it("本地校验没过时，重试提示词把遗留问题逐条列出", () => {
+    const prompt = buildRewritePrompt({
+      fileName: "a.pdf",
+      converterName: "anydoc",
+      markdown: "半截内容",
+      score: 4,
+      reason: "结构混乱",
+      previousIssues: ["代码没用 ``` 围栏包起来", "还留着页码 / 打印时间戳"],
+    });
+    expect(prompt).toContain("上一版仍有这些问题");
+    expect(prompt).toContain("- 代码没用 ``` 围栏包起来");
+    expect(prompt).toContain("- 还留着页码 / 打印时间戳");
+  });
 });
 
 describe("分段修复", () => {

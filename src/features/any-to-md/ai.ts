@@ -97,6 +97,8 @@ export interface RewritePromptInput {
   /** 分段修复时的段序号与总段数（从 1 开始）；不分段时都不传 */
   part?: number;
   total?: number;
+  /** 上一次修复遗留的结构问题（本地校验结果）：带进提示词做一次针对性重试 */
+  previousIssues?: string[];
 }
 
 /**
@@ -114,6 +116,15 @@ export function buildRewritePrompt(input: RewritePromptInput): string {
 - 如果这段从半截段落或半截代码开始、结束，照原样保留这些行，不要补标题、不要补围栏外的说明`
     : "";
 
+  // 本地校验判出上一次没修干净时，把遗留问题原样摆到模型面前，避免它再犯同样的错
+  const retry =
+    input.previousIssues && input.previousIssues.length > 0
+      ? `
+上一版仍有这些问题，这次必须逐条修掉：
+${input.previousIssues.map((issue) => `- ${issue}`).join("\n")}
+`
+      : "";
+
   return `你是 Markdown 排版修复专家。文件「${input.fileName}」由「${input.converterName}」自动转换，质检得分 ${input.score}/10，主要问题：${input.reason || "结构混乱"}
 
 请在不改变原意、不新增任何信息的前提下，把下面这${range}内容修成规范的 Markdown：
@@ -124,7 +135,7 @@ export function buildRewritePrompt(input: RewritePromptInput): string {
 - 删除页眉页脚、页码、"1 / 14"、打印时间、横线、"复制代码" "代码解读复制代码" 等噪音
 - 明显重复的段落只保留一份
 - 不要输出解释，不要用 \`\`\` 把整段结果包起来${chunkRule}
-
+${retry}
 待修复的 Markdown：
 <<<
 ${input.markdown}
