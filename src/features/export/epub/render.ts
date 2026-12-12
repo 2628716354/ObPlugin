@@ -59,6 +59,8 @@ export interface ChapterRenderOptions {
   chapterIndex: number;
   /** 锚点 id 前缀 */
   idPrefix: string;
+  /** 原始 Markdown 与表格全局默认：启用 table-plus 增强 */
+  table?: { markdown: string; defaults: import("../../table-plus/export-meta").TablePlusDefaults };
 }
 
 /** 渲染一个章节：返回 body HTML、本章图片资源、标题锚点与缺失图片报告 */
@@ -105,6 +107,8 @@ export async function renderEpubChapter(
 
   const ctx: WalkContext = {
     resolver,
+    markdown: options.table?.markdown,
+    tableDefaults: options.table?.defaults,
     // EPUB 阅读器对 WebP/BMP 支持不可靠，交给共享层按「缺失」统一处理
     accept: (meta) => EPUB_IMAGE_FORMATS.has(meta.format),
     onMissing: (report) => missing.push(report),

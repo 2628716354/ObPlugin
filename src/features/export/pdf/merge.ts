@@ -60,6 +60,7 @@ export function buildMergedHtml(
 export async function collectMergedChapters(
   app: App,
   startFile: TFile,
+  tableDefaults?: import("../../table-plus/export-meta").TablePlusDefaults,
 ): Promise<{ chapters: PdfChapter[]; missing: MissingImageReport[] }> {
   const chapters: PdfChapter[] = [];
   const missing: MissingImageReport[] = [];
@@ -68,7 +69,11 @@ export async function collectMergedChapters(
     const tree = parseMarkdown(markdown);
     // 子笔记已作为独立章节收录，剔除被误判成图片的 ![[笔记]] 节点
     removeNoteEmbeds(tree, app, file.path);
-    const rendered = await renderBlocks(tree, new ImageResolver(app, file.path));
+    const rendered = await renderBlocks(
+      tree,
+      new ImageResolver(app, file.path),
+      tableDefaults ? { markdown, defaults: tableDefaults } : undefined,
+    );
 
     chapters.push({ title: file.basename, blocks: rendered.blocks });
     missing.push(...rendered.missing);
@@ -83,8 +88,9 @@ export async function buildMergedPdf(
   startFile: TFile,
   settings: PdfSettings,
   metadata: PdfMetadata,
+  tableDefaults?: import("../../table-plus/export-meta").TablePlusDefaults,
 ): Promise<MergedPdfResult> {
-  const { chapters, missing } = await collectMergedChapters(app, startFile);
+  const { chapters, missing } = await collectMergedChapters(app, startFile, tableDefaults);
   const html = buildMergedHtml(chapters, startFile.basename, settings);
   const bytes = await printHtmlDocument(html, startFile.basename, settings, metadata);
   return { bytes, missing, chapterCount: chapters.length };

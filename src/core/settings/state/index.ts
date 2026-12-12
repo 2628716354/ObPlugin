@@ -10,6 +10,7 @@ import { createExportState, type ExportState } from "./export";
 import { createFeatureState, type FeatureState } from "./features";
 import { createLlmState, type LlmState } from "./llm";
 import { createRuntimeState, type RuntimeState } from "./runtime";
+import { createTablePlusState, type TablePlusState } from "./table-plus";
 import { createUpdateState, type UpdateState } from "./update";
 import type { AlpineScope, SettingsContext } from "./types";
 
@@ -20,6 +21,7 @@ export type SettingsState = AlpineScope &
   LlmState &
   RuntimeState &
   AnyToMdState &
+  TablePlusState &
   FeatureState & {
     init(): void;
   };
@@ -33,6 +35,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createLlmState(ctx),
     ...createRuntimeState(ctx),
     ...createAnyToMdState(ctx),
+    ...createTablePlusState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {

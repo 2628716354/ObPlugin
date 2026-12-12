@@ -16,6 +16,8 @@ export interface EpubBuildOptions {
   /** 书内语言，默认 zh-CN */
   language?: string;
   author?: string;
+  /** 表格增强全局默认；不传则不套用单表注释 */
+  tableDefaults?: import("../../table-plus/export-meta").TablePlusDefaults;
 }
 
 export interface EpubBuildResult {
@@ -44,6 +46,7 @@ export async function buildEpub(
     const rendered = await renderEpubChapter(tree, new ImageResolver(app, file.path), {
       chapterIndex,
       idPrefix: `ch${chapterIndex}`,
+      table: { markdown, defaults: options.tableDefaults ?? { enabled: false, zebra: false, compact: false, threeLine: false, stickyHeader: false, freezeFirstColumn: false } },
     });
 
     chapters.push({

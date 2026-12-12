@@ -114,7 +114,7 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): Promise<boolean> {
     filterName: "EPUB 电子书",
     title: "导出为 EPUB",
     // EPUB 需要自己读子笔记，这里忽略已解析的 tree
-    render: () => buildEpub(plugin.app, file),
+    render: () => buildEpub(plugin.app, file, { tableDefaults: plugin.settings.tablePlus }),
   });
 }
 
@@ -134,11 +134,12 @@ function openExportDialog(plugin: FeatureHost, file: TFile, format: ExportFormat
           conflictMode: plugin.settings.exportModule.conflictMode,
         },
         settings: resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter),
+        tableDefaults: plugin.settings.tablePlus,
         onSettingsChange: (next) => {
           Object.assign(plugin.settings.exportModule.pdf, next);
           void plugin.saveSettings();
         },
-        collectMerged: () => collectMergedChapters(plugin.app, file),
+        collectMerged: () => collectMergedChapters(plugin.app, file, plugin.settings.tablePlus),
         onExport: ({ format: chosen, scope }) => {
           if (chosen === "docx") return exportNote(plugin, file);
           if (chosen === "epub") return exportNoteAsEpub(plugin, file);
@@ -169,7 +170,13 @@ function pdfRenderer(
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
   const metadata = metadataFromFrontmatter(frontmatter);
-  return (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf, metadata);
+  return async (tree, resolver) => {
+    const markdown = await plugin.app.vault.cachedRead(file);
+    return renderPdf(tree, resolver, file.basename, pdf, metadata, {
+      markdown,
+      defaults: plugin.settings.tablePlus,
+    });
+  };
 }
 
 /* ============================ 合并 / 批量导出 ============================ */
@@ -186,7 +193,7 @@ function exportMergedPdf(plugin: FeatureHost, file: TFile): Promise<boolean> {
     filterName: "PDF 文档",
     title: "合并导出为 PDF",
     fileName: `${file.basename}-合集`,
-    render: () => buildMergedPdf(plugin.app, file, pdf, metadata),
+    render: () => buildMergedPdf(plugin.app, file, pdf, metadata, plugin.settings.tablePlus),
   });
 }
 

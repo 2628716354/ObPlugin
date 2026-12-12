@@ -54,8 +54,9 @@ export async function renderPdf(
   title: string,
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
   metadata: PdfMetadata = {},
+  table?: { markdown: string; defaults: import("../../table-plus/export-meta").TablePlusDefaults },
 ): Promise<RenderPdfResult> {
-  const { html, missing } = await renderHtml(root, resolver, title, settings);
+  const { html, missing } = await renderHtml(root, resolver, title, settings, table);
   return { bytes: await printHtmlDocument(html, title, settings, metadata), missing };
 }
 

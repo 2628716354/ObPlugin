@@ -8,6 +8,8 @@
 import type { ResolvedInlineImage } from "./image";
 import { escapeHtml, type InlineFormat } from "./types";
 import type { Renderer, TableRowModel } from "./walk";
+import { cellPresentation, colWidthStyle, type TableViewModel } from "../../table-plus/core/style";
+import { exportBg, exportFg } from "../../table-plus/export-meta";
 
 export interface HtmlRendererConfig {
   /** 图片地址：PDF 用 data URI，EPUB 用相对路径 */
@@ -36,15 +38,48 @@ export function wrapHtmlText(text: string, format: InlineFormat, underlineClass:
   return out;
 }
 
-export function renderHtmlTable(rows: TableRowModel<string>[]): string {
+export function renderHtmlTable(rows: TableRowModel<string>[], view?: TableViewModel): string {
+  const classes = ["obplugin-export-table"];
+  if (view) {
+    if (view.zebra) classes.push("tp-zebra");
+    if (view.compact) classes.push("tp-compact");
+    if (view.threeLine) classes.push("tp-three-line");
+    if (view.sticky) classes.push("tp-sticky");
+    if (view.freeze) classes.push("tp-freeze");
+  }
+  const colgroup = view?.widths.some((width) => width !== null)
+    ? `<colgroup>${view.widths
+        .map((width) => {
+          const style = colWidthStyle(width);
+          return `<col${style ? ` style="${style}"` : ""} />`;
+        })
+        .join("")}</colgroup>`
+    : "";
+
   const html = rows
-    .map((row) => {
+    .map((row, rowIndex) => {
       const tag = row.header ? "th" : "td";
-      const cells = row.cells.map((inline) => `<${tag}>${inline.join("")}</${tag}>`).join("");
+      const cells = row.cells
+        .map((inline, columnIndex) => {
+          const presentation = view ? cellPresentation(view, rowIndex, columnIndex) : null;
+          const styles = [
+            presentation?.style ?? "",
+            presentation?.bg ? `background-color:${exportBg(presentation.bg)}` : "",
+            presentation?.fg ? `color:${exportFg(presentation.fg)}` : "",
+          ].filter(Boolean);
+          const styleAttr = styles.length > 0 ? ` style="${styles.join(";")}"` : "";
+          return `<${tag}${styleAttr}>${inline.join("")}</${tag}>`;
+        })
+        .join("");
       return `<tr>${cells}</tr>`;
     })
     .join("");
-  return `<table>${html}</table>`;
+  // 显式 thead/tbody：Chromium 打印时才会在每页重复表头，EPUB 阅读器也能正确区分
+  const headerRow = rows[0]?.header ? html.slice(0, html.indexOf("</tr>") + 5) : "";
+  const bodyRows = rows[0]?.header ? html.slice(headerRow.length) : html;
+  return `<table class="${classes.join(" ")}">${colgroup}${
+    headerRow ? `<thead>${headerRow}</thead>` : ""
+  }<tbody>${bodyRows}</tbody></table>`;
 }
 
 export function createHtmlRenderer(config: HtmlRendererConfig): Renderer<string, string> {
@@ -83,7 +118,7 @@ export function createHtmlRenderer(config: HtmlRendererConfig): Renderer<string,
         .join("\n");
       return [`<${tag}${start}>${body}</${tag}>`];
     },
-    table: (rows) => [renderHtmlTable(rows)],
+    table: (rows, view) => [renderHtmlTable(rows, view)],
     fallbackText: (text) => [`<p>${escapeHtml(text)}</p>`],
   };
 }

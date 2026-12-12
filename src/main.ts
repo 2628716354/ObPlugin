@@ -31,6 +31,7 @@ import { styleSettingsFeature } from "./features/style-settings";
 import { vaultSwitchFeature } from "./features/vault-switch";
 import { fileOpsFeature } from "./features/file-ops";
 import { anyToMdFeature } from "./features/any-to-md";
+import { tablePlusFeature } from "./features/table-plus";
 import { errorMessage } from "./core/errors";
 
 export default class ObPluginPlugin extends Plugin {
@@ -43,6 +44,7 @@ export default class ObPluginPlugin extends Plugin {
     styleSettingsFeature,
     fileOpsFeature,
     anyToMdFeature,
+    tablePlusFeature,
     vaultSwitchFeature,
   ];
   /** 已注册功能的清理句柄，停用功能时撤销命令、图标与面板 */
@@ -161,6 +163,7 @@ export default class ObPluginPlugin extends Plugin {
       addRibbonIcon: (icon, title, callback) =>
         plugin.capabilities.addRibbonIcon(featureId, icon, title, callback),
       addMenuItem: (contribution) => plugin.capabilities.addMenuItem(featureId, contribution),
+      registerMarkdownPostProcessor: (processor) => plugin.registerMarkdownPostProcessor(processor),
       registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),
       addChild: (component) => plugin.addChild(component),
       removeChild: (component) => plugin.removeChild(component),

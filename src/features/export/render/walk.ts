@@ -31,6 +31,10 @@ interface CollectedFootnote {
 
 export interface WalkContext {
   resolver: ImageResolver;
+  /** 原始 Markdown：table-plus 据此提取表格注释；不传则导出不套用增强 */
+  markdown?: string;
+  /** 表格增强的全局默认（来自 settings.tablePlus） */
+  tableDefaults?: import("../../table-plus/export-meta").TablePlusDefaults;
   /**
    * 后端能力过滤：返回 false 时按「缺失」处理并上报。
    * DOCX 用它排除 docx 无法嵌入的 WebP/SVG；PDF 不传即接受全部格式。
@@ -42,6 +46,10 @@ export interface WalkContext {
   _footnotes?: CollectedFootnote[];
   /** 内部使用：列表序号计数器，保证同篇文档内每个 list 有唯一 id。外部无需设置。 */
   _listSeq?: number;
+  /** 表格增强：按 mdast 表格顺序传入的视图模型（由 walkRoot 从 markdown 自动生成） */
+  tableViews?: import("../../table-plus/core/style").TableViewModel[];
+  /** 内部使用：当前是第几个 table（与 tableViews 下标对应） */
+  _tableIndex?: number;
 }
 
 /* ============================ 行内 ============================ */
@@ -207,7 +215,7 @@ export interface BlockEmitter<TBlock, TInline> {
   thematicBreak(): TBlock[];
   blockquote(children: TBlock[]): TBlock[];
   list(items: ListItemModel<TBlock>[], meta: ListMeta): TBlock[];
-  table(rows: TableRowModel<TInline>[]): TBlock[];
+  table(rows: TableRowModel<TInline>[], view?: import("../../table-plus/core/style").TableViewModel): TBlock[];
   fallbackText(text: string): TBlock[];
 }
 
@@ -235,12 +243,33 @@ function onlyImage(children: MdNode[]): boolean {
   return children.length === 1 && isImageNode(children[0]);
 }
 
+/** 统计 mdast 里的表格数（含引用 / 列表内的嵌套表格），用于校验源码扫描顺序是否对得上 */
+function countTables(root: Root): number {
+  let count = 0;
+  const visit = (nodes: MdNode[]): void => {
+    for (const node of nodes) {
+      if (node.type === "table") count += 1;
+      const children = (node as { children?: MdNode[] }).children;
+      if (Array.isArray(children)) visit(children);
+    }
+  };
+  visit(rootChildren(root));
+  return count;
+}
+
 /** 遍历整篇文档，返回扁平的块片段；脚注定义在文末统一渲染 */
 export async function walkRoot<TBlock, TInline>(
   root: Root,
   ctx: WalkContext,
   renderer: Renderer<TBlock, TInline>,
 ): Promise<TBlock[]> {
+  if (!ctx.tableViews && ctx.markdown && ctx.tableDefaults) {
+    // 延迟导入避免 export 模块与 table-plus 之间的初始化环
+    const { exportTableViews } = await import("../../table-plus/export-meta");
+    const count = countTables(root);
+    const views = exportTableViews(ctx.markdown, ctx.tableDefaults, count);
+    if (views.length === count) ctx.tableViews = views;
+  }
   const blocks = await walkBlocks(rootChildren(root), ctx, renderer);
 
   const notes = ctx._footnotes;
@@ -319,7 +348,9 @@ export async function walkBlocks<TBlock, TInline>(
             }
             rows.push({ header: r === 0, cells });
           }
-          out.push(...renderer.table(rows));
+          const tableIndex = ctx._tableIndex ?? 0;
+          ctx._tableIndex = tableIndex + 1;
+          out.push(...renderer.table(rows, ctx.tableViews?.[tableIndex]));
           break;
         }
         case "blockquote": {

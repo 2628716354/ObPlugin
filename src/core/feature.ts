@@ -5,7 +5,15 @@
  * 注册命令/视图，并提供设置面板卡片。`main.ts` 只负责遍历注册，
  * 设置模板只负责拼接卡片，新增功能无需再改入口文件。
  */
-import type { App, Command, Component, PluginManifest, View, WorkspaceLeaf } from "obsidian";
+import type {
+  App,
+  Command,
+  Component,
+  MarkdownPostProcessor,
+  PluginManifest,
+  View,
+  WorkspaceLeaf,
+} from "obsidian";
 import type { FileMenuContribution } from "./host/menu";
 import type { HostScope } from "./host/scope";
 import type { ObPluginSettings } from "./settings/config";
@@ -28,6 +36,12 @@ export interface FeatureHost {
    * 标题与图标按打开菜单那一刻的偏好解析。
    */
   addMenuItem(contribution: FileMenuContribution): void;
+  /**
+   * 注册 Markdown 阅读视图后处理器。
+   * Obsidian 没有提供反注册 API：功能停用时宿主会释放 scope，
+   * 回调应先检查 `host.scope.disposed` 并立即返回（残留的只是一个空转函数）。
+   */
+  registerMarkdownPostProcessor(processor: MarkdownPostProcessor): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
   /** 挂载子组件（随插件卸载自动 dispose）；样式设置面板需要托管标记块组件 */
   addChild<T extends Component>(component: T): T;

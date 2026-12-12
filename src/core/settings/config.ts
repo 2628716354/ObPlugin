@@ -41,7 +41,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 24;
+export const SETTINGS_SCHEMA_VERSION = 25;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -144,6 +144,23 @@ export interface ObPluginSettings {
   styleSettings: StyleSettingsModuleSettings;
   /** 「AnyToMd」工具模块的配置（schema 22） */
   anyToMd: AnyToMdModuleSettings;
+  /** 「表格增强」模块的全局默认（schema 25；单表覆盖写在表格下方的注释里） */
+  tablePlus: TablePlusModuleSettings;
+}
+
+export interface TablePlusModuleSettings {
+  /** 是否增强阅读视图里的表格 */
+  enabled: boolean;
+  /** 默认斑马纹 */
+  zebra: boolean;
+  /** 默认紧凑行高 */
+  compact: boolean;
+  /** 默认三线表 */
+  threeLine: boolean;
+  /** 长表格滚动时表头吸顶 */
+  stickyHeader: boolean;
+  /** 宽表横向滚动时首列冻结 */
+  freezeFirstColumn: boolean;
 }
 
 export interface AnyToMdModuleSettings {
@@ -177,6 +194,14 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     enabled: true,
     converters: ["anydoc", "docling"],
     ai: { enabled: true, threshold: 7 },
+  },
+  tablePlus: {
+    enabled: true,
+    zebra: false,
+    compact: false,
+    threeLine: false,
+    stickyHeader: true,
+    freezeFirstColumn: false,
   },
   exportModule: {
     folder: "",
@@ -466,6 +491,21 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     },
     styleSettings: styleSettings(data.styleSettings),
     anyToMd: anyToMdSettings(data.anyToMd),
+    tablePlus: tablePlusSettings(data.tablePlus),
+  };
+}
+
+/** 表格增强：缺字段回落到默认值（schema 25 新增，老 data.json 无需显式迁移） */
+function tablePlusSettings(value: unknown): TablePlusModuleSettings {
+  const data = record(value);
+  const defaults = DEFAULT_SETTINGS.tablePlus;
+  return {
+    enabled: bool(data.enabled, defaults.enabled),
+    zebra: bool(data.zebra, defaults.zebra),
+    compact: bool(data.compact, defaults.compact),
+    threeLine: bool(data.threeLine, defaults.threeLine),
+    stickyHeader: bool(data.stickyHeader, defaults.stickyHeader),
+    freezeFirstColumn: bool(data.freezeFirstColumn, defaults.freezeFirstColumn),
   };
 }
 

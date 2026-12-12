@@ -3731,3 +3731,225 @@ button.obplugin-palette-keys:hover {
   font-size: var(--font-ui-smaller);
   text-align: right;
 }
+
+/* ============================ table-plus 表格增强 ============================
+   所有表格规则都限定在 .obplugin-table-plus 内，避免影响其他插件 / 原生表格。
+   颜色基于主题变量派生，明暗主题都能保持可读；导出样式另见 pdf/epub 的 CSS。 */
+.obplugin-table-plus {
+  --tp-gray: #8a8f98;
+  --tp-red: #d45a5a;
+  --tp-orange: #d98a3d;
+  --tp-yellow: #c9a93b;
+  --tp-green: #4c9a62;
+  --tp-blue: #4a7fc4;
+  --tp-purple: #8a63b8;
+  position: relative;
+}
+
+.obplugin-table-plus.tp-zebra tbody tr:nth-child(even) {
+  background-color: var(--background-secondary);
+}
+
+.obplugin-table-plus.tp-compact th,
+.obplugin-table-plus.tp-compact td {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* 三线表：清掉竖线与内部横线，只留顶线、表头下线、底线 */
+.obplugin-table-plus.tp-three-line {
+  border-top: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+}
+.obplugin-table-plus.tp-three-line th,
+.obplugin-table-plus.tp-three-line td {
+  border: none;
+}
+.obplugin-table-plus.tp-three-line thead th {
+  border-bottom: 1px solid var(--text-muted);
+}
+
+/* 粘性表头：背景必须不透明，否则滚动时下面的行会透上来 */
+.obplugin-table-plus.tp-sticky thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* 单元格自定义底色通过 --tp-cell-bg 透传，避免 sticky 的不透明背景盖住颜色 */
+  background-color: var(--tp-cell-bg, var(--background-primary));
+}
+.obplugin-table-plus.tp-sticky.tp-zebra thead th {
+  background-color: var(--tp-cell-bg, var(--background-secondary));
+}
+
+/* 冻结首列：横向滚动时第一列钉住；z-index 高于普通单元格、低于左上角表头 */
+.obplugin-table-plus.tp-freeze th:first-child,
+.obplugin-table-plus.tp-freeze td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--tp-cell-bg, var(--background-primary));
+}
+.obplugin-table-plus.tp-freeze tbody tr:nth-child(even) td:first-child {
+  background-color: var(--tp-cell-bg, var(--background-secondary));
+}
+.obplugin-table-plus.tp-freeze thead th:first-child {
+  z-index: 3;
+}
+
+/* 单元格语义色：类名由 view.ts 按 A1 地址添加，优先级高于斑马纹 */
+.obplugin-table-plus .tp-bg-gray { --tp-bg-gray: color-mix(in srgb, var(--tp-gray) 20%, var(--background-primary)); background-color: var(--tp-bg-gray); }
+.obplugin-table-plus .tp-bg-red { --tp-bg-red: color-mix(in srgb, var(--tp-red) 20%, var(--background-primary)); background-color: var(--tp-bg-red); }
+.obplugin-table-plus .tp-bg-orange { --tp-bg-orange: color-mix(in srgb, var(--tp-orange) 22%, var(--background-primary)); background-color: var(--tp-bg-orange); }
+.obplugin-table-plus .tp-bg-yellow { --tp-bg-yellow: color-mix(in srgb, var(--tp-yellow) 24%, var(--background-primary)); background-color: var(--tp-bg-yellow); }
+.obplugin-table-plus .tp-bg-green { --tp-bg-green: color-mix(in srgb, var(--tp-green) 20%, var(--background-primary)); background-color: var(--tp-bg-green); }
+.obplugin-table-plus .tp-bg-blue { --tp-bg-blue: color-mix(in srgb, var(--tp-blue) 18%, var(--background-primary)); background-color: var(--tp-bg-blue); }
+.obplugin-table-plus .tp-bg-purple { --tp-bg-purple: color-mix(in srgb, var(--tp-purple) 20%, var(--background-primary)); background-color: var(--tp-bg-purple); }
+
+.obplugin-table-plus .tp-fg-gray { color: color-mix(in srgb, var(--tp-gray) 75%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-red { color: color-mix(in srgb, var(--tp-red) 80%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-orange { color: color-mix(in srgb, var(--tp-orange) 80%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-yellow { color: color-mix(in srgb, var(--tp-yellow) 80%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-green { color: color-mix(in srgb, var(--tp-green) 80%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-blue { color: color-mix(in srgb, var(--tp-blue) 80%, var(--text-normal)); }
+.obplugin-table-plus .tp-fg-purple { color: color-mix(in srgb, var(--tp-purple) 80%, var(--text-normal)); }
+
+/* 列宽手柄：贴在表头单元格右边，透明热区 + hover 显示分隔线 */
+.obplugin-table-plus th {
+  position: relative;
+}
+.obplugin-table-plus .tp-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+  z-index: 4;
+}
+.obplugin-table-plus .tp-resize::after {
+  content: "";
+  position: absolute;
+  top: 20%;
+  bottom: 20%;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+.obplugin-table-plus .tp-resize:hover::after,
+body.tp-resizing .obplugin-table-plus .tp-resize::after {
+  background: var(--interactive-accent);
+}
+body.tp-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* 单表悬浮工具条：挂在 table-wrapper / tp-host 上，不是 <table> 的子元素 */
+.tp-host {
+  position: relative;
+}
+.tp-toolbar {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 6px);
+  background: var(--background-primary-alt, var(--background-secondary));
+  box-shadow: var(--shadow-s);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.tp-host:hover > .tp-toolbar,
+.tp-host:focus-within > .tp-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.tp-toolbar button {
+  margin: 0;
+  padding: 1px 5px;
+  min-height: 22px;
+  height: 22px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+  border-radius: 4px;
+}
+.tp-toolbar button:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.tp-toolbar button[data-tp-action="reset"] {
+  color: var(--text-faint);
+}
+
+/* 单元格右键浮层（挂 body，fixed 定位） */
+.tp-menu {
+  position: fixed;
+  z-index: 10060;
+  min-width: 210px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 8px);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: var(--shadow-elevation-medium);
+  font-size: var(--font-ui-smaller, 12px);
+}
+.tp-menu-title {
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.tp-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+.tp-menu-row > span:first-child {
+  flex: 0 0 34px;
+  color: var(--text-muted);
+}
+.tp-menu-row button {
+  margin: 0;
+  padding: 2px 7px;
+  min-height: 24px;
+  height: 24px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  box-shadow: none;
+}
+.tp-swatch {
+  width: 18px !important;
+  min-width: 18px;
+  height: 18px !important;
+  min-height: 18px;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  border: 1px solid var(--background-modifier-border) !important;
+}
+.tp-menu .tp-bg-gray { background-color: var(--tp-gray, #8a8f98); }
+.tp-menu .tp-bg-red { background-color: var(--tp-red, #d45a5a); }
+.tp-menu .tp-bg-orange { background-color: var(--tp-orange, #d98a3d); }
+.tp-menu .tp-bg-yellow { background-color: var(--tp-yellow, #c9a93b); }
+.tp-menu .tp-bg-green { background-color: var(--tp-green, #4c9a62); }
+.tp-menu .tp-bg-blue { background-color: var(--tp-blue, #4a7fc4); }
+.tp-menu .tp-bg-purple { background-color: var(--tp-purple, #8a63b8); }
+
+/* 触屏没有 hover / 右键：隐藏拖宽手柄与工具条，已有颜色与对齐照常显示 */
+.is-mobile .obplugin-table-plus .tp-resize,
+.is-mobile .tp-toolbar {
+  display: none !important;
+}

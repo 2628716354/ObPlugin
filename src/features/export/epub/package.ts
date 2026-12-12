@@ -270,6 +270,12 @@ pre code { background: none; padding: 0; }
 table { width: 100%; border-collapse: collapse; margin: 0.8em 0; }
 th, td { border: 1px solid #999; padding: 5px 8px; text-align: left; vertical-align: top; }
 th { background: #efefef; font-weight: 600; }
+/* table-plus：EPUB 不支持 sticky/freeze，退化为普通表格；其余样式保留 */
+.obplugin-export-table.tp-zebra tbody tr:nth-child(even) td { background-color: #f4f4f4; }
+.obplugin-export-table.tp-compact th, .obplugin-export-table.tp-compact td { padding: 2px 6px; }
+.obplugin-export-table.tp-three-line { border-top: 1.5px solid #333; border-bottom: 1.5px solid #333; }
+.obplugin-export-table.tp-three-line th { border: none; border-bottom: 1px solid #333; background: transparent; }
+.obplugin-export-table.tp-three-line td { border: none; }
 img { max-width: 100%; height: auto; }
 mark { background: #fff3a3; color: inherit; padding: 0 1px; }
 hr { border: none; border-top: 1px solid #ccc; margin: 1.2em 0; }

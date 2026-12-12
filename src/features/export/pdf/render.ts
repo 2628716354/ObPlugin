@@ -21,10 +21,13 @@ export interface RenderHtmlResult {
 export async function renderBlocks(
   root: Root,
   resolver: ImageResolver,
+  table?: { markdown: string; defaults: import("../../table-plus/export-meta").TablePlusDefaults },
 ): Promise<{ blocks: string[]; missing: MissingImageReport[] }> {
   const missing: MissingImageReport[] = [];
   const ctx: WalkContext = {
     resolver,
+    markdown: table?.markdown,
+    tableDefaults: table?.defaults,
     // Chromium 能渲染全部已识别格式（含 WebP/SVG），不做能力过滤
     onMissing: (report) => missing.push(report),
   };
@@ -43,8 +46,9 @@ export async function renderHtml(
   resolver: ImageResolver,
   title: string,
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
+  table?: { markdown: string; defaults: import("../../table-plus/export-meta").TablePlusDefaults },
 ): Promise<RenderHtmlResult> {
-  const { blocks, missing } = await renderBlocks(root, resolver);
+  const { blocks, missing } = await renderBlocks(root, resolver, table);
   return { html: buildHtmlDocument(blocks, title, settings), missing };
 }
 
@@ -94,9 +98,18 @@ blockquote { margin: 0.6em 0; padding: 0.2em 0 0.2em 1em; border-left: 3px solid
 pre { background: #f5f5f5; border-radius: 4px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; font-family: Consolas, "Courier New", monospace; font-size: 9pt; line-height: 1.5; page-break-inside: avoid; }
 code { font-family: Consolas, "Courier New", monospace; font-size: 9.5pt; background: #f2f2f2; padding: 0 3px; border-radius: 3px; }
 pre code { background: none; padding: 0; font-size: 9pt; }
-table { width: 100%; border-collapse: collapse; margin: 0.8em 0; page-break-inside: avoid; }
+table { width: 100%; border-collapse: collapse; margin: 0.8em 0; page-break-inside: auto; }
+thead { display: table-header-group; }
+tr { page-break-inside: avoid; }
 th, td { border: 1px solid #999; padding: 5px 8px; text-align: left; vertical-align: top; }
 th { background: #efefef; font-weight: 600; }
+/* table-plus：与阅读视图同名 class；颜色/对齐已内联，这里只管结构与密度 */
+.obplugin-export-table.tp-zebra tbody tr:nth-child(even) td { background-color: #f6f6f6; }
+.obplugin-export-table.tp-compact th, .obplugin-export-table.tp-compact td { padding: 2px 6px; }
+.obplugin-export-table.tp-three-line { border-top: 1.5px solid #333; border-bottom: 1.5px solid #333; }
+.obplugin-export-table.tp-three-line th { border: none; border-bottom: 1px solid #333; background: transparent; }
+.obplugin-export-table.tp-three-line td { border: none; }
+.obplugin-export-table.tp-freeze th:first-child, .obplugin-export-table.tp-freeze td:first-child { border-left: 1px solid #999; }
 img { max-width: 100%; height: auto; }
 mark { background: #fff3a3; color: inherit; padding: 0 1px; }
 .pdf-center { text-align: center; }

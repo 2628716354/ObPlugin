@@ -88,6 +88,8 @@ export interface PdfExportModalOptions {
   target: { folder: string; conflictMode: "overwrite" | "rename" };
   /** 已合并 front matter 的生效参数 */
   settings: PdfSettings;
+  /** 表格增强全局默认；不传则预览不显示单表增强 */
+  tableDefaults?: import("../../table-plus/export-meta").TablePlusDefaults;
   /** 参数变更时回写设置（调用方负责 saveSettings） */
   onSettingsChange: (settings: PdfSettings) => void;
   /** 收集合并章节（切换到合并范围时才调用） */
@@ -310,7 +312,17 @@ export class PdfExportModal extends Modal {
     try {
       const tree = parseMarkdown(this.options.markdown);
       const resolver = new ImageResolver(this.app, this.options.filePath);
-      const { blocks, missing } = await renderBlocks(tree, resolver);
+      const { blocks, missing } = await renderBlocks(tree, resolver, {
+        markdown: this.options.markdown,
+        defaults: this.options.tableDefaults ?? {
+          enabled: false,
+          zebra: false,
+          compact: false,
+          threeLine: false,
+          stickyHeader: false,
+          freezeFirstColumn: false,
+        },
+      });
       this.page.innerHTML = blocks.join("\n") || "<p>（空笔记）</p>";
       this.setHint(this.describePreview(), missing.length);
     } catch (error) {
