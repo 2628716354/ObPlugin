@@ -113,6 +113,13 @@ export function installDragOut(app: App): () => void {
     if (startNativeDrag(absolute, DRAG_ICON)) {
       // 放弃浏览器自己的拖拽，改由系统接管
       event.preventDefault();
+      // 关键：必须把事件按住，不能让 Obsidian 自己的 dragstart 跑到。
+      // Obsidian 的 dragManager 在 dragstart 里记下「正在拖哪个文件」，等 dragend 清掉；
+      // 我们 preventDefault 后浏览器拖拽根本没开始，也就永远收不到 dragend ——
+      // 那个文件会一直挂在它的拖拽状态里，下一次从系统拖文件进来时，Obsidian 会先把
+      // 上一次的文件挪一次（用户看到的「移动的是老文件」），挪完状态才被重置。
+      event.stopPropagation();
+      event.stopImmediatePropagation();
     }
   };
 
