@@ -227,8 +227,8 @@ interface ChildStream {
   setEncoding?(encoding: string): void;
 }
 
-/** docling.rs 单次转换最多等 120 秒（大 PDF 解析慢，超时就杀掉并报错） */
-const DOCLING_TIMEOUT_MS = 120_000;
+/** docling.rs 单次转换最多等 300 秒（装了 PDF 版面模型后，十几页的 PDF 在 CPU 上要跑几分钟） */
+const DOCLING_TIMEOUT_MS = 300_000;
 
 /** `--version` / `--help` 这类自检命令最多等 20 秒 */
 const DOCLING_PROBE_TIMEOUT_MS = 20_000;
