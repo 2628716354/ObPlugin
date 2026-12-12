@@ -22,8 +22,20 @@ export function escapeAttr(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+/**
+ * 悬浮说明的多行文本：数组每项一条，多条自动编号成 `1. / 2. / 3.`。
+ * 各功能卡片的 help 与设置行的 tip 都走这里，长说明一眼能看出有几条。
+ */
+export function tipText(tip: string | string[] | undefined): string {
+  if (!tip) return "";
+  if (!Array.isArray(tip)) return tip;
+  return tip.length > 1
+    ? tip.map((line, index) => `${index + 1}. ${line}`).join("\n")
+    : (tip[0] ?? "");
+}
+
 export function settingRow(options: SettingRowOptions): string {
-  const tip = Array.isArray(options.tip) ? options.tip.join("\n") : options.tip;
+  const tip = tipText(options.tip);
   const help = tip
     ? `<span class="obplugin-help" data-tip="${escapeAttr(tip)}">?</span>`
     : "";

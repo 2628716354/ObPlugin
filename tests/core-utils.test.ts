@@ -59,7 +59,7 @@ describe("core/settings/setting-row", () => {
       control: '<input class="obplugin-input" />',
     });
     expect(html).toContain('class="obplugin-row-title">默认目录');
-    expect(html).toContain('data-tip="第一行\n第二行"');
+    expect(html).toContain('data-tip="1. 第一行\n2. 第二行"');
     expect(html).toContain('class="obplugin-input"');
     expect(html).not.toContain("obplugin-field--row");
   });

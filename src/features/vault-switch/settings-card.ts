@@ -26,7 +26,7 @@ export function vaultSwitchCard(): string {
     <div class="obplugin-field obplugin-field--row">
       <div class="obplugin-card-head">
         <span class="obplugin-row-title">手动切换</span>
-        <span class="obplugin-help" data-tip="也可以直接点击左下角的仓库名，在菜单里选择目标仓库&#10;按住 Ctrl / Cmd 点击仍按 Obsidian 原生方式在新窗口打开">?</span>
+        <span class="obplugin-help" data-tip="1. 直接点击左下角的仓库名，在菜单里选择目标仓库&#10;2. 按住 Ctrl / Cmd 点击仍按 Obsidian 原生方式在新窗口打开">?</span>
       </div>
       <button class="obplugin-btn" type="button" x-on:click="openVaultSwitchPicker">选择仓库…</button>
     </div>

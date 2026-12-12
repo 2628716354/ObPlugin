@@ -6,7 +6,7 @@
  * 这样每张卡片的标题行都只有「标题 + 齿轮」，高度自然对齐。
  */
 import { capabilityGear } from "./capability-modal";
-import { escapeAttr } from "./setting-row";
+import { escapeAttr, tipText } from "./setting-row";
 
 export interface FeatureCardHeaderOptions {
   /** 功能 id：齿轮用它去查该功能注册了哪些命令 / 图标 */
@@ -20,7 +20,7 @@ export interface FeatureCardHeaderOptions {
 export function featureCardHeader(options: FeatureCardHeaderOptions): string {
   // 用真实换行而不是 &#10;：属性值里的 `&#10;` 会被当成字面文本显示出来
   const help = options.help?.length
-    ? `<span class="obplugin-help" data-tip="${escapeAttr(options.help.join("\n"))}">?</span>`
+    ? `<span class="obplugin-help" data-tip="${escapeAttr(tipText(options.help))}">?</span>`
     : "";
   return `
     <div class="obplugin-card-header">
