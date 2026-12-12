@@ -2059,6 +2059,12 @@
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
 }
 
+/* EPUB 是流式排版：不要「一张纸」的白底与投影 */
+.obplugin-pdf-preview-page.is-epub {
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .obplugin-pdf-export-side {
   display: flex;
   flex: 0 0 260px;

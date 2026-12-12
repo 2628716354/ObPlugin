@@ -8,6 +8,7 @@
  * 放在对话框之前会让用户觉得点了没反应。
  */
 import { App, Notice, normalizePath } from "obsidian";
+import { errorMessage } from "./errors";
 import { getNodeRequire } from "./node";
 import { ensureVaultFolder } from "./vault-fs";
 
@@ -182,8 +183,15 @@ export async function writeSavePlan(
     if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
     const fs = nodeRequire("fs");
     const path = nodeRequire("path");
-    await fs.promises.mkdir(path.dirname(plan.path), { recursive: true });
-    await fs.promises.writeFile(plan.path, bytes);
+    const dir = path.dirname(plan.path);
+    try {
+      // 目录已存在就不 mkdir：对盘符根目录（如 E:\）调 mkdir 会直接 EPERM，
+      // 用户把导出目录填成 E:\ 时会误以为没有写权限
+      if (!fs.existsSync(dir)) await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(plan.path, bytes);
+    } catch (error) {
+      throw new Error(`写入 ${plan.path} 失败：${errorMessage(error)}`);
+    }
     return { path: plan.path, overwrote: plan.overwrote };
   }
 

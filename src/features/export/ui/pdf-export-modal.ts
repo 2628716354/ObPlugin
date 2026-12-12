@@ -34,6 +34,34 @@ const RESET_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
   <path d="M3 4v5h5"/>
 </svg>`;
 
+/**
+ * 各格式的预览样式（叠加在打印 CSS 之后，覆盖字体 / 标题 / 引用 / 表头）。
+ * 三种格式的正文块是同一套，靠这些差异让「切格式」在左侧一眼看得出来。
+ */
+const FORMAT_PREVIEW_CSS: Record<ExportFormat, string> = {
+  pdf: "",
+  // Word 观感：中西文衬线、深蓝标题、浅蓝表头（与 docx builder 的默认样式接近）
+  docx: `
+.obplugin-pdf-page { font-family: "Times New Roman", "SimSun", "宋体", serif; font-size: 11pt; line-height: 1.5; color: #000; }
+.obplugin-pdf-page h1, .obplugin-pdf-page h2, .obplugin-pdf-page h3, .obplugin-pdf-page h4 { color: #1f3864; }
+.obplugin-pdf-page h1 { font-size: 20pt; }
+.obplugin-pdf-page h2 { font-size: 16pt; }
+.obplugin-pdf-page h3 { font-size: 14pt; }
+.obplugin-pdf-page blockquote { border-left: 2px solid #1f3864; color: #333; }
+.obplugin-pdf-page th { background: #dce6f1; }
+`,
+  // 阅读器观感：衬线正文、无表格线框感、引用改用斜体左侧细线、链接用强调色
+  epub: `
+.obplugin-pdf-page { font-family: Georgia, "Noto Serif CJK SC", "Songti SC", serif; font-size: 12.5pt; line-height: 1.85; color: #222; }
+.obplugin-pdf-page h1 { font-size: 19pt; line-height: 1.4; }
+.obplugin-pdf-page h2 { font-size: 16pt; }
+.obplugin-pdf-page h3 { font-size: 14pt; }
+.obplugin-pdf-page blockquote { border-left: 2px solid #ddd; color: #555; font-style: italic; }
+.obplugin-pdf-page th { background: #f6f6f6; }
+.obplugin-pdf-page a { color: #7c5cff; text-decoration: none; }
+`,
+};
+
 const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
   { value: "single", label: "当前笔记" },
   { value: "merged", label: "当前笔记 + 链接子笔记" },
@@ -112,6 +140,13 @@ export class PdfExportModal extends Modal {
 
     enhanceTooltips(modalEl);
 
+    // 弹窗会自动聚焦第一个可聚焦控件（现在是「导出格式」下拉），一进来就顶着一圈焦点框很像「坏了」。
+    // 把焦点从控件上摘掉，交给弹窗容器，键盘用户按 Tab 仍从第一项开始。
+    window.setTimeout(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && modalEl.contains(active)) active.blur();
+    }, 0);
+
     // 先让弹窗画出首帧，再解析/渲染正文：大笔记的 mdast 解析与图片转 base64 都是同步活，
     // 塞在同一个任务里会让弹窗「等半天」才出现
     window.setTimeout(() => void this.renderPreview(), 0);
@@ -142,34 +177,63 @@ export class PdfExportModal extends Modal {
     button.innerHTML = RESET_ICON;
     button.addEventListener("click", () => this.resetHandler?.());
     this.resetSlot.appendChild(button);
-
-    // 双保险：某些版本会在 onOpen 之后才安排焦点，确保它不会停留在图标上
-    window.setTimeout(() => {
-      if (document.activeElement === button) button.blur();
-    }, 0);
   }
 
   /* ============================ 左侧预览 ============================ */
 
+  private styleEl: HTMLStyleElement | null = null;
+  /** 外层「纸」容器（EPUB 预览要去掉纸的白底与投影） */
+  private hostEl: HTMLElement | null = null;
+
   private buildPreview(container: HTMLElement): void {
     const scroll = container.createDiv("obplugin-pdf-preview-scroll");
     const host = scroll.createDiv("obplugin-pdf-preview-page");
+    this.hostEl = host;
     const shadow = host.attachShadow({ mode: "open" });
 
     const style = document.createElement("style");
-    style.textContent = `${PDF_CSS}\n.obplugin-pdf-page { background: #fff; }`;
     shadow.appendChild(style);
+    this.styleEl = style;
 
     const page = document.createElement("div");
     page.className = "obplugin-pdf-page";
     shadow.appendChild(page);
     this.page = page;
+    this.applyPreviewStyle();
     this.applyGeometry();
+  }
+
+  /**
+   * 按当前格式换预览样式：三种格式的正文块相同，但排版观感明显不同，
+   * 这样切格式时左侧能看出区别（PDF 打印排版 / Word 观感 / 阅读器观感）。
+   */
+  private applyPreviewStyle(): void {
+    if (!this.styleEl) return;
+    const extra = FORMAT_PREVIEW_CSS[this.format];
+    // EPUB 是流式排版，不要纸的白底（外层投影另由 is-epub 类去掉）
+    const background = this.format === "epub" ? "transparent" : "#fff";
+    this.styleEl.textContent = `${PDF_CSS}\n${extra}\n.obplugin-pdf-page { background: ${background}; }`;
+    this.hostEl?.classList.toggle("is-epub", this.format === "epub");
   }
 
   /** 纸张宽度与页边距直接按毫米画，改参数立刻生效（不用重新渲染正文） */
   private applyGeometry(): void {
     if (!this.page) return;
+
+    if (this.format === "epub") {
+      // 电子书没有纸张概念：按阅读器宽度自适应，留出正文边距
+      this.page.style.width = "min(100%, 760px)";
+      this.page.style.padding = "28px 32px";
+      return;
+    }
+
+    if (this.format === "docx") {
+      // Word 默认 A4 + 2.54cm 边距，与 PDF 的自定义参数无关
+      this.page.style.width = `${PDF_PAGE_MILLIMETERS.A4.width}mm`;
+      this.page.style.padding = "25.4mm";
+      return;
+    }
+
     const { width } = PDF_PAGE_MILLIMETERS[this.settings.pageSize];
     this.page.style.width = `${width}mm`;
     this.page.style.padding = `${this.settings.margin}mm`;
@@ -259,6 +323,9 @@ export class PdfExportModal extends Modal {
       (index) => {
         this.format = FORMAT_ITEMS[index].value;
         this.renderSections();
+        // 正文块相同，只换样式与纸张几何，不重新解析渲染
+        this.applyPreviewStyle();
+        this.applyGeometry();
         void this.renderPreview();
       },
     );
