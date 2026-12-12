@@ -1,7 +1,7 @@
 {
   "id": "obplugin",
   "name": "★ ObPlugin",
-  "version": "1.49.1",
+  "version": "1.49.2",
   "minAppVersion": "1.7.0",
   "description": "ObPlugin 插件工具箱：导出当前笔记为内嵌图片 DOCX 或带书签大纲的 PDF，支持设置面板内检查更新与一键自更新。",
   "author": "zinbox",
