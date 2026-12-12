@@ -11,6 +11,7 @@
 import { Modal } from "obsidian";
 import type { App } from "obsidian";
 import { errorMessage } from "../../../core/errors";
+import { enhanceTooltips } from "../../../core/ui/tooltip";
 import { parseMarkdown } from "../markdown/parse";
 import { ImageResolver } from "../images/resolve";
 import { PDF_CSS, renderBlocks } from "../pdf/render";
@@ -26,6 +27,12 @@ import type { MissingImageReport } from "../render/walk";
 
 /** 导出范围：单篇 / 合并链接子笔记 / 文件夹内全部笔记（各生成一份） */
 export type PdfExportScope = "single" | "merged" | "folder";
+
+/** 重置图标（手写 SVG，不猜 Obsidian 的图标名） */
+const RESET_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M3 12a9 9 0 1 0 2.6-6.4"/>
+  <path d="M3 4v5h5"/>
+</svg>`;
 
 const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
   { value: "single", label: "当前笔记" },
@@ -85,6 +92,9 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
+    this.buildResetButton();
+    enhanceTooltips(modalEl);
+
     // 先让弹窗画出首帧，再解析/渲染正文：大笔记的 mdast 解析与图片转 base64 都是同步活，
     // 塞在同一个任务里会让弹窗「等半天」才出现
     window.setTimeout(() => void this.renderPreview(), 0);
@@ -95,6 +105,21 @@ export class PdfExportModal extends Modal {
     this.documentClick = null;
     this.dropdowns.length = 0;
     this.contentEl.empty();
+  }
+
+  /** 「恢复默认」图标按钮：挂在标题栏右上角（关闭按钮左侧） */
+  private buildResetButton(): void {
+    const closeButton = this.modalEl.querySelector(".modal-close-button");
+    const header = closeButton?.parentElement;
+    if (!header || !closeButton) return;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "obplugin-icon-btn";
+    button.setAttribute("data-tip", "恢复默认排版参数");
+    button.innerHTML = RESET_ICON;
+    button.addEventListener("click", () => this.resetHandler?.());
+    header.insertBefore(button, closeButton);
   }
 
   /* ============================ 左侧预览 ============================ */
@@ -234,23 +259,20 @@ export class PdfExportModal extends Modal {
 
     this.hint = side.createDiv("obplugin-pdf-export-hint");
 
-    const actions = side.createDiv("obplugin-pdf-export-actions");
-    const resetButton = actions.createEl("button", {
-      cls: "obplugin-btn obplugin-btn--small",
-      text: "恢复默认",
-    });
-    resetButton.addEventListener("click", () => {
+    // 恢复默认：清空全部排版参数，并同步输入框与下拉显示
+    this.resetHandler = () => {
       this.patch({ ...DEFAULT_PDF_SETTINGS });
       headerInput.value = this.settings.header;
       footerInput.value = this.settings.footer;
       marginInput.value = String(this.settings.margin);
       backgroundInput.checked = this.settings.printBackground;
-      // 下拉项的当前态由 selectDropdown 的 getter 惰性读取，重新打开即可反映
       this.refreshDropdownLabels();
-    });
+    };
 
+    const actions = side.createDiv("obplugin-pdf-export-actions");
+    // 「恢复默认」是图标按钮，挂在弹窗右上角（见 buildResetButton），这里只留中性的导出按钮
     const exportButton = actions.createEl("button", {
-      cls: "obplugin-btn mod-cta",
+      cls: "obplugin-btn",
       text: "导出 PDF",
     });
     exportButton.addEventListener("click", () => {
@@ -262,6 +284,8 @@ export class PdfExportModal extends Modal {
 
   /** 已创建的自绘下拉：刷新按钮文字用（「恢复默认」后同步显示） */
   private readonly dropdownLabels: Array<() => void> = [];
+  /** 「恢复默认」的动作（输入框句柄在 buildControls 里，这里只留回调） */
+  private resetHandler: (() => void) | null = null;
   /** 自绘下拉的收起句柄（文档级点击时统一收起） */
   private readonly dropdowns: Array<{ wrapper: HTMLElement; close: () => void }> = [];
   /** 文档级点击监听（onClose 里摘掉） */

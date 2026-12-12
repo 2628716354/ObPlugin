@@ -8,7 +8,8 @@ import { Notice, TFile, TFolder } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import { Packer } from "docx";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
-import { saveExport } from "../../core/save";
+import { prepareSaveExport, writeSavePlan } from "../../core/save";
+import type { SavePlan } from "../../core/save";
 import { parseMarkdown } from "./markdown/parse";
 import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
@@ -210,14 +211,17 @@ async function runBatchExport(plugin: FeatureHost, folder: TFolder): Promise<voi
   for (const [index, file] of files.entries()) {
     notice.setMessage(`正在批量导出 ${index + 1}/${files.length}：${file.basename}`);
     try {
-      const result = await runExport(plugin, file, {
+      const options: ExportOptions = {
         label: "PDF",
         extension: "pdf",
         filterName: "PDF 文档",
         title: "批量导出为 PDF",
         render: pdfRenderer(plugin, file),
-      });
-      if (result) done += 1;
+      };
+      const plan = await prepareExport(plugin, file, options);
+      if (!plan) continue;
+      await renderAndWrite(plugin, file, options, plan);
+      done += 1;
     } catch (error) {
       console.error(`[obplugin] 批量导出失败：${file.path}`, error);
       failures.push(`${file.basename}：${errorMessage(error)}`);
@@ -267,21 +271,17 @@ interface ExportOptions {
 }
 
 /**
- * 统一导出流水线：读笔记 → 解析 → 渲染 → 保存。
+ * 统一导出流水线（先定位置、再渲染写入）：
+ * 1. 先弹系统「另存为」或算好目录路径 —— 对话框必须立刻出现，等渲染完再弹会像点了没反应
+ * 2. 再读笔记、渲染、写字节
  * 不弹任何提示、失败直接抛错 —— 提示由单篇（exportWithNotices）或批量导出自己汇总。
- * 返回 null 表示用户在系统对话框里取消了保存。
  */
-async function runExport(
+async function prepareExport(
   plugin: FeatureHost,
   file: TFile,
   options: ExportOptions,
-): Promise<{ path: string; overwrote: boolean; missing: number } | null> {
-  const markdown = await plugin.app.vault.cachedRead(file);
-  const tree = parseMarkdown(markdown);
-  const resolver = new ImageResolver(plugin.app, file.path);
-  const { bytes, missing } = await options.render(tree, resolver);
-
-  const result = await saveExport(plugin.app, bytes, {
+): Promise<SavePlan | null> {
+  return prepareSaveExport(plugin.app, {
     fileName: options.fileName ?? file.basename,
     folder: plugin.settings.exportModule.folder,
     overwrite: plugin.settings.exportModule.conflictMode === "overwrite",
@@ -289,26 +289,46 @@ async function runExport(
     filterName: options.filterName,
     title: options.title,
   });
-  if (!result) return null;
+}
 
+async function renderAndWrite(
+  plugin: FeatureHost,
+  file: TFile,
+  options: ExportOptions,
+  plan: SavePlan,
+): Promise<{ path: string; overwrote: boolean; missing: number }> {
+  const markdown = await plugin.app.vault.cachedRead(file);
+  const tree = parseMarkdown(markdown);
+  const resolver = new ImageResolver(plugin.app, file.path);
+  const { bytes, missing } = await options.render(tree, resolver);
+
+  const result = await writeSavePlan(plugin.app, plan, bytes);
   if (missing.length > 0) console.warn("[obplugin] 未嵌入的图片：", missing);
   return { path: result.path, overwrote: result.overwrote, missing: missing.length };
 }
 
-/** 单篇导出的提示包装：进度、取消、图片缺失与失败文案 */
+/** 单篇导出的提示包装：先定位置（可能弹另存为），再显示进度、渲染写入 */
 async function exportWithNotices(
   plugin: FeatureHost,
   file: TFile,
   options: ExportOptions,
 ): Promise<void> {
-  const progress = new Notice(`正在导出 ${options.label}…`, 0);
-
+  let plan: SavePlan | null;
   try {
-    const result = await runExport(plugin, file, options);
-    if (!result) {
-      new Notice("已取消导出");
-      return;
-    }
+    plan = await prepareExport(plugin, file, options);
+  } catch (error) {
+    console.error(`[obplugin] 导出 ${options.label} 失败`, error);
+    new Notice(`导出 ${options.label} 失败：${errorMessage(error)}`, 12000);
+    return;
+  }
+  if (!plan) {
+    new Notice("已取消导出");
+    return;
+  }
+
+  const progress = new Notice(`正在导出 ${options.label}…`, 0);
+  try {
+    const result = await renderAndWrite(plugin, file, options, plan);
 
     const action = result.overwrote ? "已覆盖" : "已导出";
     if (result.missing > 0) {

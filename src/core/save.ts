@@ -3,7 +3,9 @@
  * 三种落盘方式：Vault 内目录、桌面端本地绝对路径、系统原生「另存为」对话框。
  * 拿不到原生对话框时降级为写入 Vault 根目录，保证功能可用。
  *
- * DOCX / PDF 共用同一套对话框与写入逻辑，差异只剩文件名后缀与对话框文案。
+ * 分成两步：`prepareSaveExport` 先定位置（会弹系统对话框），`writeSavePlan` 再写字节。
+ * 拆开是为了让「另存为」对话框立刻出现 —— 渲染（解析 + 图片转 base64）可能要好几秒，
+ * 放在对话框之前会让用户觉得点了没反应。
  */
 import { App, Notice, normalizePath } from "obsidian";
 import { getNodeRequire } from "./node";
@@ -45,65 +47,16 @@ export interface SaveResult {
   overwrote: boolean;
 }
 
-/* ============================ 系统另存为对话框 ============================ */
-
-interface DialogOptions {
-  title: string;
-  /** 已 sanitize、已带扩展名的默认文件名 */
-  fileName: string;
-  filterName: string;
-  /** 不带点的扩展名，用于 filters 与补后缀 */
-  extension: string;
+/** 已定好的写入位置：Vault 路径或本地绝对路径 */
+export interface SavePlan {
+  path: string;
+  /** true = 写 Vault（adapter），false = 写本地磁盘 */
+  vault: boolean;
+  /** 目标已存在（写入后算「已覆盖」） */
+  overwrote: boolean;
 }
 
-/**
- * DOCX / PDF 共用的「另存为」流程：
- * 对话框正常弹出时，undefined = 用户取消（不降级）；调用异常才降级写 Vault 根目录。
- */
-async function saveWithDialog(
-  app: App,
-  bytes: Uint8Array,
-  options: DialogOptions,
-  overwrite: boolean,
-): Promise<SaveResult | null> {
-  const dialog = getElectronDialog();
-  if (dialog?.showSaveDialogSync) {
-    let target: string | undefined;
-    let dialogFailed = false;
-
-    try {
-      target = dialog.showSaveDialogSync(undefined, {
-        title: options.title,
-        defaultPath: options.fileName,
-        buttonLabel: "导出",
-        filters: [{ name: options.filterName, extensions: [options.extension] }],
-        properties: ["createDirectory", "showOverwriteConfirmation"],
-      });
-    } catch (error) {
-      dialogFailed = true;
-      console.warn("[obplugin] 系统保存对话框调用失败，改用 Vault 保存：", error);
-    }
-
-    if (!dialogFailed) {
-      if (typeof target !== "string" || !target) return null;
-
-      const outputPath = withExtension(target, `.${options.extension}`);
-      const nodeRequire = getNodeRequire();
-      if (!nodeRequire) throw new Error("当前环境不支持写入本地文件");
-      const fs = nodeRequire("fs");
-      // 系统对话框已做过覆盖确认，这里只记录是否为覆盖
-      const overwrote = Boolean(fs.existsSync(outputPath));
-      // 大文件异步写入，避免阻塞渲染进程 UI（Uint8Array 可直接写）
-      await fs.promises.writeFile(outputPath, bytes);
-      return { path: outputPath, overwrote };
-    }
-  }
-
-  new Notice("未能调起系统保存对话框，已改为保存到 Vault 根目录");
-  return writeToVault(app, bytes, options.fileName, "", overwrite);
-}
-
-/* ============================ 对外保存入口 ============================ */
+/* ============================ 第一步：定位置 ============================ */
 
 export interface SaveExportOptions {
   /** 不带扩展名的默认文件名（会 sanitize 并自动补扩展名） */
@@ -120,73 +73,65 @@ export interface SaveExportOptions {
 }
 
 /**
- * 统一保存入口：DOCX / PDF 共用，差异只剩扩展名与对话框文案。
- * 内部决定落盘方式——配置了目录就直接写入（Vault 相对 / 本地绝对），
- * 否则弹系统另存为；拿不到对话框时降级写 Vault 根目录，保证功能可用。
+ * 决定这次要写到哪：配置了目录就直接算路径，否则弹系统「另存为」。
+ * 返回 null 表示用户取消；拿不到对话框时降级写 Vault 根目录（会提示一次）。
  */
-export async function saveExport(
+export async function prepareSaveExport(
   app: App,
-  bytes: Uint8Array,
   options: SaveExportOptions,
-): Promise<SaveResult | null> {
+): Promise<SavePlan | null> {
   const folder = (options.folder ?? "").trim();
   const fileName = sanitizeFileName(withExtension(options.fileName, `.${options.extension}`));
   const overwrite = options.overwrite ?? false;
 
-  if (folder) return saveFileToFolder(app, bytes, fileName, folder, overwrite);
+  if (folder) {
+    return isAbsoluteFolder(folder)
+      ? prepareLocalFolderPlan(fileName, folder, overwrite)
+      : prepareVaultPlan(app, fileName, folder.replace(/^\/+|\/+$/g, ""), overwrite);
+  }
 
-  return saveWithDialog(
-    app,
-    bytes,
-    {
-      title: options.title ?? `导出为 ${options.filterName}`,
-      fileName,
-      filterName: options.filterName,
-      extension: options.extension,
-    },
-    overwrite,
-  );
+  const dialog = getElectronDialog();
+  if (dialog?.showSaveDialogSync) {
+    let target: string | undefined;
+    let dialogFailed = false;
+
+    try {
+      target = dialog.showSaveDialogSync(undefined, {
+        title: options.title ?? `导出为 ${options.filterName}`,
+        defaultPath: fileName,
+        buttonLabel: "导出",
+        filters: [{ name: options.filterName, extensions: [options.extension] }],
+        properties: ["createDirectory", "showOverwriteConfirmation"],
+      });
+    } catch (error) {
+      dialogFailed = true;
+      console.warn("[obplugin] 系统保存对话框调用失败，改用 Vault 保存：", error);
+    }
+
+    if (!dialogFailed) {
+      if (typeof target !== "string" || !target) return null;
+      const outputPath = withExtension(target, `.${options.extension}`);
+      const nodeRequire = getNodeRequire();
+      if (!nodeRequire) throw new Error("当前环境不支持写入本地文件");
+      const fs = nodeRequire("fs");
+      // 系统对话框已做过覆盖确认，这里只记录是否为覆盖
+      return { path: outputPath, vault: false, overwrote: Boolean(fs.existsSync(outputPath)) };
+    }
+  }
+
+  new Notice("未能调起系统保存对话框，已改为保存到 Vault 根目录");
+  return prepareVaultPlan(app, fileName, "", overwrite);
 }
 
-/**
- * 保存到指定目录（Vault 内相对路径或桌面端绝对路径），fileName 需自带扩展名。
- * 绝对/相对判定、目录创建、重名处理都收敛到这里。
- */
-async function saveFileToFolder(
+/** Vault 内（dir 为 "" 表示根目录）：overwrite=false 时跳过已存在的名字 */
+function prepareVaultPlan(
   app: App,
-  bytes: Uint8Array,
-  fileName: string,
-  folder: string,
-  overwrite = false,
-): Promise<SaveResult> {
-  const raw = folder.trim();
-  if (isAbsoluteFolder(raw)) return writeToLocalFolder(bytes, fileName, raw, overwrite);
-
-  const dir = normalizePath(raw.replace(/^\/+|\/+$/g, ""));
-  return writeToVault(app, bytes, fileName, dir === "." ? "" : dir, overwrite);
-}
-
-/* ============================ 写入实现 ============================ */
-
-/** 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去 */
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-}
-
-/** Vault 内写入（根目录或子目录），overwrite=false 时自动避开重名 */
-async function writeToVault(
-  app: App,
-  bytes: Uint8Array,
   fileName: string,
   dir: string,
   overwrite: boolean,
-): Promise<SaveResult> {
-  if (dir && !(await app.vault.adapter.exists(dir))) {
-    await ensureVaultFolder(app, dir);
-  }
-
+): SavePlan {
   const { base, ext } = splitName(fileName);
-  const join = (name: string) => normalizePath(dir ? `${dir}/${name}` : name);
+  const join = (name: string) => normalizePath(dir === "." || !dir ? name : `${dir}/${name}`);
 
   let path = join(`${base}${ext}`);
   if (!overwrite) {
@@ -196,27 +141,18 @@ async function writeToVault(
     }
   }
 
-  const existed = await app.vault.adapter.exists(path);
-  await app.vault.adapter.writeBinary(path, toArrayBuffer(bytes));
-  return { path, overwrote: existed };
+  return { path, vault: true, overwrote: Boolean(app.vault.getAbstractFileByPath(path)) };
 }
 
-/** 写入本地磁盘目录（目录不存在时递归创建；overwrite=false 时重名自动加序号） */
-async function writeToLocalFolder(
-  bytes: Uint8Array,
-  fileName: string,
-  folder: string,
-  overwrite = false,
-): Promise<SaveResult> {
+/** 本地磁盘目录：overwrite=false 时跳过已存在的文件名 */
+function prepareLocalFolderPlan(fileName: string, folder: string, overwrite: boolean): SavePlan {
   const nodeRequire = getNodeRequire();
   if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
 
   const fs = nodeRequire("fs");
   const path = nodeRequire("path");
-
-  await fs.promises.mkdir(folder, { recursive: true });
-
   const { base, ext } = splitName(fileName);
+
   let target = path.join(folder, `${base}${ext}`);
   if (!overwrite) {
     let index = 1;
@@ -225,9 +161,38 @@ async function writeToLocalFolder(
     }
   }
 
-  const existed = fs.existsSync(target);
-  await fs.promises.writeFile(target, bytes);
-  return { path: target, overwrote: existed };
+  return { path: target, vault: false, overwrote: fs.existsSync(target) };
+}
+
+/* ============================ 第二步：写字节 ============================ */
+
+/** 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去 */
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
+/** 按已定位置写入；目录不存在会逐级创建 */
+export async function writeSavePlan(
+  app: App,
+  plan: SavePlan,
+  bytes: Uint8Array,
+): Promise<SaveResult> {
+  if (!plan.vault) {
+    const nodeRequire = getNodeRequire();
+    if (!nodeRequire) throw new Error("当前环境不支持写入本地文件（仅桌面端可用）");
+    const fs = nodeRequire("fs");
+    const path = nodeRequire("path");
+    await fs.promises.mkdir(path.dirname(plan.path), { recursive: true });
+    await fs.promises.writeFile(plan.path, bytes);
+    return { path: plan.path, overwrote: plan.overwrote };
+  }
+
+  const dir = plan.path.includes("/") ? plan.path.slice(0, plan.path.lastIndexOf("/")) : "";
+  if (dir && !(await app.vault.adapter.exists(dir))) {
+    await ensureVaultFolder(app, dir);
+  }
+  await app.vault.adapter.writeBinary(plan.path, toArrayBuffer(bytes));
+  return { path: plan.path, overwrote: plan.overwrote };
 }
 
 /* ============================ 小工具（导出供单元测试覆盖） ============================ */
@@ -249,7 +214,7 @@ const UNIX_ABS_PREFIX = /^\/(?:Users|home|Volumes|mnt|var|tmp|private|opt)\//i;
 export function isAbsoluteFolder(value: string): boolean {
   if (/^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\")) return true;
   // 只认 /Users/...、/home/... 这类明确的多级路径，避免把 Windows 用户常写的
-  // 「/导出/DOCX」（前导斜杠的 Vault 相对路径）误判成本地磁盘根路径。
+  // 「/导出/DOCX」（前导斜杠的 Vault 相对路径）当成磁盘根路径。
   return UNIX_ABS_PREFIX.test(value);
 }
 
