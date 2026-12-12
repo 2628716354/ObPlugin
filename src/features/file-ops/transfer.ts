@@ -20,8 +20,8 @@ export interface TransferResult {
   failed: string[];
 }
 
-/** 在目标目录里找一个不冲突的 Vault 路径 */
-function uniqueVaultPath(app: App, folder: string, name: string): string {
+/** 在目标目录里找一个不冲突的 Vault 路径（拖放移动也复用它） */
+export function uniqueVaultPath(app: App, folder: string, name: string): string {
   const taken = new Set<string>();
   let candidate = joinVaultPath(folder, name);
   // 逐个试：x.md → x (1).md → x (2).md
