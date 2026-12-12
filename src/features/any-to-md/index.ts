@@ -16,11 +16,13 @@ import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
 import { completeText } from "../wiki/llm/complete";
 import {
-  REWRITE_MAX_CHARS,
+  MAX_REWRITE_TOTAL,
   buildRewritePrompt,
   buildScorePrompt,
-  canRewrite,
   parseScore,
+  rewriteWithinBudget,
+  splitForRewrite,
+  unwrapFence,
   type MarkdownScore,
 } from "./ai";
 import {
@@ -65,36 +67,64 @@ async function scoreMarkdown(
   return score;
 }
 
-/** 让模型修复得分最高的半成品；拿不到可用结果返回 null（调用方保留原结果） */
+/**
+ * 让模型修复得分最高的半成品：长文分段修，单段失败只影响那一段；拿不到任何可用结果返回 null。
+ * 分段而不是整篇回写，是因为整篇的长文会撞模型输出上限、后半截直接丢。
+ */
 async function rewriteMarkdown(
   plugin: FeatureHost,
   file: TFile,
   input: { converterId: string; markdown: string; score: number; reason: string },
+  onProgress: (text: string) => void,
 ): Promise<string | null> {
-  if (!canRewrite(input.markdown)) {
+  if (!rewriteWithinBudget(input.markdown)) {
     new Notice(
-      `AnyToMd：转换结果超过 ${REWRITE_MAX_CHARS} 字，不再交给 AI 修复（避免截断丢内容）`,
+      `AnyToMd：转换结果超过 ${MAX_REWRITE_TOTAL} 字，不再交给 AI 修复（避免截断丢内容）`,
       8000,
     );
     return null;
   }
 
-  const result = await completeText(
-    plugin.settings.llm,
-    buildRewritePrompt({
-      fileName: file.name,
-      converterName: converterById(input.converterId).name,
-      markdown: input.markdown,
-      score: input.score,
-      reason: input.reason,
-    }),
-    { temperature: 0.2, maxTokens: 8192 },
-  );
-  if (!result.ok) {
-    new Notice(`AnyToMd：AI 修复失败（${result.message}），保留原始转换结果`, 8000);
+  const chunks = splitForRewrite(input.markdown);
+  const fixed: string[] = [];
+  let repaired = 0;
+
+  for (let index = 0; index < chunks.length; index += 1) {
+    const part = index + 1;
+    if (chunks.length > 1) onProgress(`AI 正在修复第 ${part}/${chunks.length} 段…`);
+
+    const result = await completeText(
+      plugin.settings.llm,
+      buildRewritePrompt({
+        fileName: file.name,
+        converterName: converterById(input.converterId).name,
+        markdown: chunks[index],
+        score: input.score,
+        reason: input.reason,
+        part: chunks.length > 1 ? part : undefined,
+        total: chunks.length > 1 ? chunks.length : undefined,
+      }),
+      { temperature: 0.2, maxTokens: 8192 },
+    );
+
+    const text = result.ok ? unwrapFence(result.text) : "";
+    if (text) {
+      fixed.push(text);
+      repaired += 1;
+      continue;
+    }
+    // 单段失败保留原文：整篇作废等于白转一次，局部没修总比丢掉强
+    fixed.push(chunks[index]);
+    if (!result.ok) {
+      new Notice(`AI 修复第 ${part} 段失败（${result.message}），该段保留原样`, 6000);
+    }
+  }
+
+  if (repaired === 0) {
+    new Notice("AnyToMd：AI 修复没有返回可用结果，保留原始转换结果", 8000);
     return null;
   }
-  return result.text;
+  return fixed.join("\n\n");
 }
 
 /** 右键菜单点击：按勾选顺序逐个转换 → AI 打分择优 → 必要时 AI 修复 → 落盘 */
@@ -132,7 +162,8 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
       {
         convert: (id) => convertToMarkdown(plugin, file, converterById(id)),
         score: (input) => scoreMarkdown(plugin, file, input),
-        rewrite: (input) => rewriteMarkdown(plugin, file, input),
+        rewrite: (input) =>
+          rewriteMarkdown(plugin, file, input, (text) => progress.setMessage(text)),
         onProgress: (text) => progress.setMessage(text),
       },
     );
@@ -145,7 +176,17 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
 
     const targetName = await writeConversionMarkdown(plugin, file, outcome.markdown);
     const source = converterById(outcome.converterId).name;
-    const extra = [source, outcome.rewritten ? "AI 修复" : ""].filter(Boolean).join(" · ");
+    // 把「用了哪个转换器 / 打了几分 / 有没有 AI 修复」一次说清，方便用户判断这份稿子可不可信
+    const score = outcome.attempts.find(
+      (attempt) => attempt.converterId === outcome.converterId && attempt.ok,
+    )?.score;
+    const extra = [
+      source,
+      score === undefined ? "" : `${score}/10`,
+      outcome.rewritten ? "AI 修复" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     new Notice(`已转换为 ${targetName}（${extra}）`, 6000);
   } catch (error) {
     progress.hide();
