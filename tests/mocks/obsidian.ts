@@ -2,6 +2,7 @@
  * Obsidian 运行时替身（仅测试用）。
  * 只实现被测代码实际用到的成员，避免测试依赖 Electron / Obsidian 本体。
  */
+import { load as loadYaml } from "js-yaml";
 
 export interface RequestUrlOptions {
   url: string;
@@ -39,6 +40,14 @@ export function normalizePath(path: string): string {
 export function setIcon(el: unknown, icon: string): void {
   void el;
   void icon;
+}
+
+/**
+ * 宿主提供的 YAML 解析（src 里已不再打包 js-yaml，测试用 devDependency 顶替）。
+ * 解析失败时抛错，与 Obsidian 行为一致。
+ */
+export function parseYaml(yaml: string): unknown {
+  return loadYaml(yaml);
 }
 
 export class App {}

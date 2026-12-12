@@ -1,9 +1,10 @@
 /**
  * 从 CSS 文本里提取 @settings 注释块并解析成结构化配置。
  *
- * 不依赖 Obsidian，可单测；CSS 扫描在 runtime 层完成，这里只处理字符串。
+ * YAML 解析交给 Obsidian 自带的 `parseYaml`（宿主已内置，不额外打包 js-yaml，省 40 KB+）；
+ * CSS 扫描与结构校验仍是纯函数，测试里由 mock 提供 parseYaml。
  */
-import yaml from "js-yaml";
+import { parseYaml } from "obsidian";
 import { detectIndent } from "./indent";
 import { validateSetting } from "./validate";
 import type { StyleSection, StyleSetting, ValidationWarning } from "./types";
@@ -37,7 +38,7 @@ export function parseSettingBlock(raw: string): ParsedBlock | undefined {
   const text = raw.trim();
   if (!text) return undefined;
   const indent = detectIndent(text);
-  const loaded = yaml.load(text.replace(/\t/g, indent.type === "space" ? indent.indent : "    ")) as
+  const loaded = parseYaml(text.replace(/\t/g, indent.type === "space" ? indent.indent : "    ")) as
     | Partial<StyleSection>
     | undefined;
   if (!loaded || !Array.isArray(loaded.settings)) return undefined;
