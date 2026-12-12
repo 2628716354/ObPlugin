@@ -70,13 +70,6 @@ ${runtimeSection({
           onClick: "testAnyDocRuntime",
         }),
         runtimeIconButton({
-          icon: RUNTIME_ICONS.reinstall,
-          tip: "重新下载并覆盖当前运行时",
-          show: "anydocInstalled",
-          disabled: "anydocBusy",
-          onClick: "installAnyDoc",
-        }),
-        runtimeIconButton({
           icon: RUNTIME_ICONS.trash,
           tip: "移除运行时（删除 bin/anydoc/）",
           show: "anydocInstalled",
