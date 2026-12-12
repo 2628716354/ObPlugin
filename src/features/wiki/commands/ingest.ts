@@ -42,20 +42,17 @@ import {
   VaultGit,
   resolveBasePath,
 } from "../ui/vault-git";
+import { runWikiTask } from "./task";
 
 import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
 
-export async function runIngest(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
-    if (host.ingesting) {
-      new Notice("正在整理素材，可点击停止按钮中断", 2500);
-      return;
-    }
-    host.beginTask();
-    let snapshot: PendingWikiSnapshot | null = null;
-    let message: ChatMessage | null = null;
-    try {
+export function runIngest(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
+  return runWikiTask(host, {
+    session,
+    busyNotice: "正在整理素材，可点击停止按钮中断",
+    run: async (ctx) => {
       await host.wiki.ensure();
-      snapshot = await host.beginWikiSnapshot(arg.trim() || "批量素材");
+      const snapshot = await ctx.beginSnapshot(arg.trim() || "批量素材");
       if (!snapshot && !host.gitHintShown) {
         const base = resolveBasePath(host.app);
         if (base && !VaultGit.detect(base)) {
@@ -66,28 +63,23 @@ export async function runIngest(host: LlmChatView, session: ChatSession, arg: st
           );
         }
       }
-      message = await ingestCore(host, session, arg, snapshot);
-    } catch (error) {
-      // ingestCore 内部已处理常规失败；这里兜底取消与意外异常
-      if (isTaskCancelled(error)) {
-        host.finishLocal(session, "已停止整理。已写入的页面保留在 Wiki，未处理的素材仍在 raw。", "ingest");
-      } else {
-        new Notice(`整理失败：${errorMessage(error)}`, 8000);
-      }
-    } finally {
-      // 等历史记录落盘后再重绘，保证「查看改动」按钮立即出现
-      await host.finishWikiSnapshot(snapshot, message?.content ?? "");
-      host.endTask();
-    }
-    if (message) {
-      host.renderMessages();
-      void host.saveSessions();
-    }
-  }
+      return ingestCore(host, session, arg, snapshot);
+    },
+    // ingestCore 内部已处理常规失败；这里兜底取消与意外异常
+    cancelled: (ctx) => {
+      ctx.finishLocal(
+        "已停止整理。已写入的页面保留在 Wiki，未处理的素材仍在 raw。",
+        "ingest",
+      );
+      return null;
+    },
+    failed: (_ctx, error) => ({ content: null, notice: `整理失败：${errorMessage(error)}` }),
+  });
+}
 
-  /** 指令执行前：提交 wiki 相关路径并记录 hash（Vault 不是 Git 仓库时返回 null） */
-
-export async function ingestCore(host: LlmChatView, 
+/** 整理一篇（批量时逐篇调用）：snapshot 用于记录 raw → legacy 的归档移动 */
+export async function ingestCore(
+    host: LlmChatView,
     session: ChatSession,
     arg: string,
     snapshot: PendingWikiSnapshot | null = null,

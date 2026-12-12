@@ -8,7 +8,6 @@ import {
 } from "obsidian";
 import {
   errorMessage,
-  isTaskCancelled,
 } from "../ui/chat-utils";
 import type { ChatSession } from "../llm/sessions";
 import type { ChatMessage } from "../llm/types";
@@ -34,28 +33,22 @@ import {
 import {
   QuestionsModal,
 } from "../ui/modals";
+import { runWikiTask } from "./task";
 
 import type { LlmChatView } from "../ui/llm-chat-view";
 
-export async function runExplore(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
-    if (host.streaming || host.ingesting) {
-      new Notice("正在处理其他任务，可点击停止按钮中断", 2500);
-      return;
-    }
-    host.beginTask();
-    const progress = host.store.append(session.id, {
-      role: "assistant",
-      content: "正在构思短篇…",
-      kind: "explore",
-    });
-    if (!progress) {
-      host.endTask();
-      return;
-    }
-    host.renderMessages();
+export function runExplore(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
+  return runWikiTask(host, {
+    session,
+    busyNotice: "正在处理其他任务，可点击停止按钮中断",
+    blockOnStreaming: true,
+    header: { content: "正在构思短篇…", kind: "explore" },
+    run: async (ctx) => {
+      const progress = ctx.message;
+      if (!progress) return;
 
-    const topic = arg.trim();
-    try {
+      const topic = arg.trim();
+
       await host.wiki.ensure();
       const avoidTitles = await host.wiki.listDraftTitles();
       // 随机探索要从已有 Wiki 内容出发：只读 metadataCache，不逐篇读文件
@@ -103,21 +96,14 @@ export async function runExplore(host: LlmChatView, session: ChatSession, arg: s
       progress.content = renderExploreChatEntry(progress.explore);
       new Notice(`短篇已写入 ${path}`, 5000);
       await host.openWikiLink(path);
-    } catch (error) {
-      progress.content = isTaskCancelled(error)
-        ? "已停止生成短篇，未写入 drafts。"
-        : `生成短篇失败：${errorMessage(error)}`;
-      if (!isTaskCancelled(error)) {
-        new Notice(`生成短篇失败：${errorMessage(error)}`, 8000);
-      }
-    } finally {
-      host.clearPending();
-      host.endTask();
-      host.renderMessages();
-      host.scrollToBottom();
-      void host.saveSessions();
-    }
-  }
+    },
+    cancelled: () => "已停止生成短篇，未写入 drafts。",
+    failed: (_ctx, error) => {
+      const text = `生成短篇失败：${errorMessage(error)}`;
+      return { content: text, notice: text };
+    },
+  });
+}
 
   /** 探索消息的右键菜单：ask / grill me / 写回短篇 / 打开短篇 */
 export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: ChatMessage): void {

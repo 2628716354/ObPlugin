@@ -3,9 +3,6 @@
  * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
  */
 import {
-  Notice,
-} from "obsidian";
-import {
   changeOf,
   errorMessage,
   formatChangeStat,
@@ -30,28 +27,20 @@ import { removeFrontmatterKeys } from "../logic/tags";
 import {
   ConfirmModal,
 } from "../ui/modals";
+import { runWikiTask } from "./task";
 
-import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
+import type { LlmChatView } from "../ui/llm-chat-view";
 
-export async function runLint(host: LlmChatView, session: ChatSession): Promise<void> {
-    if (host.ingesting) {
-      new Notice("正在处理 Wiki 任务，可点击停止按钮中断", 2500);
-      return;
-    }
-    host.beginTask();
-    const progress = host.store.append(session.id, {
-      role: "assistant",
-      content: "正在全局检查 Wiki…",
-    });
-    if (!progress) {
-      host.endTask();
-      return;
-    }
-    host.renderMessages();
-
-    let snapshot: PendingWikiSnapshot | null = null;
-    let cleanedPaths: string[] = [];
-    try {
+export function runLint(host: LlmChatView, session: ChatSession): Promise<void> {
+  // 取消文案要带上已清理的属性链接数量，所以放在任务闭包外
+  let cleanedPaths: string[] = [];
+  return runWikiTask(host, {
+    session,
+    busyNotice: "正在处理 Wiki 任务，可点击停止按钮中断",
+    header: { content: "正在全局检查 Wiki…" },
+    run: async (ctx) => {
+      const progress = ctx.message;
+      if (!progress) return;
       // 只读一次页面：
       // - 快照要用「清理前」的内容，便于回滚
       // - 本地检查要用「清理后」的内容，否则会重复报出已经修掉的属性链接
@@ -62,7 +51,7 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
         return;
       }
       host.assertActive();
-      snapshot = await host.beginWikiSnapshot("全局体检", snapshotOf(loaded));
+      await ctx.beginSnapshot("全局体检", snapshotOf(loaded));
 
       host.assertActive();
       const cleaned = await host.wiki.cleanAuthorLinks(loaded);
@@ -270,26 +259,15 @@ export async function runLint(host: LlmChatView, session: ChatSession): Promise<
       }
       progress.content = lines.join("\n").trim();
       host.rememberChanges(progress.content, changes);
-    } catch (error) {
-      if (isTaskCancelled(error)) {
-        // 取消不自动回退：已处理完的页面是完整的，保留更省事；要整体撤销有专门命令
-        progress.content =
-          cleanedPaths.length > 0
-            ? `已停止全局体检：AI 的改动未应用；已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（属于修复，保留不撤销）。`
-            : "已停止全局体检，未应用任何改动。";
-      } else {
-        progress.content = `全局体检失败：${errorMessage(error)}`;
-      }
-    } finally {
-      // 等快照记录落盘后再重绘，保证「查看改动」按钮立即出现
-      await host.finishWikiSnapshot(snapshot, progress.content);
-      host.clearPending();
-      host.endTask();
-      host.renderMessages();
-      host.scrollToBottom();
-      void host.saveSessions();
-    }
-  }
+    },
+    // 取消不自动回退：已处理完的页面是完整的，保留更省事；要整体撤销有专门命令
+    cancelled: () =>
+      cleanedPaths.length > 0
+        ? `已停止全局体检：AI 的改动未应用；已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（属于修复，保留不撤销）。`
+        : "已停止全局体检，未应用任何改动。",
+    failed: (_ctx, error) => ({ content: `全局体检失败：${errorMessage(error)}` }),
+  });
+}
 
   /** 删除是破坏性操作，应用前统一确认一次 */
 export function confirmLintDelete(host: LlmChatView, paths: string[]): Promise<boolean> {
