@@ -1163,6 +1163,18 @@
   gap: 2px;
 }
 
+/* 浮层打开时触发按钮跟着变样：箭头翻转 + 强调色高亮，明确「这块是它开的」。
+   用 :has() 认「紧随其后的浮层是否打开」，浏览器负责开关状态，不用额外挂监听。 */
+.obplugin-popover-toggle:has(+ .obplugin-popover:popover-open) {
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+.obplugin-popover-toggle:has(+ .obplugin-popover:popover-open) svg {
+  transform: rotate(180deg);
+}
+
 /* 面板里的动作项：图标 + 文字标签 */
 .obplugin-runtime-more-item {
   display: flex;

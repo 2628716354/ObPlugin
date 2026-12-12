@@ -27,11 +27,19 @@ export function claimMenuItem(menu: Menu, id: string): boolean {
 export interface FileMenuContribution {
   /** 稳定 id：同一份菜单里同一个 id 只挂一条 */
   id: string;
-  title: string;
-  icon?: string;
+  /** 标题：传函数则每次打开菜单时求值（改名 / 隐藏立即生效） */
+  title: string | (() => string);
+  /** 图标：同上 */
+  icon?: string | (() => string);
   /** 是否对当前文件显示；返回 false 时不挂，也不占用 id */
   match(file: TAbstractFile): boolean;
   run(file: TAbstractFile): void;
+}
+
+/** 传值或取值函数都支持：能力台账要按当前偏好实时解析标题与图标 */
+function resolve(value: string | (() => string) | undefined): string {
+  if (!value) return "";
+  return typeof value === "function" ? value() : value;
 }
 
 export function contributeFileMenuItem(
@@ -42,8 +50,9 @@ export function contributeFileMenuItem(
     if (!contribution.match(file)) return;
     if (!claimMenuItem(menu, contribution.id)) return;
     menu.addItem((item) => {
-      item.setTitle(contribution.title);
-      if (contribution.icon) item.setIcon(contribution.icon);
+      item.setTitle(resolve(contribution.title));
+      const icon = resolve(contribution.icon);
+      if (icon) item.setIcon(icon);
       item.onClick(() => contribution.run(file));
     });
   });

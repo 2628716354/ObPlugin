@@ -11,6 +11,7 @@ import {
   type CapabilityPrefs,
 } from "../src/core/capabilities";
 import { CapabilityRegistry } from "../src/core/capability-registry";
+import type { FileMenuContribution } from "../src/core/host/menu";
 import {
   displayIconName,
   filterIconChoices,
@@ -54,6 +55,30 @@ class FakeHost {
     const el = new FakeEl();
     this.ribbons.push({ icon, title, el });
     return el as unknown as HTMLElement;
+  }
+
+  /** 右键菜单贡献点：记录传给宿主的求值函数 */
+  readonly menus: {
+    featureId: string;
+    id: string;
+    title: () => string;
+    icon: () => string;
+    match: FileMenuContribution["match"];
+  }[] = [];
+
+  addMenuItem(featureId: string, contribution: FileMenuContribution): () => void {
+    this.menus.push({
+      featureId,
+      id: contribution.id,
+      title: () =>
+        typeof contribution.title === "function" ? contribution.title() : contribution.title,
+      icon: () =>
+        typeof contribution.icon === "function"
+          ? contribution.icon()
+          : (contribution.icon ?? ""),
+      match: contribution.match,
+    });
+    return () => undefined;
   }
 }
 
@@ -243,6 +268,37 @@ describe("能力登记表 · 挂载与撤销", () => {
     delete prefs.export;
     registry.reset("export");
     expect(host.names()).toEqual(["导出 DOCX"]);
+  });
+
+  it("右键菜单项也是能力清单里的一行，改名 / 隐藏 / 换图标都实时生效", () => {
+    const prefs: CapabilityPrefs = {};
+    const { host, registry } = makeRegistry(prefs);
+    registry.addMenuItem("any-to-md", {
+      id: "any-to-md",
+      title: "AnyToMd：转换为 Markdown",
+      icon: "file-text",
+      match: () => true,
+      run: () => undefined,
+    });
+
+    const view = registry.list("any-to-md")[0];
+    expect(view.kind).toBe("menu");
+    expect(view.key).toBe("menu:any-to-md");
+    expect(view.label).toBe("AnyToMd：转换为 Markdown");
+    expect(host.menus).toHaveLength(1);
+    // 标题按打开菜单那一刻的偏好求值，不需要重挂
+    expect(host.menus[0].title()).toBe("AnyToMd：转换为 Markdown");
+    expect(host.menus[0].match({} as never)).toBe(true);
+
+    prefs["any-to-md"] = {
+      "menu:any-to-md": { label: "转 Markdown", hidden: true, icon: "file-type" },
+    };
+    registry.apply("any-to-md", "menu:any-to-md");
+    expect(host.menus[0].title()).toBe("转 Markdown");
+    expect(host.menus[0].icon()).toBe("file-type");
+    expect(host.menus[0].match({} as never)).toBe(false);
+    // 只改偏好，不重挂监听（否则热重载场景会越堆越多）
+    expect(host.menus).toHaveLength(1);
   });
 
   it("功能主动撤销命令时登记行一起消失，不会再被「显示」复活", () => {

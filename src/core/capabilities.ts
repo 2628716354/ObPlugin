@@ -6,8 +6,11 @@
  * 设置面板里每张功能卡片标题旁的齿轮就是这套偏好的入口。
  */
 
-/** 能力种类：命令面板里的命令 / 左侧功能区图标 */
-export type CapabilityKind = "command" | "ribbon";
+/**
+ * 能力种类：命令面板里的命令 / 左侧功能区图标 / 右键菜单项。
+ * 右键菜单项也算注册点：同样会出现在卡片标题旁齿轮的能力清单里，可隐藏、改名、换图标。
+ */
+export type CapabilityKind = "command" | "ribbon" | "menu";
 
 /** 单条能力的覆盖项；字段为空表示沿用功能注册时的默认值 */
 export interface CapabilityPref {
@@ -92,9 +95,11 @@ export function isCapabilityHidden(pref: CapabilityPref | undefined): boolean {
 export function capabilitySummary(views: { kind: CapabilityKind; hidden: boolean }[]): string {
   const commands = views.filter((view) => view.kind === "command");
   const ribbons = views.filter((view) => view.kind === "ribbon");
+  const menus = views.filter((view) => view.kind === "menu");
   const parts: string[] = [];
   if (commands.length > 0) parts.push(`命令 ${commands.length}`);
   if (ribbons.length > 0) parts.push(`图标 ${ribbons.length}`);
+  if (menus.length > 0) parts.push(`菜单 ${menus.length}`);
   if (parts.length === 0) return "";
   const hidden = views.filter((view) => view.hidden).length;
   return hidden > 0 ? `${parts.join(" · ")}（隐藏 ${hidden}）` : parts.join(" · ");

@@ -60,7 +60,7 @@ export class CapabilityModal extends Modal {
 
   onOpen(): void {
     this.modalEl.addClass("obplugin-capability-modal");
-    this.titleEl.setText(`${this.featureName} · 命令与图标`);
+    this.titleEl.setText(`${this.featureName} · 命令 / 图标 / 菜单`);
     this.render();
   }
 
@@ -78,7 +78,7 @@ export class CapabilityModal extends Modal {
     if (views.length === 0) {
       root.createEl("p", {
         cls: "obplugin-advanced-note",
-        text: "这个功能当前没有注册命令或功能区图标。若功能已停用，请先在插件名旁的齿轮里启用它。",
+        text: "这个功能当前没有注册命令、功能区图标或右键菜单。若功能已停用，请先在插件名旁的齿轮里启用它。",
       });
       return;
     }
@@ -87,7 +87,7 @@ export class CapabilityModal extends Modal {
     const head = root.createDiv({ cls: "obplugin-capability-head" });
     head.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "名称显示在命令面板 / 图标悬浮提示里，清空即回到默认名；隐藏后立即从命令面板 / 功能区移除，改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
+      text: "名称显示在命令面板 / 图标悬浮提示 / 右键菜单里，清空即回到默认名；隐藏后立即从命令面板 / 功能区 / 右键菜单移除，改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
     });
     const restore = head.createEl("button", {
       cls: "obplugin-icon-btn obplugin-capability-restore",
@@ -100,8 +100,10 @@ export class CapabilityModal extends Modal {
     const list = root.createDiv({ cls: "obplugin-capability-list" });
     const commands = views.filter((view) => view.kind === "command");
     const ribbons = views.filter((view) => view.kind === "ribbon");
+    const menus = views.filter((view) => view.kind === "menu");
     if (commands.length > 0) this.buildSection(list, "命令面板", commands);
     if (ribbons.length > 0) this.buildSection(list, "功能区图标", ribbons);
+    if (menus.length > 0) this.buildSection(list, "右键菜单", menus);
 
     enhanceTooltips(this.contentEl);
   }
@@ -120,7 +122,9 @@ export class CapabilityModal extends Modal {
       el,
       view.kind === "ribbon"
         ? [`图标 id：${displayIconName(view.icon)}`]
-        : [`命令 id：${view.key.replace(/^command:/, "")}`],
+        : [
+            `${view.kind === "menu" ? "菜单 id" : "命令 id"}：${view.key.replace(/^(command|menu):/, "")}`,
+          ],
     );
     if (info) el.prepend(info);
 

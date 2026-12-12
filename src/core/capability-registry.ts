@@ -16,8 +16,9 @@ import {
   type CapabilityPref,
   type CapabilityPrefs,
 } from "./capabilities";
+import type { FileMenuContribution } from "./host/menu";
 
-/** 登记表需要宿主提供的三个能力（由插件实例实现） */
+/** 登记表需要宿主提供的能力（由插件实例实现） */
 export interface CapabilityHost {
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
@@ -26,6 +27,8 @@ export interface CapabilityHost {
     title: string,
     callback: (event: MouseEvent) => unknown,
   ): HTMLElement;
+  /** 挂一条右键菜单贡献点；返回撤销函数（一般是作用域自己回收，这里留空实现即可） */
+  addMenuItem(featureId: string, contribution: FileMenuContribution): () => void;
 }
 
 /** 设置弹窗里的一行：默认值 + 当前生效值 */
@@ -56,6 +59,10 @@ interface Entry {
   commandId?: string;
   /** 功能区图标的点击回调 */
   callback?: (event: MouseEvent) => unknown;
+  /** 右键菜单贡献点（标题 / 图标 / 是否显示在每次打开菜单时按最新偏好求值） */
+  menu?: FileMenuContribution;
+  /** 撤销菜单贡献的句柄 */
+  menuDispose?: (() => void) | null;
   element: HTMLElement | null;
   mounted: boolean;
 }
@@ -103,7 +110,19 @@ export class CapabilityRegistry {
     return entry.element ?? this.createPlaceholder();
   }
 
-  /** 某个功能当前登记的能力（命令在前、图标在后，各按注册顺序） */
+  /** 登记一个右键菜单项；标题 / 图标 / 隐藏都按当前偏好实时求值 */
+  addMenuItem(featureId: string, contribution: FileMenuContribution): void {
+    this.register({
+      featureId,
+      key: this.uniqueKey(featureId, capabilityKey("menu", contribution.id)),
+      kind: "menu",
+      defaultLabel: typeof contribution.title === "string" ? contribution.title : contribution.id,
+      defaultIcon: (typeof contribution.icon === "string" ? contribution.icon : "") ?? "",
+      menu: contribution,
+    });
+  }
+
+  /** 某个功能当前登记的能力（命令在前、图标次之，各按注册顺序） */
   list(featureId: string): CapabilityView[] {
     const views: CapabilityView[] = [];
     for (const entry of this.entries.values()) {
@@ -126,6 +145,8 @@ export class CapabilityRegistry {
   apply(featureId: string, key: string): void {
     const entry = this.entries.get(capabilityEntryId(featureId, key));
     if (!entry) return;
+    // 菜单项的标题 / 图标 / 隐藏都在打开菜单那一刻求值，不需要重挂监听
+    if (entry.kind === "menu") return;
     this.unmount(entry);
     this.mount(entry);
   }
@@ -134,6 +155,7 @@ export class CapabilityRegistry {
   reset(featureId: string): void {
     for (const entry of this.entries.values()) {
       if (entry.featureId !== featureId) continue;
+      if (entry.kind === "menu") continue;
       this.unmount(entry);
       this.mount(entry);
     }
@@ -196,6 +218,15 @@ export class CapabilityRegistry {
         label,
         entry.callback,
       );
+    } else if (entry.kind === "menu" && entry.menu) {
+      // 标题 / 图标 / 是否显示都按「打开菜单那一刻」的偏好求值，改完立即生效，不用重挂监听
+      const source = entry.menu;
+      entry.menuDispose = this.host.addMenuItem(entry.featureId, {
+        ...source,
+        title: () => resolveCapabilityLabel(this.prefOf(entry), entry.defaultLabel),
+        icon: () => resolveCapabilityIcon(this.prefOf(entry), entry.defaultIcon),
+        match: (file) => !isCapabilityHidden(this.prefOf(entry)) && source.match(file),
+      });
     }
     entry.mounted = true;
   }
@@ -205,6 +236,9 @@ export class CapabilityRegistry {
     if (entry.kind === "command" && entry.command) {
       // removeCommand 只接受未加前缀的 id；用被改写过的 id 会删掉一个不存在的命令
       this.host.removeCommand(entry.commandId ?? entry.command.id);
+    } else if (entry.kind === "menu") {
+      entry.menuDispose?.();
+      entry.menuDispose = null;
     } else {
       entry.element?.remove();
       entry.element = null;

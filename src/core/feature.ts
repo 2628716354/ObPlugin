@@ -6,6 +6,7 @@
  * 设置模板只负责拼接卡片，新增功能无需再改入口文件。
  */
 import type { App, Command, Component, PluginManifest, View, WorkspaceLeaf } from "obsidian";
+import type { FileMenuContribution } from "./host/menu";
 import type { HostScope } from "./host/scope";
 import type { ObPluginSettings } from "./settings/config";
 
@@ -23,6 +24,11 @@ export interface FeatureHost {
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   addRibbonIcon(icon: string, title: string, callback: (event: MouseEvent) => unknown): HTMLElement;
+  /**
+   * 注册一条右键菜单项。走能力登记表，因此会出现在卡片齿轮的能力清单里（可隐藏 / 改名 / 换图标），
+   * 标题与图标按打开菜单那一刻的偏好解析。
+   */
+  addMenuItem(contribution: FileMenuContribution): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
   /** 挂载子组件（随插件卸载自动 dispose）；样式设置面板需要托管标记块组件 */
   addChild<T extends Component>(component: T): T;

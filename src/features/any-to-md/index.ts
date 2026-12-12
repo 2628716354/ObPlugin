@@ -9,7 +9,6 @@
  */
 import { Notice, TFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
-import { contributeFileMenuItem } from "../../core/host/menu";
 import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
 import { convertFile } from "./convert";
@@ -44,7 +43,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
     return { dispose: () => undefined };
   }
 
-  contributeFileMenuItem(plugin.scope, {
+  // 走能力登记表：右键菜单项也会出现在卡片齿轮的能力清单里（可隐藏 / 改名 / 换图标）
+  plugin.addMenuItem({
     id: MENU_ID,
     title: MENU_TITLE,
     icon: "file-text",

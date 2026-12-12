@@ -13,6 +13,7 @@
 import { Notice, Plugin } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "./core/feature";
 import { FeatureScope } from "./core/host/scope";
+import { contributeFileMenuItem } from "./core/host/menu";
 import { CapabilityRegistry, type CapabilityView } from "./core/capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "./core/capabilities";
 import {
@@ -57,6 +58,13 @@ export default class ObPluginPlugin extends Plugin {
       addCommand: (command) => this.addCommand(command),
       removeCommand: (commandId) => this.removeCommand(commandId),
       addRibbonIcon: (icon, title, callback) => this.addRibbonIcon(icon, title, callback),
+      // 菜单监听挂功能作用域，随功能停用 / 卸载自动回收
+      addMenuItem: (featureId, contribution) => {
+        const scope = this.scopes.get(featureId);
+        if (!scope) return () => undefined;
+        contributeFileMenuItem(scope, contribution);
+        return () => undefined;
+      },
     },
     () => this.settings.capabilities,
   );
@@ -152,6 +160,7 @@ export default class ObPluginPlugin extends Plugin {
       removeCommand: (commandId) => plugin.capabilities.removeCommand(featureId, commandId),
       addRibbonIcon: (icon, title, callback) =>
         plugin.capabilities.addRibbonIcon(featureId, icon, title, callback),
+      addMenuItem: (contribution) => plugin.capabilities.addMenuItem(featureId, contribution),
       registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),
       addChild: (component) => plugin.addChild(component),
       removeChild: (component) => plugin.removeChild(component),
