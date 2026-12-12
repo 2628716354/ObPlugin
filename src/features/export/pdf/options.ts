@@ -14,6 +14,15 @@ export const PDF_PAGE_SIZES = ["A4", "A3", "A5", "Letter", "Legal"] as const;
 
 export type PdfPageSize = (typeof PDF_PAGE_SIZES)[number];
 
+/** 各纸张的纵向尺寸（毫米）：预览按真实比例排版，打印交给 Chromium */
+export const PDF_PAGE_MILLIMETERS: Record<PdfPageSize, { width: number; height: number }> = {
+  A4: { width: 210, height: 297 },
+  A3: { width: 297, height: 420 },
+  A5: { width: 148, height: 210 },
+  Letter: { width: 215.9, height: 279.4 },
+  Legal: { width: 215.9, height: 355.6 },
+};
+
 export interface PdfSettings {
   /** 纸张尺寸 */
   pageSize: PdfPageSize;

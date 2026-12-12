@@ -66,7 +66,7 @@ ${settingRow({
     <div class="obplugin-divider"></div>
     <div class="obplugin-card-head">
       <span class="obplugin-section-title">PDF 排版</span>
-      <span class="obplugin-help" data-tip="只影响「导出当前笔记为 PDF」&#10;单篇笔记可在 front matter 里用 pdf-page-size / pdf-margin / pdf-header / pdf-footer / pdf-print-background 覆盖">?</span>
+      <span class="obplugin-help" data-tip="只影响「导出当前笔记为 PDF」&#10;单篇笔记可在 front matter 里用 pdf-page-size / pdf-margin / pdf-header / pdf-footer / pdf-print-background 覆盖&#10;改完可在命令面板执行「预览当前笔记的 PDF 排版」查看效果">?</span>
       <button
         class="obplugin-btn obplugin-btn--small"
         type="button"

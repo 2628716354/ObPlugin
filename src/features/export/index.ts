@@ -13,6 +13,8 @@ import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
 import { resolvePdfSettings } from "./pdf/options";
+import { metadataFromFrontmatter } from "./pdf/metadata";
+import { PdfPreviewModal } from "./ui/preview-modal";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
 
@@ -38,6 +40,17 @@ function register(plugin: FeatureHost): FeatureRegistration {
         const file = plugin.app.workspace.getActiveFile();
         if (!file || file.extension !== "md") return false;
         if (!checking) void exportNoteAsPdf(plugin, file);
+        return true;
+      },
+    }),
+
+    plugin.addCommand({
+      id: "preview-current-note-pdf-layout",
+      name: "预览当前笔记的 PDF 排版",
+      checkCallback: (checking: boolean) => {
+        const file = plugin.app.workspace.getActiveFile();
+        if (!file || file.extension !== "md") return false;
+        if (!checking) previewNoteAsPdf(plugin, file);
         return true;
       },
     }),
@@ -78,18 +91,39 @@ function exportNote(plugin: FeatureHost, file: TFile): void {
   });
 }
 
+/** 预览当前笔记的 PDF 排版（不落盘，确认后再导出） */
+function previewNoteAsPdf(plugin: FeatureHost, file: TFile): void {
+  void (async () => {
+    try {
+      const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+      const markdown = await plugin.app.vault.cachedRead(file);
+      new PdfPreviewModal(plugin.app, {
+        markdown,
+        filePath: file.path,
+        title: file.basename,
+        settings: resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter),
+        onExport: () => exportNoteAsPdf(plugin, file),
+      }).open();
+    } catch (error) {
+      console.error("[obplugin] 打开 PDF 预览失败", error);
+      new Notice(`打开预览失败：${errorMessage(error)}`, 8000);
+    }
+  })();
+}
+
 /** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
 function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
   // 排版参数来自设置，笔记 front matter 可逐篇覆盖（pdf-page-size / pdf-margin / ...）
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
+  const metadata = metadataFromFrontmatter(frontmatter);
 
   void runExport(plugin, file, {
     label: "PDF",
     extension: "pdf",
     filterName: "PDF 文档",
     title: "导出为 PDF",
-    render: (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf),
+    render: (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf, metadata),
   });
 }
 

@@ -17,12 +17,11 @@ export interface RenderHtmlResult {
   missing: MissingImageReport[];
 }
 
-export async function renderHtml(
+/** 只渲染正文块：打印文档与预览弹窗共用，避免预览另写一套遍历 */
+export async function renderBlocks(
   root: Root,
   resolver: ImageResolver,
-  title: string,
-  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
-): Promise<RenderHtmlResult> {
+): Promise<{ blocks: string[]; missing: MissingImageReport[] }> {
   const missing: MissingImageReport[] = [];
   const ctx: WalkContext = {
     resolver,
@@ -36,12 +35,22 @@ export async function renderHtml(
     centerClass: "pdf-center",
   });
   const blocks = await walkRoot<string, string>(root, ctx, renderer);
+  return { blocks, missing };
+}
+
+export async function renderHtml(
+  root: Root,
+  resolver: ImageResolver,
+  title: string,
+  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
+): Promise<RenderHtmlResult> {
+  const { blocks, missing } = await renderBlocks(root, resolver);
 
   const html = [
     "<!doctype html>",
     '<html lang="zh-CN"><head><meta charset="utf-8" />',
     `<title>${escapeHtml(title)}</title>`,
-    `<style>${buildPageCss(settings)}\n${PRINT_CSS}</style>`,
+    `<style>${buildPageCss(settings)}\n${PDF_CSS}</style>`,
     "</head><body>",
     blocks.join("\n") || "<p>（空笔记）</p>",
     "</body></html>",
@@ -61,9 +70,10 @@ function dataUri(image: ResolvedInlineImage): string {
 
 /* ============================ 样式 ============================ */
 
-const PRINT_CSS = `
+/** 打印样式：打印文档直接内联，预览弹窗注入 Shadow DOM 复用同一份 */
+export const PDF_CSS = `
 * { box-sizing: border-box; }
-body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1a1a1a; }
+body, .obplugin-pdf-page { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1a1a1a; }
 h1, h2, h3, h4, h5, h6 { font-weight: 600; color: #1a1a1a; margin: 1.2em 0 0.5em; page-break-after: avoid; }
 h1 { font-size: 18pt; margin-top: 0; }
 h2 { font-size: 16pt; }

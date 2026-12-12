@@ -16,6 +16,7 @@ import {
   toPrintMargins,
   type PdfSettings,
 } from "./options";
+import { injectPdfMetadata, type PdfMetadata } from "./metadata";
 
 export interface RenderPdfResult {
   bytes: Uint8Array;
@@ -52,6 +53,7 @@ export async function renderPdf(
   resolver: ImageResolver,
   title: string,
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
+  metadata: PdfMetadata = {},
 ): Promise<RenderPdfResult> {
   const req = getNodeRequire();
   if (!req) throw new Error("仅桌面端支持导出 PDF");
@@ -82,7 +84,8 @@ export async function renderPdf(
 
     await loadFileWithTimeout(win, htmlPath);
     const pdf: Buffer = await win.webContents.printToPDF(printOptions(settings, title));
-    return { bytes: new Uint8Array(pdf), missing };
+    // 文档属性：Chromium 只填标题，作者 / 主题 / 关键词靠追加增量更新段补上
+    return { bytes: injectPdfMetadata(new Uint8Array(pdf), metadata), missing };
   } finally {
     if (win) {
       try {
