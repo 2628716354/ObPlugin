@@ -69,10 +69,12 @@ export class PdfExportModal extends Modal {
     modalEl.addClass("obplugin-pdf-export-modal");
     this.titleEl.setText("导出 PDF");
     contentEl.empty();
-    contentEl.addClass("obplugin-pdf-export");
 
-    this.buildPreview(contentEl);
-    const side = contentEl.createDiv("obplugin-pdf-export-side");
+    // 左右两栏：内容容器必须是 modal-content 的子节点，
+    // 直接给 contentEl 加类会和 Obsidian 的 `.modal-content { flex-direction: column }` 打架（会变成上下排列）
+    const body = contentEl.createDiv("obplugin-pdf-export");
+    this.buildPreview(body);
+    const side = body.createDiv("obplugin-pdf-export-side");
     this.buildControls(side);
 
     // 点空白处收起所有自绘下拉（一个文档级监听，比每个下拉各挂一个干净）
@@ -83,7 +85,9 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
-    await this.renderPreview();
+    // 先让弹窗画出首帧，再解析/渲染正文：大笔记的 mdast 解析与图片转 base64 都是同步活，
+    // 塞在同一个任务里会让弹窗「等半天」才出现
+    window.setTimeout(() => void this.renderPreview(), 0);
   }
 
   onClose(): void {

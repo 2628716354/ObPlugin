@@ -2035,6 +2035,7 @@
 .obplugin-pdf-export {
   display: flex;
   flex: 1 1 auto;
+  flex-direction: row;
   gap: var(--size-4-3);
   min-height: 0;
 }
@@ -2057,11 +2058,12 @@
 
 .obplugin-pdf-export-side {
   display: flex;
-  flex: 0 0 240px;
+  flex: 0 0 260px;
   flex-direction: column;
   gap: var(--size-4-2);
   min-height: 0;
   overflow-y: auto;
+  padding-right: var(--size-4-1);
 }
 
 .obplugin-pdf-export-label {
