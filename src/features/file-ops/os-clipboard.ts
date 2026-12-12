@@ -3,13 +3,13 @@
  *
  * Obsidian 的文件列表不处理「从资源管理器复制过来的文件」，因为 Chromium 的
  * paste 事件拿不到 CF_HDROP 里的路径；这里直接走 Electron 的 clipboard：
- * - Windows：FileNameW（UTF-16LE，多个路径以 \0 分隔）
+ * - Windows：FileNameW（UTF-16LE 路径列表）或 CF_HDROP（DROPFILES 结构）
  * - macOS：public.file-url
  * - Linux：text/uri-list
- * 写入方向同理，让我们能 Ctrl+C 一个 Vault 文件后粘到别的程序里。
+ * 写入方向同理，让 Ctrl+C 一个 Vault 文件后可以粘到别的程序里。
  */
 import { getNodeRequire } from "../../core/node";
-import { decodeFileNameW, fileUrlToPath, parseUriList } from "./paths";
+import { decodeDropFiles, decodeFileNameW, fileUrlToPath, parseUriList } from "./paths";
 
 interface ElectronClipboard {
   availableFormats(type?: "selection" | "clipboard"): string[];
@@ -18,6 +18,9 @@ interface ElectronClipboard {
   writeBuffer(format: string, buffer: Uint8Array): void;
   writeText(text: string, type?: "selection" | "clipboard"): void;
 }
+
+/** 可能承载文件路径的剪贴板格式（大小写不敏感比较） */
+const FILE_FORMATS = ["FileNameW", "CF_HDROP", "FileName", "public.file-url", "text/uri-list"];
 
 function getClipboard(): ElectronClipboard | null {
   const req = getNodeRequire();
@@ -62,62 +65,120 @@ export function readClipboardFilePaths(): string[] {
   } catch {
     formats = [];
   }
-  const has = (name: string) => formats.some((item) => item.toLowerCase() === name.toLowerCase());
+  const lower = formats.map((item) => item.toLowerCase());
 
-  // Windows：CF_HDROP 的路径列表
-  if (has("FileNameW")) {
-    const paths = decodeFileNameW(clipboard.readBuffer("FileNameW"));
-    if (paths.length) return paths;
-  }
+  // 即使 availableFormats 没列出，也把候选格式试一遍：不同 Electron 版本的清单口径不一致
+  const read = (name: string): Uint8Array | null => {
+    try {
+      const bytes = clipboard.readBuffer(name);
+      return bytes?.length ? bytes : null;
+    } catch {
+      return null;
+    }
+  };
 
-  // macOS：单个文件 URL
-  if (has("public.file-url")) {
-    const text = decodeUtf8(clipboard.readBuffer("public.file-url"));
-    const path = fileUrlToPath(text);
-    if (path) return [path];
-  }
+  const candidates = FILE_FORMATS.map((name) => ({
+    name,
+    listed: lower.includes(name.toLowerCase()),
+  }));
+  // 已列出的优先，其余作为兜底
+  candidates.sort((a, b) => Number(b.listed) - Number(a.listed));
 
-  // Linux：text/uri-list
-  if (has("text/uri-list")) {
-    const paths = parseUriList(decodeUtf8(clipboard.readBuffer("text/uri-list")));
-    if (paths.length) return paths;
+  for (const { name } of candidates) {
+    const bytes = read(name);
+    if (!bytes) continue;
+
+    const key = name.toLowerCase();
+    if (key === "filenamew" || key === "filename") {
+      const paths = decodeFileNameW(bytes);
+      if (paths.length) return paths;
+    } else if (key === "cf_hdrop") {
+      const paths = decodeDropFiles(bytes);
+      if (paths.length) return paths;
+    } else if (key === "public.file-url") {
+      const path = fileUrlToPath(decodeUtf8(bytes));
+      if (path) return [path];
+    } else if (key === "text/uri-list") {
+      const paths = parseUriList(decodeUtf8(bytes));
+      if (paths.length) return paths;
+    }
   }
 
   // 兜底：某些程序只写纯文本路径（一行一个）
   const text = readClipboardText(clipboard);
   if (text) {
-    const candidates = text
+    const existing = text
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter(Boolean);
-    const existing = candidates.filter((line) => existsOnDisk(line));
+      .filter((line) => line && existsOnDisk(line));
     if (existing.length) return existing;
   }
 
   return [];
 }
 
-/** 把文件路径写进系统剪贴板：成功后可以在资源管理器 / 聊天窗口里直接粘贴 */
+/**
+ * 把文件路径写进系统剪贴板：成功后可以在资源管理器 / 聊天窗口里直接粘贴。
+ * Windows 同时写 CF_HDROP（资源管理器认）与 FileNameW（多数程序认）。
+ */
 export function writeClipboardFilePaths(paths: string[]): boolean {
   const clipboard = getClipboard();
   const Buffer = getBuffer();
   if (!clipboard || !Buffer || paths.length === 0) return false;
 
   const platform = platformName();
+  let written = false;
+
+  if (platform === "win32") {
+    written = tryWrite(clipboard, "CF_HDROP", Buffer.from(dropFilesBuffer(paths))) || written;
+    const text = `${paths.join("\u0000")}\u0000\u0000`;
+    written = tryWrite(clipboard, "FileNameW", Buffer.from(text, "utf16le")) || written;
+    return written;
+  }
+
+  if (platform === "darwin") {
+    return tryWrite(clipboard, "public.file-url", Buffer.from(toFileUrl(paths[0]), "utf8"));
+  }
+
+  return tryWrite(
+    clipboard,
+    "text/uri-list",
+    Buffer.from(paths.map(toFileUrl).join("\r\n"), "utf8"),
+  );
+}
+
+/** DROPFILES 结构：20 字节头 + UTF-16LE 路径列表（双 \0 结尾） */
+function dropFilesBuffer(paths: string[]): Uint8Array {
+  const list = BufferLike.from(`${paths.join("\u0000")}\u0000\u0000`, "utf16le");
+  const header = new Uint8Array(20);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, 20, true); // pFiles：文件列表相对结构开头的偏移
+  view.setInt32(16, 1, true); // fWide：宽字符
+  const result = new Uint8Array(header.length + list.length);
+  result.set(header, 0);
+  result.set(list, header.length);
+  return result;
+}
+
+/** 极小的 Buffer 工厂：避免在模块顶部依赖 Node */
+const BufferLike = {
+  from(text: string, encoding: string): Uint8Array {
+    const req = getNodeRequire();
+    if (req) return req("buffer").Buffer.from(text, encoding);
+    // 没有 Node 时手工编码 UTF-16LE（理论上不会走到，写剪贴板本来就要 Node）
+    const bytes = new Uint8Array(text.length * 2);
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i);
+      bytes[i * 2] = code & 0xff;
+      bytes[i * 2 + 1] = code >> 8;
+    }
+    return bytes;
+  },
+};
+
+function tryWrite(clipboard: ElectronClipboard, format: string, data: Uint8Array): boolean {
   try {
-    if (platform === "win32") {
-      // 两个 \0 结尾：列表结束标记
-      const text = `${paths.join("\u0000")}\u0000\u0000`;
-      clipboard.writeBuffer("FileNameW", Buffer.from(text, "utf16le"));
-      return true;
-    }
-    if (platform === "darwin") {
-      const url = toFileUrl(paths[0]);
-      clipboard.writeBuffer("public.file-url", Buffer.from(url, "utf8"));
-      return true;
-    }
-    const urls = paths.map(toFileUrl).join("\r\n");
-    clipboard.writeBuffer("text/uri-list", Buffer.from(urls, "utf8"));
+    clipboard.writeBuffer(format, data);
     return true;
   } catch {
     return false;

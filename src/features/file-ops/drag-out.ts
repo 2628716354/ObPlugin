@@ -2,11 +2,13 @@
  * 把 Vault 文件拖出 Obsidian 窗口（拖到资源管理器 / 聊天窗口 / 其他程序）。
  *
  * 浏览器自己的拖拽只带 text/plain 路径，系统不认；必须让 Electron 主进程发起
- * 原生拖拽（webContents.startDrag）。这里在 dragstart 时截住文件列表里的条目，
- * 用 Vault 在磁盘上的真实路径启动原生拖拽。
+ * 原生拖拽（webContents.startDrag）。
  *
- * 代价：Obsidian 自带的「拖笔记到编辑器插入链接」会被原生拖拽取代 ——
- * 该功能可以在设置面板的「文件操作」卡片里整体停用。
+ * 关键约束：系统拖拽必须在 dragstart 这一瞬间决定，此时**还不知道落点**，
+ * 所以无法「拖到窗口内就插入链接、拖到窗口外就导出」两种行为共存。
+ * 这里的取舍是：
+ * - 直接拖 = 完全交给 Obsidian（拖到编辑器插入链接、拖到文件夹移动）；
+ * - 按住 Ctrl / Cmd 拖 = 发起系统级拖拽，可以把文件拖出 Obsidian。
  */
 import type { App } from "obsidian";
 import { getNodeRequire } from "../../core/node";
@@ -14,6 +16,9 @@ import { getNodeRequire } from "../../core/node";
 /** 拖拽时跟随鼠标的小图标（1×1 透明 PNG，系统会显示文件自身的图标） */
 const DRAG_ICON =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/** 两次原生拖拽之间的最小间隔：避免拖拽还没结束时重复启动导致卡住 */
+const DRAG_COOLDOWN_MS = 500;
 
 /** 取 Electron 的 webContents（新旧两种 remote 入口都试） */
 function currentWebContents(): any | null {
@@ -73,10 +78,21 @@ function startNativeDrag(file: string, icon: string): boolean {
 
 /**
  * 安装拖拽外发：返回卸载函数。
- * 只在文件列表的条目上生效，文件夹与其它区域维持 Obsidian 原本的行为。
+ * 只接管「按住 Ctrl / Cmd 拖文件列表里的文件」，其余拖拽保持 Obsidian 原行为。
  */
 export function installDragOut(app: App): () => void {
+  let lastDragAt = 0;
+
+  const reset = (): void => {
+    lastDragAt = Date.now();
+  };
+
   const onDragStart = (event: DragEvent): void => {
+    // 不带修饰键：交给 Obsidian 自己（插入链接 / 移动文件）
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (event.defaultPrevented) return;
+    if (Date.now() - lastDragAt < DRAG_COOLDOWN_MS) return;
+
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
 
@@ -91,6 +107,7 @@ export function installDragOut(app: App): () => void {
     const absolute = absoluteVaultPath(app, file.path);
     if (!absolute) return;
 
+    lastDragAt = Date.now();
     if (startNativeDrag(absolute, DRAG_ICON)) {
       // 让浏览器放弃自己的拖拽，改由系统接管
       event.preventDefault();
@@ -98,5 +115,13 @@ export function installDragOut(app: App): () => void {
   };
 
   document.addEventListener("dragstart", onDragStart, true);
-  return () => document.removeEventListener("dragstart", onDragStart, true);
+  // 拖拽结束 / 中途取消都要解锁，否则下一次拖拽会被冷却判断挡掉
+  document.addEventListener("dragend", reset, true);
+  document.addEventListener("drop", reset, true);
+
+  return () => {
+    document.removeEventListener("dragstart", onDragStart, true);
+    document.removeEventListener("dragend", reset, true);
+    document.removeEventListener("drop", reset, true);
+  };
 }

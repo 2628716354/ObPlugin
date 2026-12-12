@@ -73,8 +73,37 @@ export function decodeFileNameW(bytes: Uint8Array): string[] {
     .filter(Boolean);
 }
 
-/** `file:///C:/x/y.pdf` / `file:///Users/me/y.pdf` → 本地路径 */
-export function fileUrlToPath(url: string): string | null {
+/**
+ * Windows 的 CF_HDROP：20 字节 DROPFILES 头（pFiles 偏移 + fWide 标记），
+ * 后面跟路径列表。有些程序只提供这个格式，不提供 FileNameW。
+ */
+export function decodeDropFiles(bytes: Uint8Array): string[] {
+  if (bytes.length < 20) return [];
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const offset = view.getUint32(0, true);
+  const wide = view.getInt32(16, true) !== 0;
+  if (offset >= bytes.length) return [];
+
+  const list = bytes.subarray(offset);
+  if (wide) return decodeFileNameW(list);
+
+  // 非宽字符：逐字节读到 0 为止
+  const result: string[] = [];
+  let current = "";
+  for (const byte of list) {
+    if (byte === 0) {
+      if (current) result.push(current);
+      current = "";
+      continue;
+    }
+    current += String.fromCharCode(byte);
+  }
+  if (current) result.push(current);
+  return result;
+}
+
+/** `file:///C:/x/y.pdf` / `file:///Users/me/y.pdf` → 本地路径 */export function fileUrlToPath(url: string): string | null {
   const text = url.trim();
   if (!text.toLowerCase().startsWith("file://")) return null;
 

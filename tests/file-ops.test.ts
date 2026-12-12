@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  decodeDropFiles,
   decodeFileNameW,
   fileNameOf,
   fileUrlToPath,
@@ -71,8 +72,18 @@ describe("剪贴板格式解析", () => {
     expect(decodeFileNameW(new Uint8Array())).toEqual([]);
   });
 
-  it("file:// URL 转本地路径（Windows 盘符 / Unix / UNC）", () => {
-    expect(fileUrlToPath("file:///C:/Users/me/a.pdf")).toBe("C:/Users/me/a.pdf");
+  it("CF_HDROP：DROPFILES 头 + 宽字符路径列表", () => {
+    const list = utf16le("C:\\a\\1.pdf\u0000C:\\b\\2.docx\u0000\u0000");
+    const buffer = new Uint8Array(20 + list.length);
+    const view = new DataView(buffer.buffer);
+    view.setUint32(0, 20, true);
+    view.setInt32(16, 1, true);
+    buffer.set(list, 20);
+    expect(decodeDropFiles(buffer)).toEqual(["C:\\a\\1.pdf", "C:\\b\\2.docx"]);
+    expect(decodeDropFiles(new Uint8Array([1, 2]))).toEqual([]);
+  });
+
+  it("file:// URL 转本地路径（Windows 盘符 / Unix / UNC）", () => {    expect(fileUrlToPath("file:///C:/Users/me/a.pdf")).toBe("C:/Users/me/a.pdf");
     expect(fileUrlToPath("file:///Users/me/a%20b.pdf")).toBe("/Users/me/a b.pdf");
     expect(fileUrlToPath("file://server/share/a.pdf")).toBe("\\\\server\\share\\a.pdf");
     expect(fileUrlToPath("https://example.com/a.pdf")).toBeNull();
