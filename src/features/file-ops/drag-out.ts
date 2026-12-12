@@ -89,6 +89,13 @@ export function installDragOut(app: App): () => void {
     lastDragAt = Date.now();
   };
 
+  /** 摘掉 Obsidian 拖拽时加在条目上的 is-being-dragged（它只靠 dragend 摘，不会自己消失） */
+  const clearDragMarkers = (): void => {
+    document
+      .querySelectorAll(".is-being-dragged")
+      .forEach((element) => element.classList.remove("is-being-dragged"));
+  };
+
   const onDragStart = (event: DragEvent): void => {
     // 不带修饰键：完全交给 Obsidian（拖动排序 / 移动文件 / 插入链接）
     if (!event.ctrlKey && !event.metaKey) return;
@@ -116,10 +123,12 @@ export function installDragOut(app: App): () => void {
       // 关键：必须把事件按住，不能让 Obsidian 自己的 dragstart 跑到。
       // Obsidian 的 dragManager 在 dragstart 里记下「正在拖哪个文件」，等 dragend 清掉；
       // 我们 preventDefault 后浏览器拖拽根本没开始，也就永远收不到 dragend ——
-      // 那个文件会一直挂在它的拖拽状态里，下一次从系统拖文件进来时，Obsidian 会先把
-      // 上一次的文件挪一次（用户看到的「移动的是老文件」），挪完状态才被重置。
+      // 那个文件会一直挂在它的拖拽状态里（文件列表里被加上 is-being-dragged，颜色变淡），
+      // 下一次从系统拖文件进来时，Obsidian 会先把上一次的文件挪一次，挪完状态才被重置。
       event.stopPropagation();
       event.stopImmediatePropagation();
+      // 兜底：系统拖拽已经结束，把可能残留的拖拽标记摘掉
+      clearDragMarkers();
     }
   };
 
