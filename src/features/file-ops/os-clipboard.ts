@@ -131,7 +131,9 @@ export async function writeClipboardFilePaths(paths: string[]): Promise<boolean>
   if (paths.length === 0) return false;
 
   const platform = platformName();
-  if (platform === "win32" && (await writeWindowsFileList(paths))) return true;
+  // Windows 只有 PowerShell 这条路能写出标准文件列表；失败就别碰剪贴板
+  //（Electron 的 writeBuffer 写进去的是自定义格式，只会把用户原来的剪贴板冲掉）
+  if (platform === "win32") return writeWindowsFileList(paths);
 
   const clipboard = getClipboard();
   const Buffer = getBuffer();
@@ -147,8 +149,7 @@ export async function writeClipboardFilePaths(paths: string[]): Promise<boolean>
       Buffer.from(paths.map(toFileUrl).join("\r\n"), "utf8"),
     );
   }
-  // Windows 兜底：只写一种格式（多写会互相覆盖）
-  return tryWrite(clipboard, "CF_HDROP", Buffer.from(dropFilesBuffer(paths)));
+  return false;
 }
 
 /** Windows：用 PowerShell 放真正的文件列表；返回是否成功 */
@@ -161,59 +162,67 @@ function writeWindowsFileList(paths: string[]): Promise<boolean> {
     }
 
     const list = paths.map((path) => `'${path.replace(/'/g, "''")}'`).join(",");
+    // 写完立刻读回来校验：Set-Clipboard 成功但数据没落到剪贴板（被别的程序抢占）时能立刻发现
+    const script = [
+      `Set-Clipboard -LiteralPath @(${list})`,
+      "$n = @(Get-Clipboard -Format FileDropList).Count",
+      "if ($n -lt 1) { exit 3 }",
+    ].join("; ");
+
     let child: any;
     try {
       child = req("child_process").spawn(
         "powershell",
-        ["-NoProfile", "-NonInteractive", "-Command", `Set-Clipboard -LiteralPath @(${list})`],
+        ["-NoProfile", "-NonInteractive", "-Command", script],
         { windowsHide: true },
       );
-    } catch {
+    } catch (error) {
+      debugLog(`spawn 失败：${String(error)}`);
       resolve(false);
       return;
     }
 
+    let stderr = "";
+    child.stderr?.on("data", (chunk: unknown) => {
+      stderr += String(chunk ?? "");
+    });
+
     let settled = false;
-    const done = (value: boolean): void => {
+    const done = (value: boolean, detail: string): void => {
       if (settled) return;
       settled = true;
+      const formats = (): string => (getClipboard()?.availableFormats?.() ?? []).join("|");
+      debugLog(`${detail} stderr=${JSON.stringify(stderr.slice(0, 300))} formats=${formats()}`);
+      // 再等一会儿看一次：确认不是被别的程序（含 Obsidian 自己）随后把剪贴板冲掉了
+      setTimeout(() => debugLog(`+800ms formats=${formats()}`), 800);
       resolve(value);
     };
-    child.on("error", () => done(false));
-    child.on("exit", (code: number) => done(code === 0));
+    child.on("error", (error: unknown) => {
+      stderr += `spawn error: ${String(error)}`;
+      done(false, "spawn-error");
+    });
+    child.on("exit", (code: number) => done(code === 0, `exit=${code}`));
     // PowerShell 起不来时别把提示卡太久
-    setTimeout(() => done(false), 4000);
+    setTimeout(() => done(false, "timeout"), 4000);
   });
 }
 
-/** DROPFILES 结构：20 字节头 + UTF-16LE 路径列表（双 \0 结尾） */
-function dropFilesBuffer(paths: string[]): Uint8Array {
-  const list = BufferLike.from(`${paths.join("\u0000")}\u0000\u0000`, "utf16le");
-  const header = new Uint8Array(20);
-  const view = new DataView(header.buffer);
-  view.setUint32(0, 20, true); // pFiles：文件列表相对结构开头的偏移
-  view.setInt32(16, 1, true); // fWide：宽字符
-  const result = new Uint8Array(header.length + list.length);
-  result.set(header, 0);
-  result.set(list, header.length);
-  return result;
+/** 临时诊断：把每次写剪贴板的结果追加到系统临时目录，排查「外面粘不出文件」 */
+function debugLog(line: string): void {
+  const req = getNodeRequire();
+  if (!req) return;
+  try {
+    const path = req("path");
+    const os = req("os");
+    const stamp = new Date().toISOString();
+    req("fs").appendFileSync(
+      path.join(os.tmpdir(), "obplugin-clipboard.log"),
+      `${stamp} ${line}\n`,
+    );
+  } catch {
+    /* 诊断日志失败不影响功能 */
+  }
 }
-
-/** 极小的 Buffer 工厂：避免在模块顶部依赖 Node */
-const BufferLike = {
-  from(text: string, encoding: string): Uint8Array {
-    const req = getNodeRequire();
-    if (req) return req("buffer").Buffer.from(text, encoding);
-    // 没有 Node 时手工编码 UTF-16LE（理论上不会走到，写剪贴板本来就要 Node）
-    const bytes = new Uint8Array(text.length * 2);
-    for (let i = 0; i < text.length; i += 1) {
-      const code = text.charCodeAt(i);
-      bytes[i * 2] = code & 0xff;
-      bytes[i * 2 + 1] = code >> 8;
-    }
-    return bytes;
-  },
-};
 
 function tryWrite(clipboard: ElectronClipboard, format: string, data: Uint8Array): boolean {
   try {
