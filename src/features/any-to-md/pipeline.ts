@@ -54,6 +54,11 @@ export interface PipelineDeps {
   score(input: PipelineScoreInput): Promise<MarkdownScore | null>;
   /** AI 修复；返回 null 表示没拿到可用结果 */
   rewrite(input: PipelineRewriteInput): Promise<string | null>;
+  /**
+   * 交给 AI 修复**之前**先把问题最少的那份原文交出去（调用方落盘）。
+   * 这样 AI 失败也不会丢结果，用户还能看到"原文先出来了、然后被原地升级"。
+   */
+  onRawReady?(markdown: string, converterId: string): Promise<void> | void;
   /** 进度文案回调（同一条 Notice 不断更新） */
   onProgress?: (text: string) => void;
 }
@@ -190,7 +195,9 @@ export async function runPipeline(
     };
   }
 
-  // 需要修复：结构有问题直接修；结构干净但分数不够也修
+  // 需要修复：先把原文落盘，再让 AI 在它基础上改
+  await deps.onRawReady?.(best.markdown, best.converterId);
+
   if (best.issues.length > 0) {
     deps.onProgress?.(
       `最好的一份仍有 ${best.issues.length} 处结构问题，正在让 AI 修复…`,

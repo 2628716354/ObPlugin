@@ -87,27 +87,47 @@ export async function convertToMarkdown(
   return markdown;
 }
 
+/** 写出的 Markdown：文件名 + Vault 相对路径（AI 修复要原地覆盖同一份，必须拿到路径） */
+export interface WrittenMarkdown {
+  name: string;
+  path: string;
+}
+
 /**
- * 把 Markdown 写到源文件同目录（`名字.md`，已存在则加 (1)、(2)），返回写出的文件名。
+ * 把 Markdown 写到源文件同目录（`名字.md`，已存在则加 (1)、(2)）。
  * 不覆盖已有文件；写失败会抛错。
  */
 export async function writeConversionMarkdown(
   host: ConverterHost,
   file: TFile,
   markdown: string,
-): Promise<string> {
+): Promise<WrittenMarkdown> {
   const folder = folderOfVaultPath(file.path);
   const targetName = markdownTargetName(
     siblingNames(host.app, folder),
     file.name,
     caseInsensitiveFs(),
   );
-  await host.app.vault.adapter.write(joinVaultPath(folder, targetName), markdown);
-  return targetName;
+  const targetPath = joinVaultPath(folder, targetName);
+  await host.app.vault.adapter.write(targetPath, markdown);
+  return { name: targetName, path: targetPath };
 }
 
 /** 转换失败文案：扫描版 PDF 本地没有 OCR，先给结论再把原始错误留在同一条提示里 */
 export function conversionErrorText(error: unknown): string {
   const message = errorMessage(error);
   return /ocr/i.test(message) ? `不支持扫描件（本地无 OCR）：${message}` : message;
+}
+
+/**
+ * 用 AI 修复结果覆盖**已经写过**的那份文件。
+ * 「先落盘原文、再原地升级」是刻意的：AI 修复失败时磁盘上一定留着可用的原始转换结果，
+ * 用户也不用在一堆 `(1)(2)` 里猜哪份是修过的。
+ */
+export async function overwriteConversionMarkdown(
+  host: ConverterHost,
+  targetVaultPath: string,
+  markdown: string,
+): Promise<void> {
+  await host.app.vault.adapter.write(targetVaultPath, markdown);
 }

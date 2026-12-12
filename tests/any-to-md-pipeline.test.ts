@@ -233,6 +233,43 @@ describe("转换流水线：本地校验优先", () => {
     expect(outcome.message).toBe("没有可用的转换器");
   });
 
+  it("需要修复时先交出原文（落盘），再调用修复", async () => {
+    const order: string[] = [];
+    const outcome = await runPipeline(
+      config(),
+      deps({
+        convert: converterMap({ anydoc: DIRTY }),
+        onRawReady: (markdown, converterId) => {
+          order.push(`raw:${converterId}:${markdown.length}`);
+        },
+        rewrite: async () => {
+          order.push("rewrite");
+          return "# 修好的";
+        },
+      }),
+    );
+
+    expect(order[0]).toBe(`raw:anydoc:${DIRTY.length}`);
+    expect(order[1]).toBe("rewrite");
+    expect(outcome.rewritten).toBe(true);
+  });
+
+  it("不需要修复时不落盘原文", async () => {
+    let rawCalls = 0;
+    await runPipeline(
+      config(),
+      deps({
+        convert: converterMap({ anydoc: CLEAN }),
+        onRawReady: () => {
+          rawCalls += 1;
+        },
+        score: async () => ({ score: 9, reason: "" }),
+      }),
+    );
+
+    expect(rawCalls).toBe(0);
+  });
+
   it("进度文案覆盖每个阶段", async () => {
     const messages: string[] = [];
     const outcome = await runPipeline(
