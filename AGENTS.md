@@ -76,7 +76,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 - 读文件区分「不存在」与「读取失败」：失败必须抛错，不能当空内容覆盖。
 - 未支持的语法走 `fallbackText` 兜底，**绝不丢文本**。
 - 所有悬浮提示统一走 `src/core/ui/tooltip.ts` 的 `data-tip`，不要加 `aria-label`。
-- 往右键菜单加项前先按标题前缀去重（`file-menu` 监听在插件热重载时会残留旧实例，不去重会叠出多条重复项）。
+- 往右键菜单加项前先在 `Menu` 对象上打标记去重（`claimMenu`）：插件热重载 / 自更新残留的旧实例和新实例共用同一个菜单对象，而各自模块作用域里的变量互相看不见；**不要靠 `menu.items` 里的标题去重**，Obsidian 内部结构取不到 item 标题，等于没去重。功能里的 `workspace.on` 必须在 `dispose` 里 `off`，`main.ts` 的 `onunload` 会统一 dispose 所有功能（Obsidian 只自动回收 `registerEvent` 登记的监听）。
 - 图标名 / 宿主类名不要猜：从 `obsidian.asar` 的 `app.js` 里查（`npx asar extract-file`），`setIcon` 写错名字会静默渲染成空白。
 - 所有会改动 Wiki 的指令执行前后都要 Git 快照；**取消 ≠ 回滚**。
 - LLM 协议层不依赖 obsidian / DOM；ACP 只做协议，桌面端子进程走守卫。

@@ -119,6 +119,16 @@ export default class ObPluginPlugin extends Plugin {
     this.capabilities.clearFeature(feature.id);
   }
 
+  /**
+   * 卸载时撤掉各功能自己挂的监听。
+   * 功能里的 `workspace.on` / `document.on` 是自己挂的，Obsidian 只回收经 `registerEvent` 登记的，
+   * 不主动 dispose 就会跨重载存活，下一次加载再挂一遍 —— 右键菜单越叠越多就是这么来的。
+   */
+  onunload(): void {
+    for (const registration of this.registrations.values()) registration.dispose();
+    this.registrations.clear();
+  }
+
   /** 交给功能的宿主：命令 / 图标一律经登记表，其它能力直接转发插件 */
   private createHost(featureId: string): FeatureHost {
     const plugin = this;
