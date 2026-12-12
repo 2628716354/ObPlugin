@@ -10,6 +10,15 @@ const TRASH_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" 
             <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>
           </svg>`;
 
+/** 下载 / 重新下载按钮共用同一组线条图标，和运行时管理块的行内按钮一致 */
+const DOWNLOAD_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12M12 15l4-4M12 15l-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+          </svg>`;
+
+const REINSTALL_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3.2-6.9M21 4v5h-5"/>
+          </svg>`;
+
 export function anyToMdSettingsCard(): string {
   return `
   <div class="obplugin-card">${featureCardHeader({
@@ -46,20 +55,27 @@ export function anyToMdSettingsCard(): string {
       ></span>
       <span class="obplugin-runtime-actions">
         <button
-          class="obplugin-btn obplugin-btn--small"
+          class="obplugin-icon-btn"
           type="button"
+          data-tip="下载转换器（约 8MB，装好后离线可用）"
           x-show="anydocInstalled === false"
           x-bind:disabled="anydocBusy || anydocSupported === false"
           x-on:click="installAnyDoc"
-        >下载</button>
+        >
+          ${DOWNLOAD_ICON}
+          <span class="obplugin-sr-only">下载转换器</span>
+        </button>
         <button
-          class="obplugin-btn obplugin-btn--small obplugin-btn--secondary"
+          class="obplugin-icon-btn"
           type="button"
           data-tip="重新下载并覆盖当前运行时"
           x-show="anydocInstalled"
           x-bind:disabled="anydocBusy"
           x-on:click="installAnyDoc"
-        >重新安装</button>
+        >
+          ${REINSTALL_ICON}
+          <span class="obplugin-sr-only">重新安装转换器</span>
+        </button>
         <button
           class="obplugin-icon-btn"
           type="button"

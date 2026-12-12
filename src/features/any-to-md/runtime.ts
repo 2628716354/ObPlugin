@@ -12,7 +12,7 @@ import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/down
 import {
   ANYDOC_FALLBACK_VERSION,
   anydocAssetName,
-  anydocDownloadUrl,
+  anydocMirrorUrls,
   anydocReleaseApi,
   anydocVersionFromTag,
 } from "./platform";
@@ -201,7 +201,7 @@ export async function installAnyDoc(
   const fileName = nodeFileName(asset, version);
   const target = joinPath(dir, fileName);
   const temp = `${target}.download`;
-  await downloadFromMirrors([anydocDownloadUrl(version, asset)], temp, {
+  await downloadFromMirrors(anydocMirrorUrls(version, asset), temp, {
     onProgress: options.onProgress,
     signal: options.signal,
   });

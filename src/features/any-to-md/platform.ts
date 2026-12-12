@@ -69,6 +69,28 @@ export function anydocDownloadUrl(version: string, asset: string): string {
   return `${ANYDOC_RELEASE_BASE}/v${version.trim().replace(/^v/i, "")}/${asset}`;
 }
 
+/** 资产名 → npm 平台包名：`anydoc.win32-x64-msvc.node` → `@firecrawl/anydoc-win32-x64-msvc` */
+export function anydocPackageName(asset: string): string {
+  return `@firecrawl/${asset.replace(/^anydoc\./i, "anydoc-").replace(/\.node$/i, "")}`;
+}
+
+/**
+ * 按速度排序的下载源。
+ *
+ * GitHub Release 资产在国内常年 30KB/s 级别（8MB 要爬四五分钟），而同一份二进制
+ * 也在 npm 平台包里，jsDelivr / unpkg 直连通常能到 1MB/s 以上。所以顺序是
+ * jsDelivr → unpkg → GitHub 官方；前者失败会由 `downloadFromMirrors` 依次回退。
+ */
+export function anydocMirrorUrls(version: string, asset: string): string[] {
+  const pinned = version.trim().replace(/^v/i, "");
+  const pkg = anydocPackageName(asset);
+  return [
+    `https://cdn.jsdelivr.net/npm/${pkg}@${pinned}/${asset}`,
+    `https://unpkg.com/${pkg}@${pinned}/${asset}`,
+    anydocDownloadUrl(pinned, asset),
+  ];
+}
+
 /** Release 标签 → 版本号（`v0.2.5` → `0.2.5`）；认不出数字版本时返回空串 */
 export function anydocVersionFromTag(tag: unknown): string {
   if (typeof tag !== "string") return "";

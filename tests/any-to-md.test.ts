@@ -4,6 +4,8 @@ import {
   SUPPORTED_EXTENSIONS,
   anydocAssetName,
   anydocDownloadUrl,
+  anydocMirrorUrls,
+  anydocPackageName,
   anydocReleaseApi,
   anydocVersionFromTag,
   extensionOf,
@@ -39,6 +41,20 @@ describe("anydoc 平台映射", () => {
     expect(anydocReleaseApi()).toBe(
       "https://api.github.com/repos/firecrawl/anydoc/releases/latest",
     );
+  });
+
+  it("下载源顺序：jsDelivr → unpkg → GitHub", () => {
+    const asset = "anydoc.win32-x64-msvc.node";
+    expect(anydocPackageName(asset)).toBe("@firecrawl/anydoc-win32-x64-msvc");
+    expect(anydocPackageName("anydoc.darwin-arm64.node")).toBe("@firecrawl/anydoc-darwin-arm64");
+    const urls = anydocMirrorUrls("v0.2.5", asset);
+    expect(urls).toHaveLength(3);
+    expect(urls[0]).toBe(
+      `https://cdn.jsdelivr.net/npm/@firecrawl/anydoc-win32-x64-msvc@0.2.5/${asset}`,
+    );
+    expect(urls[1]).toBe(`https://unpkg.com/@firecrawl/anydoc-win32-x64-msvc@0.2.5/${asset}`);
+    // 最后一定回落到官方 Release，镜像全挂时仍然能装
+    expect(urls[2]).toBe(anydocDownloadUrl("0.2.5", asset));
   });
 
   it("从 release 标签里取版本号", () => {
