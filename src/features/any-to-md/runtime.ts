@@ -15,6 +15,7 @@
  */
 import { unzipSync } from "fflate";
 import { requestUrl, type App, type PluginManifest } from "obsidian";
+import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { versionUpdateState } from "../../core/settings/update";
@@ -24,11 +25,20 @@ import {
   converterById,
   doclingArchiveFormat,
   doclingExecutableName,
+  doclingWorkingDir,
   pickExecutable,
   type Converter,
   type ConverterId,
   type InstalledRuntime,
 } from "./converters";
+import {
+  DOCLING_MODELS_RELEASE_API,
+  doclingLayoutModelPath,
+  doclingModelUrl,
+  doclingModelsDir,
+  planModelDownloads,
+  selectModelAssets,
+} from "./docling-models";
 import { joinPath } from "./platform";
 
 /** 运行时状态：已安装 / 未安装 / 当前平台不支持 */
@@ -64,6 +74,8 @@ interface NodeFs {
   readdirSync(path: string): string[];
   readdirSync(path: string, options: { withFileTypes: true }): DirEntry[];
   readFileSync(path: string, encoding: string): string;
+  statSync(path: string): { size: number };
+  cpSync?(from: string, to: string, options: { recursive: boolean }): void;
   promises: {
     mkdir(path: string, options: { recursive: boolean }): Promise<unknown>;
     rename(from: string, to: string): Promise<void>;
@@ -299,6 +311,214 @@ export async function testConverter(
   return converterById(id).test(runtime);
 }
 
+/** PDF 模型的安装状态：`ready` 以 `<可执行文件目录>/.models/layout_heron.onnx` 是否存在为准 */
+export interface DoclingModelsStatus {
+  ready: boolean;
+  /** 模型目录（`<可执行文件目录>/.models`）；转换器未安装或非桌面端为 null */
+  dir: string | null;
+}
+
+/** docling 的 PDF 模型状态；不抛错，未安装 / 移动端一律「未就绪」 */
+export function doclingModelsStatus(
+  app: App,
+  manifest: PluginManifest,
+  converter: Converter,
+): DoclingModelsStatus {
+  const require = getNodeRequire();
+  const runtime = installedRuntime(app, manifest, converter.id);
+  if (!require || !runtime) return { ready: false, dir: null };
+
+  const workingDir = doclingWorkingDir(runtime);
+  const dir = doclingModelsDir(workingDir);
+  try {
+    const fs = require("fs") as NodeFs;
+    return { ready: fs.existsSync(doclingLayoutModelPath(workingDir)), dir };
+  } catch {
+    return { ready: false, dir };
+  }
+}
+
+export interface DoclingModelsInstallOptions {
+  onProgress?: (progress: DownloadProgress) => void;
+  signal?: AbortSignal;
+}
+
+export interface DoclingModelsResult {
+  /** 模型目录（`<可执行文件目录>/.models`） */
+  dir: string;
+  /** 清单里所有文件的总字节 */
+  totalBytes: number;
+  /** 已存在、本次跳过的字节 */
+  skippedBytes: number;
+  /** 本次实际下载的文件数 */
+  downloaded: number;
+}
+
+/** 同时下载的文件数：每个文件各占一条连接，比串行快，又不至于把句柄打满 */
+const DOCLING_MODELS_CONCURRENCY = 3;
+
+/** 文件存在且大小一致才算「已就绪」；体积未知（接口没给 size）时存在即算 */
+function hasModelFile(fs: NodeFs, path: string, size: number): boolean {
+  try {
+    const stat = fs.statSync(path);
+    return size > 0 ? stat.size === size : true;
+  } catch {
+    return false;
+  }
+}
+
+/** 取 `models-v1` 的资产清单；失败抛出可直接展示的错误（GitHub 不可达 / 限速） */
+async function fetchModelsRelease(): Promise<unknown> {
+  try {
+    const response = await requestUrl({
+      url: DOCLING_MODELS_RELEASE_API,
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    return response.json;
+  } catch (error) {
+    throw new Error(`获取 PDF 模型清单失败（GitHub 接口不可达或已限速）：${errorMessage(error)}`);
+  }
+}
+
+/**
+ * 下载 docling 的 PDF 模型到当前安装目录的 `.models/`。
+ *
+ * 只下 PDF 必需的那几个文件（见 `docling-models.ts`）；已存在且大小一致的文件跳过，
+ * 所以中途失败后重试只补缺的。并发 {@link DOCLING_MODELS_CONCURRENCY} 个文件，
+ * 进度回调汇总所有已下载字节 / 总字节。
+ */
+export async function installDoclingModels(
+  app: App,
+  manifest: PluginManifest,
+  options: DoclingModelsInstallOptions = {},
+): Promise<DoclingModelsResult> {
+  const require = getNodeRequire();
+  if (!require) throw new Error("仅桌面端支持下载 PDF 模型");
+
+  const converter = converterById("docling");
+  const runtime = installedRuntime(app, manifest, converter.id);
+  if (!runtime) throw new Error("请先下载 docling.rs 转换器，再下载 PDF 模型");
+
+  const fs = require("fs") as NodeFs;
+  const workingDir = doclingWorkingDir(runtime);
+  const modelsDir = doclingModelsDir(workingDir);
+  await fs.promises.mkdir(modelsDir, { recursive: true });
+
+  const assets = selectModelAssets(await fetchModelsRelease());
+  if (assets.length === 0) {
+    throw new Error("模型清单里没有找到 PDF 所需文件，请稍后重试");
+  }
+
+  const plan = planModelDownloads(assets, (target, size) =>
+    hasModelFile(fs, joinPath(modelsDir, target), size),
+  );
+  const pending = plan.items.filter((item) => !item.skip);
+  const result: DoclingModelsResult = {
+    dir: modelsDir,
+    totalBytes: plan.totalBytes,
+    skippedBytes: plan.skippedBytes,
+    downloaded: pending.length,
+  };
+
+  // 清单里没有待下载的：说明已经齐了，直接返回
+  if (pending.length === 0) {
+    options.onProgress?.({ loaded: plan.totalBytes, total: plan.totalBytes });
+    return result;
+  }
+
+  // 目标子目录（tableformer/）先建好，下载循环里不再处理目录
+  for (const item of plan.items) {
+    const slash = item.target.lastIndexOf("/");
+    if (slash > 0) {
+      await fs.promises.mkdir(joinPath(modelsDir, item.target.slice(0, slash)), { recursive: true });
+    }
+  }
+
+  // 每个文件的已下载字节：汇总时加上「已跳过文件的字节」，进度条从真实位置开始
+  const perFile = new Map<string, number>();
+  const report = (): void => {
+    let loaded = plan.skippedBytes;
+    for (const value of perFile.values()) loaded += value;
+    options.onProgress?.({ loaded, total: plan.totalBytes });
+  };
+
+  // 内部再套一个 controller：任一文件失败就中止其余在跑的，避免白下几百 MB
+  const controller = new AbortController();
+  const forwardAbort = (): void => controller.abort();
+  options.signal?.addEventListener("abort", forwardAbort, { once: true });
+
+  const queue = [...pending];
+  // 第一个失败原因（闭包里赋值，用对象装避免 TS 把变量收窄成 null）
+  const state: { failure: Error | null } = { failure: null };
+  report();
+
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      if (state.failure || controller.signal.aborted) return;
+      const item = queue.shift();
+      if (!item) return;
+
+      const target = joinPath(modelsDir, item.target);
+      // 临时文件带 `.download` 后缀：失败 / 取消时删掉它，绝不让半截文件被当成已就绪
+      const temp = `${target}.download`;
+      try {
+        await downloadFromMirrors([doclingModelUrl(item.name)], temp, {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            perFile.set(item.target, progress.loaded);
+            report();
+          },
+        });
+        await fs.promises.rm(target, { force: true }).catch(() => undefined);
+        await fs.promises.rename(temp, target);
+        perFile.set(item.target, item.size);
+        report();
+      } catch (error) {
+        perFile.set(item.target, 0);
+        report();
+        await fs.promises.rm(temp, { force: true }).catch(() => undefined);
+        // 只留第一个真实原因：后面因中止而报的「已取消下载」不能覆盖它
+        if (!state.failure) {
+          state.failure = error instanceof Error ? error : new Error(String(error));
+        }
+        controller.abort();
+        return;
+      }
+    }
+  };
+
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(DOCLING_MODELS_CONCURRENCY, queue.length) }, () => worker()),
+    );
+  } finally {
+    options.signal?.removeEventListener("abort", forwardAbort);
+  }
+
+  if (state.failure) throw state.failure;
+  if (options.signal?.aborted) throw new Error("已取消下载");
+
+  // 其余文件都成功了但没有标志文件：上游清单变了，模型仍不可用，如实报错
+  if (!hasModelFile(fs, doclingLayoutModelPath(workingDir), 0)) {
+    throw new Error("模型下载完成，但缺少 layout_heron.onnx，PDF 版面分析仍不可用");
+  }
+
+  return result;
+}
+
+/** 把旧安装目录里的 `.models` 复制到新目录（best-effort：失败只是要重下，不阻断安装） */
+function copyModelsDir(fs: NodeFs, fromWorkingDir: string, toWorkingDir: string): void {
+  if (!fromWorkingDir || fromWorkingDir === toWorkingDir) return;
+  const source = doclingModelsDir(fromWorkingDir);
+  const target = doclingModelsDir(toWorkingDir);
+  try {
+    if (!fs.existsSync(source) || fs.existsSync(target)) return;
+    fs.cpSync?.(source, target, { recursive: true });
+  } catch {
+    /* 复制失败就当作没有模型，用户重新点「下载 PDF 模型」即可 */
+  }
+}
+
 /** 解压压缩包到 dest：zip 走 fflate，tar.gz 复用 ACP 运行时那套（系统 tar） */
 function extractToDirectory(archivePath: string, dest: string, format: "zip" | "tar.gz"): void {
   const node = nodeApi();
@@ -345,6 +565,7 @@ async function installArchive(
   version: string,
   asset: string,
   options: ConverterInstallOptions,
+  previousWorkingDir: string | null,
 ): Promise<string> {
   const format = doclingArchiveFormat(asset);
   if (!format) throw new Error(`无法识别的压缩包格式：${asset}`);
@@ -367,6 +588,11 @@ async function installArchive(
   if (!executable) {
     throw new Error(`压缩包里没有找到 ${doclingExecutableName(process.platform)}`);
   }
+
+  // 重装会换到新目录：把旧目录里的 .models 搬过来，用户不用重下几百 MB（失败忽略）
+  const slash = executable.lastIndexOf("/");
+  const newWorkingDir = slash > 0 ? joinPath(extractDir, executable.slice(0, slash)) : extractDir;
+  if (previousWorkingDir) copyModelsDir(fs, previousWorkingDir, newWorkingDir);
 
   // 标记指向解压目录里的可执行文件；写完标记再清旧目录，避免中途失败留下「有标记但文件没了」
   await writeMarker(fs, dir, { version, file: `${folder}/${executable}` });
@@ -402,7 +628,10 @@ export async function installConverter(
   if (!asset) throw new Error(unsupportedStatus().detail);
 
   if (converter.archive === "archive") {
-    await installArchive(fs, converter, dir, version, asset, options);
+    // 重装前先记下旧的可执行目录：里面有用户已下载的 .models，装完要搬到新目录
+    const previous = installedRuntime(app, manifest, converter.id);
+    const previousWorkingDir = previous ? doclingWorkingDir(previous) : null;
+    await installArchive(fs, converter, dir, version, asset, options, previousWorkingDir);
     return converterStatus(app, manifest, converter.id);
   }
 

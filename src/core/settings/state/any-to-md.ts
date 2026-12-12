@@ -11,11 +11,14 @@ import {
   checkConverterUpdate as checkUpdate,
   converterInstallDir,
   converterStatus,
+  doclingModelsStatus,
   installConverter as installRuntime,
+  installDoclingModels as installModels,
   openConverterDirectory as openDirectory,
   testConverter as runTest,
   uninstallConverter as removeConverter,
 } from "../../../features/any-to-md/runtime";
+import type { DownloadProgress } from "../../../features/wiki/runtime/download";
 import { errorMessage } from "../../errors";
 import { confirmAction } from "../../ui/confirm-modal";
 import type { SettingsContext } from "./types";
@@ -27,6 +30,8 @@ export interface ConverterRowState {
   /** 当前平台是否有对应运行时（移动端 / 不支持的架构为 false） */
   supported: boolean;
   busy: boolean;
+  /** PDF 模型是否就绪（只有 docling 用得上；anydoc 恒为 true） */
+  modelsReady: boolean;
   /** 状态文案：未安装 / 已安装 v2.100.1 / 当前平台不支持 */
   statusText: string;
 }
@@ -52,6 +57,8 @@ export interface AnyToMdState {
   checkConverterUpdate(id: string): Promise<void>;
   /** 自检：anydoc 试转一段 CSV、docling 跑 --version */
   testConverterRuntime(id: string): Promise<void>;
+  /** 下载 docling 的 PDF 模型（扫描件才需要；数字版 PDF 不用） */
+  installDoclingModels(): Promise<void>;
   uninstallConverter(id: string): void;
   /** 二次确认之后的真正删除 */
   removeConverterNow(id: string): void;
@@ -70,14 +77,48 @@ function formatSpeed(bytesPerSecond: number): string {
     : `${Math.round(bytesPerSecond / 1024)} KB/s`;
 }
 
+/**
+ * 下载进度 → 进度条宽度 + 文案（转换器安装与 PDF 模型下载共用）。
+ * 进度回调很密集，这里同时节流并算出瞬时速度（用户能一眼看出是不是网速问题）。
+ */
+function progressReporter(
+  setStyle: (style: string) => void,
+  setText: (text: string) => void,
+): (progress: DownloadProgress) => void {
+  let lastLoaded = 0;
+  let lastProgressAt = 0;
+  let speedText = "";
+
+  return (progress: DownloadProgress): void => {
+    const now = Date.now();
+    const elapsed = now - lastProgressAt;
+    if (lastProgressAt > 0 && elapsed < 120) return;
+    if (lastProgressAt > 0 && elapsed > 0) {
+      speedText = ` · ${formatSpeed(((progress.loaded - lastLoaded) * 1000) / elapsed)}`;
+    }
+    lastProgressAt = now;
+    lastLoaded = progress.loaded;
+    const loadedMb = (progress.loaded / 1048576).toFixed(1);
+    if (progress.total > 0) {
+      const percent = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
+      setStyle(`width: ${percent}%`);
+      setText(
+        `已下载 ${loadedMb} / ${(progress.total / 1048576).toFixed(1)} MB（${percent}%）${speedText}`,
+      );
+    } else {
+      setText(`已下载 ${loadedMb} MB${speedText}`);
+    }
+  };
+}
+
 export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
   const plugin = ctx.plugin;
 
   return {
     anyToMdEnabled: plugin.settings.anyToMd?.enabled !== false,
     converterId: normalizeConverterId(plugin.settings.anyToMd?.converter),
-    anydoc: { installed: false, supported: true, busy: false, statusText: "尚未检测" },
-    docling: { installed: false, supported: true, busy: false, statusText: "尚未检测" },
+    anydoc: { installed: false, supported: true, busy: false, modelsReady: true, statusText: "尚未检测" },
+    docling: { installed: false, supported: true, busy: false, modelsReady: false, statusText: "尚未检测" },
     anydocProgressVisible: false,
     anydocProgressStyle: "width: 0%",
     anydocProgressText: "",
@@ -88,7 +129,17 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
         const target = rowOf(this, converter.id);
         target.installed = current.state === "installed";
         target.supported = current.state !== "unsupported";
+        target.modelsReady = true;
         target.statusText = current.detail;
+
+        // docling 的 PDF 模型是可选件：状态里直接标出来，别让用户猜扫描件为什么转不了
+        if (converter.id === "docling" && target.installed) {
+          const models = doclingModelsStatus(plugin.app, plugin.manifest, converter);
+          target.modelsReady = models.ready;
+          target.statusText = `${current.detail} · ${
+            models.ready ? "含 PDF 模型" : "无 PDF 模型（扫描件不可用）"
+          }`;
+        }
       }
     },
 
@@ -123,33 +174,12 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
       this.anydocProgressText = "准备下载…";
       this.anydocProgressStyle = "width: 0%";
 
-      // 进度回调很密集，这里同时节流并算出瞬时速度（用户能一眼看出是不是网速问题）
-      let lastLoaded = 0;
-      let lastProgressAt = 0;
-      let speedText = "";
-
       try {
         const result = await installRuntime(plugin.app, plugin.manifest, converter.id, {
-          onProgress: (progress) => {
-            const now = Date.now();
-            const elapsed = now - lastProgressAt;
-            if (lastProgressAt > 0 && elapsed < 120) return;
-            if (lastProgressAt > 0 && elapsed > 0) {
-              speedText = ` · ${formatSpeed(((progress.loaded - lastLoaded) * 1000) / elapsed)}`;
-            }
-            lastProgressAt = now;
-            lastLoaded = progress.loaded;
-            const loadedMb = (progress.loaded / 1048576).toFixed(1);
-            if (progress.total > 0) {
-              const percent = Math.min(100, Math.round((progress.loaded / progress.total) * 100));
-              this.anydocProgressStyle = `width: ${percent}%`;
-              this.anydocProgressText = `已下载 ${loadedMb} / ${(
-                progress.total / 1048576
-              ).toFixed(1)} MB（${percent}%）${speedText}`;
-            } else {
-              this.anydocProgressText = `已下载 ${loadedMb} MB${speedText}`;
-            }
-          },
+          onProgress: progressReporter(
+            (style) => (this.anydocProgressStyle = style),
+            (text) => (this.anydocProgressText = text),
+          ),
         });
         this.anydocProgressStyle = "width: 100%";
         this.anydocProgressText = result.detail;
@@ -244,6 +274,54 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
         const message = errorMessage(error);
         this.anydocProgressText = `测试失败：${message}`;
         new Notice(`AnyToMd 测试失败：${message}`, 12000);
+      } finally {
+        target.busy = false;
+        this.refreshConverters();
+      }
+    },
+
+    /** 下载 docling 的 PDF 模型（几百 MB，必须由用户手动触发） */
+    async installDoclingModels(this: AnyToMdState): Promise<void> {
+      const target = rowOf(this, "docling");
+      if (target.busy) return;
+
+      const current = converterStatus(plugin.app, plugin.manifest, "docling");
+      if (current.state !== "installed") {
+        new Notice("请先下载 docling.rs 转换器，再下载 PDF 模型", 6000);
+        return;
+      }
+
+      target.busy = true;
+      this.anydocProgressVisible = true;
+      this.anydocProgressText = "正在获取模型清单…";
+      this.anydocProgressStyle = "width: 0%";
+
+      try {
+        const result = await installModels(plugin.app, plugin.manifest, {
+          onProgress: progressReporter(
+            (style) => (this.anydocProgressStyle = style),
+            (text) => (this.anydocProgressText = text),
+          ),
+        });
+        const totalMb = (result.totalBytes / 1048576).toFixed(0);
+        this.anydocProgressStyle = "width: 100%";
+        this.anydocProgressText =
+          result.downloaded > 0
+            ? `PDF 模型已就绪（共 ${totalMb} MB）`
+            : `PDF 模型已存在，无需下载（共 ${totalMb} MB）`;
+        new Notice(
+          result.downloaded > 0
+            ? `docling.rs 的 PDF 模型已就绪（共 ${totalMb} MB），扫描件 PDF 也能转换了`
+            : `docling.rs 的 PDF 模型已是最新（共 ${totalMb} MB）`,
+          6000,
+        );
+      } catch (error) {
+        const message = errorMessage(error);
+        this.anydocProgressText = `模型下载失败：${message}`;
+        new Notice(
+          `PDF 模型下载失败：${message}\n已下载的文件会保留，重试时只补缺的部分`,
+          15000,
+        );
       } finally {
         target.busy = false;
         this.refreshConverters();

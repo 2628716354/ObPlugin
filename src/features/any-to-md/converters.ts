@@ -12,6 +12,7 @@
  */
 import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
+import { doclingLayoutModelPath } from "./docling-models";
 import {
   ANYDOC_FALLBACK_VERSION,
   SUPPORTED_EXTENSIONS,
@@ -318,7 +319,7 @@ function doclingExecutable(runtime: InstalledRuntime): string {
 }
 
 /** 可执行文件所在目录：作为子进程 cwd，exe 若带同目录资源 / DLL 也能找到 */
-function doclingWorkingDir(runtime: InstalledRuntime): string {
+export function doclingWorkingDir(runtime: InstalledRuntime): string {
   const executable = doclingExecutable(runtime);
   const slash = executable.lastIndexOf("/");
   return slash > 0 ? executable.slice(0, slash) : runtime.dir;
@@ -351,7 +352,7 @@ async function runDocling(inputAbsPath: string, runtime: InstalledRuntime): Prom
     const missingModels = /model not found|needs the ONNX models|layout_heron/i.test(detail);
     throw new Error(
       missingModels
-        ? `docling.rs 缺少 PDF 模型（扫描件才需要）：把 models-v1 发布包解压到 ${doclingWorkingDir(runtime)}/.models/ 后重试`
+        ? "docling.rs 缺少 PDF 模型（扫描件才需要）：在设置 → AnyToMd 里点「下载 PDF 模型」后重试"
         : detail
           ? `docling.rs 退出码 ${result.code}：${detail}`
           : `docling.rs 退出码 ${result.code}`,
@@ -365,11 +366,11 @@ function hasDoclingLayoutModel(runtime: InstalledRuntime): boolean {
   const require = getNodeRequire();
   if (!require) return false;
   const fs = require("fs") as { existsSync(path: string): boolean };
-  const dir = doclingWorkingDir(runtime);
-  return (
-    fs.existsSync(`${dir}/.models/layout_heron.onnx`) ||
-    fs.existsSync(`${dir}\\.models\\layout_heron.onnx`)
-  );
+  try {
+    return fs.existsSync(doclingLayoutModelPath(doclingWorkingDir(runtime)));
+  } catch {
+    return false;
+  }
 }
 
 /** anydoc 自检：用一小段 CSV 试转一次，确认这个 .node 真的能用 */

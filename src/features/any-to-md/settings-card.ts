@@ -13,11 +13,23 @@ import {
   runtimeSection,
 } from "../../core/settings/runtime-block";
 import { converterList, type Converter } from "./converters";
+import { DOCLING_MODELS_SIZE_HINT } from "./docling-models";
 
 /** 一行运行时：左单选 + 状态胶囊 + 行内动作，动作都按转换器 id 传参 */
 function converterRow(converter: Converter): string {
   // 状态字段按转换器分：anydoc / docling（见 state/any-to-md.ts）
   const field = converter.id;
+  // PDF 模型只有 docling 需要，且必须用户手动下载（几百 MB，数字版 PDF 用不上）
+  const modelsButton =
+    converter.id === "docling"
+      ? runtimeIconButton({
+          icon: RUNTIME_ICONS.models,
+          tip: `下载 PDF 模型（${DOCLING_MODELS_SIZE_HINT}，扫描件才需要；数字版 PDF 不需要）`,
+          show: `${field}.installed && ${field}.modelsReady === false`,
+          disabled: `${field}.busy`,
+          onClick: "installDoclingModels()",
+        })
+      : "";
   return runtimeRow({
     title: `${converter.name} 转换器`,
     desc: converter.desc,
@@ -53,6 +65,7 @@ function converterRow(converter: Converter): string {
         disabled: `${field}.busy`,
         onClick: `testConverterRuntime('${converter.id}')`,
       }),
+      modelsButton,
       runtimeIconButton({
         icon: RUNTIME_ICONS.trash,
         tip: `移除运行时（删除安装目录里的 ${converter.id} 目录）`,
@@ -71,7 +84,7 @@ function converterRow(converter: Converter): string {
         disabled: `${field}.busy || ${field}.supported === false`,
         onClick: `installConverter('${converter.id}')`,
       }),
-    ].join("\n        "),
+    ].filter((button) => button.length > 0).join("\n        "),
   });
 }
 
@@ -85,10 +98,10 @@ export function anyToMdSettingsCard(): string {
       "两个转换器可选，左侧单选决定右键菜单用哪个；未安装时先在下面下载（anydoc 约 8MB，docling.rs 约 25MB），装好后离线可用",
       "anydoc：firecrawl/anydoc 的单文件原生模块，进程内转换、速度快；支持 Word（doc/docx/docm）、PPT（ppt/pps/pot/pptx/pptm/ppsx/ppsm）、Excel（xls/xlsx/xlsm/xlsb）、ODF（odt/ods/odp）、RTF、EPUB、CSV、PDF",
       "docling.rs：docling-project/docling.rs 的命令行程序，起子进程转换；支持 docx/pptx/xlsx/pdf/html/htm/csv（旧二进制格式、ODF、RTF、EPUB 不支持）",
-      "docling.rs 转 PDF：数字版直接用（走 PDF 自带文字层）；扫描件要在安装目录放 ONNX 模型（models-v1 发布包，几百 MB）后才会做版面分析",
+      "docling.rs 转 PDF：数字版直接用（走 PDF 自带文字层）；扫描件要先点「下载 PDF 模型」（models-v1 的 ONNX 模型，约 200~300MB）后才会做版面分析",
       "用法：在文件列表里右键文件 →「AnyToMd：转换为 Markdown」；输出 Markdown 放在源文件同一目录，不覆盖已有文件（同名自动加 (1)、(2)）",
       "右键菜单只对当前选中转换器支持的格式出现；右上角开关关掉后菜单不再出现，已下载的运行时仍保留",
-      "扫描版 PDF 不支持（本地没有 OCR），需要先自行 OCR 再转换",
+      "PDF 模型只在 docling 行、且尚未下载时出现下载按钮；重装 docling 会自动把已下好的模型搬到新目录，中途失败重试只补缺的文件",
     ],
   })}
 
