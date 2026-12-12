@@ -161,7 +161,6 @@ export default class ObPluginPlugin extends Plugin {
       addRibbonIcon: (icon, title, callback) =>
         plugin.capabilities.addRibbonIcon(featureId, icon, title, callback),
       addMenuItem: (contribution) => plugin.capabilities.addMenuItem(featureId, contribution),
-      addStatusBarItem: () => plugin.addStatusBarItem(),
       registerView: (type, viewCreator) => plugin.registerView(type, viewCreator),
       addChild: (component) => plugin.addChild(component),
       removeChild: (component) => plugin.removeChild(component),

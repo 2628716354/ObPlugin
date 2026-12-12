@@ -141,7 +141,7 @@ export function anyToMdSettingsCard(): string {
       "未安装的转换器会被跳过：anydoc 约 8MB，docling.rs 约 25MB，装好后离线可用",
       "anydoc：firecrawl/anydoc 的单文件原生模块，进程内转换、速度快；支持 Word（doc/docx/docm）、PPT（ppt/pps/pot/pptx/pptm/ppsx/ppsm）、Excel（xls/xlsx/xlsm/xlsb）、ODF（odt/ods/odp）、RTF、EPUB、CSV、PDF",
       "docling.rs：docling-project/docling.rs 的命令行程序，起子进程转换；支持 docx/pptx/xlsx/pdf/html/htm/csv（旧二进制格式、ODF、RTF、EPUB 不支持）",
-      "docling.rs 转 PDF：数字版直接用（走 PDF 自带文字层）；扫描件要先点「下载 PDF 模型」（models-v1 的 ONNX 模型，约 200~300MB）后才会做版面分析",
+      "docling.rs 转 PDF：数字版不装模型也能读文字层，但表格与代码的先后顺序会被打散；点「下载 PDF 模型」（models-v1 的 ONNX 模型，约 200~300MB）后会做版面分析，顺序与结构明显更好，扫描件也必须装",
       "用法：在文件列表里右键文件 →「AnyToMd：转换为 Markdown」；输出 Markdown 放在源文件同一目录，不覆盖已有文件（同名自动加 (1)、(2)）",
       "勾选的转换器里只要有一个支持该格式，右键就会出现菜单；右上角开关关掉后菜单不再出现，已下载的运行时仍保留",
       "转换完先做**本地确定性整理**：删页码/打印时间/「复制代码」残渣、把「一、」升成 ##、合并被硬换行拆碎的段落、给连续代码加 ``` 围栏 —— 这一步不花 token，模型不动也有结构能看的稿子",

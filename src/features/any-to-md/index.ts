@@ -44,7 +44,7 @@ import { conversionLogPath, logConversion } from "./diagnose";
 import { formatLocally } from "./local-format";
 import { runPipeline, type PipelineConverter } from "./pipeline";
 import { inspectMarkdown, issueLines, issueSummary, type QualityIssue } from "./quality";
-import { converterStatus } from "./runtime";
+import { converterStatus, doclingModelsStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
 /** 右键菜单项标题（同时也是去重用的贡献点 id，见 core/host/menu.ts） */
@@ -318,9 +318,21 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
     return;
   }
 
+  // PDF 没装版面模型时 docling 只读文字层：表格与代码的先后顺序会被打散，提前说明原因
+  if (
+    /\.pdf$/i.test(file.name) &&
+    usable.some((item) => item.id === "docling") &&
+    !doclingModelsStatus(plugin.app, plugin.manifest, converterById("docling")).ready
+  ) {
+    new Notice(
+      "PDF 未安装 docling 版面模型：本次只读文字层，表格与代码的先后顺序可能错乱。设置 → AnyToMd → docling 行「下载 PDF 模型」（约 200~300MB）后重转，结构会好很多",
+      15000,
+    );
+  }
+
   const ai = settings?.ai ?? { enabled: true, threshold: 7 };
   const model = modelLabel(plugin);
-  const progress = startProgress(plugin, file);
+  const progress = startProgress(file);
   const stage = progress.stage;
   const started = Date.now();
 
@@ -446,30 +458,18 @@ interface StatusProgress {
 }
 
 /**
- * 长任务进度放状态栏。
- * 之前用 Notice：宽度有限、几秒后消失，长文案被截成一句「AI 修复第 1/3 段…」，
- * 用户根本看不出在干什么。状态栏可以一直挂着，还能显示耗时。
+ * 长任务进度：右上角常驻 Notice，每秒刷新已用时。
+ * 不要用状态栏 —— 底部太不起眼；文案保持短（`AnyToMd · AI 修复 2/3 · 34s`），
+ * 长文案会被 Notice 的宽度裁掉。
  */
-function startProgress(plugin: FeatureHost, file: TFile): StatusProgress {
+function startProgress(file: TFile): StatusProgress {
   const started = Date.now();
   let text = `AnyToMd · 转换 ${file.name}`;
-  let bar: HTMLElement | null = null;
-  try {
-    bar = plugin.addStatusBarItem();
-    bar.addClass("obplugin-anytomd-status");
-  } catch {
-    bar = null;
-  }
+  const notice = new Notice(text, 0);
 
   const paint = (): void => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    const line = `${text} · ${seconds}s`.replace(/\s+/g, " ").trim();
-    if (!bar) return;
-    const withSetter = bar as HTMLElement & { setText?: (value: string) => void };
-    if (typeof withSetter.setText === "function") withSetter.setText(line);
-    else bar.textContent = line;
-    bar.setAttribute("aria-label", line);
-    bar.setAttribute("title", line);
+    notice.setMessage(`${text} · ${seconds}s`);
   };
 
   const ticker = window.setInterval(paint, 1000);
@@ -482,7 +482,7 @@ function startProgress(plugin: FeatureHost, file: TFile): StatusProgress {
     },
     finish: () => {
       window.clearInterval(ticker);
-      bar?.remove();
+      notice.hide();
     },
   };
 }

@@ -24,13 +24,7 @@ export interface FeatureHost {
   addCommand(command: Command): Command;
   removeCommand(commandId: string): void;
   addRibbonIcon(icon: string, title: string, callback: (event: MouseEvent) => unknown): HTMLElement;
-  /**
-   * 状态栏元素：长任务的进度放这里。
-   * 不用 Notice —— Notice 有宽度限制、几秒后自动消失，长文案会被截断，用户看不清进度。
-   */
-  addStatusBarItem(): HTMLElement;
-  /**
-   * 注册一条右键菜单项。走能力登记表，因此会出现在卡片齿轮的能力清单里（可隐藏 / 改名 / 换图标），
+  /** 注册一条右键菜单项。走能力登记表，因此会出现在卡片齿轮的能力清单里（可隐藏 / 改名 / 换图标），
    * 标题与图标按打开菜单那一刻的偏好解析。
    */
   addMenuItem(contribution: FileMenuContribution): void;

@@ -190,14 +190,13 @@ export function formatLocally(markdown: string): LocalFormatResult {
         const candidate = lines[cursor].replace(/\s+$/, "");
         const candidateTrimmed = candidate.trim();
         if (!candidateTrimmed) {
-          // 允许代码中间有空行，但要确认后面还有代码
+          // 允许代码中间有空行，但要确认后面还有代码；空行本身不往围栏里塞
           let lookahead = cursor + 1;
           while (lookahead < lines.length && !lines[lookahead].trim()) lookahead += 1;
           if (
             lookahead < lines.length &&
             isCodeContinue(lines[lookahead].trim().replace(COPY_NOISE_PREFIX, ""))
           ) {
-            code.push("");
             cursor += 1;
             continue;
           }
