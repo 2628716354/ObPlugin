@@ -1,12 +1,17 @@
 /**
- * 「AnyToMd」卡片状态分片：两个转换器运行时的检测、单选、下载进度、重装与移除。
+ * 「AnyToMd」卡片状态分片：两个转换器运行时的检测、勾选、下载进度、重装与移除，
+ * 以及 AI 打分的开关与分数线。
  *
  * 交互与 Wiki 卡片的 ACP 运行时块一致：状态文案 + 进度条 + 动作按钮；
  * 安装/卸载的异步过程在闭包里共享，不把瞬时量放进 Alpine 响应式状态。
  * 进度条两个转换器共用一份（`anydocProgress*`，与 ACP 的 `runtimeProgress*` 区分）。
  */
 import { Notice } from "obsidian";
-import { converterById, converterList, normalizeConverterId } from "../../../features/any-to-md/converters";
+import {
+  converterById,
+  converterList,
+  normalizeConverterIds,
+} from "../../../features/any-to-md/converters";
 import {
   checkConverterUpdate as checkUpdate,
   converterInstallDir,
@@ -39,8 +44,12 @@ export interface ConverterRowState {
 export interface AnyToMdState {
   /** 是否启用右键转换（与 ACP 的启用开关同构，关闭后右键菜单不再出现） */
   anyToMdEnabled: boolean;
-  /** 右键用哪个转换器（持久化到 settings.anyToMd.converter） */
-  converterId: string;
+  /** 参与转换的转换器（持久化到 settings.anyToMd.converters，顺序即尝试顺序） */
+  converterIds: string[];
+  /** AI 打分开关（关掉则用第一个成功的转换结果，不消耗 token） */
+  anyToMdAiEnabled: boolean;
+  /** 达标分数线（数字输入框绑定值可能是字符串） */
+  anyToMdAiThreshold: number | string;
   anydoc: ConverterRowState;
   docling: ConverterRowState;
   anydocProgressVisible: boolean;
@@ -48,7 +57,7 @@ export interface AnyToMdState {
   anydocProgressText: string;
   /** 重新检测两个转换器的安装状态 */
   refreshConverters(): void;
-  /** 保存「启用右键转换」与选中的转换器并即时生效（右键菜单每次弹都读设置，无需重挂） */
+  /** 保存「启用右键转换」、勾选的转换器与 AI 打分并即时生效（右键菜单每次弹都读设置，无需重挂） */
   persistAnyToMd(): void;
   /** 在系统文件管理器里打开安装目录 */
   openConverterFolder(id: string): void;
@@ -111,12 +120,21 @@ function progressReporter(
   };
 }
 
+/** 分数线夹到 1~10 的整数（空串 / 乱输入回落到默认 7） */
+function normalizeThreshold(value: unknown): number {
+  const numeric = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
+  if (!Number.isFinite(numeric)) return 7;
+  return Math.min(10, Math.max(1, Math.round(numeric)));
+}
+
 export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
   const plugin = ctx.plugin;
 
   return {
     anyToMdEnabled: plugin.settings.anyToMd?.enabled !== false,
-    converterId: normalizeConverterId(plugin.settings.anyToMd?.converter),
+    converterIds: normalizeConverterIds(plugin.settings.anyToMd?.converters),
+    anyToMdAiEnabled: plugin.settings.anyToMd?.ai?.enabled !== false,
+    anyToMdAiThreshold: plugin.settings.anyToMd?.ai?.threshold ?? 7,
     anydoc: { installed: false, supported: true, busy: false, modelsReady: true, statusText: "尚未检测" },
     docling: { installed: false, supported: true, busy: false, modelsReady: false, statusText: "尚未检测" },
     anydocProgressVisible: false,
@@ -144,9 +162,15 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
     },
 
     persistAnyToMd(this: AnyToMdState): void {
+      const converters = normalizeConverterIds(this.converterIds);
+      // 勾选框允许把最后一个也取消掉：这里回填规整结果，界面与设置保持一致（至少留一个）
+      this.converterIds = converters;
+      const threshold = normalizeThreshold(this.anyToMdAiThreshold);
+      this.anyToMdAiThreshold = threshold;
       plugin.settings.anyToMd = {
         enabled: this.anyToMdEnabled,
-        converter: normalizeConverterId(this.converterId),
+        converters,
+        ai: { enabled: this.anyToMdAiEnabled, threshold },
       };
       void plugin.saveSettings();
     },

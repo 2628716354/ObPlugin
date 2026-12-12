@@ -261,6 +261,64 @@ describe("normalizeSettings", () => {
     });
     expect(settings.featureOrder).toEqual(["style-settings", "export", "wiki"]);
   });
+
+  it("AnyToMd：默认全选两个转换器、AI 打分开启且分数线 7", () => {
+    const fresh = normalizeSettings(null);
+    expect(fresh.anyToMd).toEqual({
+      enabled: true,
+      converters: ["anydoc", "docling"],
+      ai: { enabled: true, threshold: 7 },
+    });
+  });
+
+  it("AnyToMd：旧版单选 converter 迁移成单元素列表", () => {
+    expect(normalizeSettings({ schemaVersion: 22, anyToMd: { converter: "docling" } }).anyToMd)
+      .toEqual({
+        enabled: true,
+        converters: ["docling"],
+        ai: { enabled: true, threshold: 7 },
+      });
+    expect(normalizeSettings({ anyToMd: { converter: "anydoc", enabled: false } }).anyToMd)
+      .toEqual({
+        enabled: false,
+        converters: ["anydoc"],
+        ai: { enabled: true, threshold: 7 },
+      });
+  });
+
+  it("AnyToMd：勾选列表去重并按固定顺序排列，空列表回退默认全选", () => {
+    /** 顺序固定为 anydoc → docling，勾选先后不影响 */
+    expect(
+      normalizeSettings({ anyToMd: { converters: ["docling", "anydoc", "anydoc"] } }).anyToMd
+        .converters,
+    ).toEqual(["anydoc", "docling"]);
+    expect(normalizeSettings({ anyToMd: { converters: ["docling"] } }).anyToMd.converters)
+      .toEqual(["docling"]);
+    // 认不出的值全部丢掉后没有剩余项，退回单个 anydoc
+    expect(normalizeSettings({ anyToMd: { converters: ["markitdown"] } }).anyToMd.converters)
+      .toEqual(["anydoc"]);
+    expect(normalizeSettings({ anyToMd: { converters: [] } }).anyToMd.converters).toEqual([
+      "anydoc",
+      "docling",
+    ]);
+  });
+
+  it("AnyToMd：AI 分数线夹到 1~10，非法值回落 7", () => {
+    expect(normalizeSettings({ anyToMd: { ai: { threshold: 0 } } }).anyToMd.ai.threshold).toBe(1);
+    expect(normalizeSettings({ anyToMd: { ai: { threshold: 99 } } }).anyToMd.ai.threshold).toBe(
+      10,
+    );
+    expect(normalizeSettings({ anyToMd: { ai: { threshold: 8.6 } } }).anyToMd.ai.threshold).toBe(
+      9,
+    );
+    expect(
+      normalizeSettings({ anyToMd: { ai: { threshold: "high" } } }).anyToMd.ai.threshold,
+    ).toBe(7);
+    expect(normalizeSettings({ anyToMd: { ai: { enabled: false } } }).anyToMd.ai).toEqual({
+      enabled: false,
+      threshold: 7,
+    });
+  });
 });
 
 describe("orderFeatures", () => {

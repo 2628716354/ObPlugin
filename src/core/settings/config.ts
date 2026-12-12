@@ -28,7 +28,7 @@ import {
 } from "../../features/style-settings/core/schemes";
 import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
 import {
-  normalizeConverterId,
+  normalizeConverterIds,
   type ConverterId,
 } from "../../features/any-to-md/converters";
 import {
@@ -41,7 +41,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 22;
+export const SETTINGS_SCHEMA_VERSION = 23;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -150,8 +150,17 @@ export interface ObPluginSettings {
 export interface AnyToMdModuleSettings {
   /** 是否在文件右键菜单里提供「转换为 Markdown」 */
   enabled: boolean;
-  /** 右键转换使用哪个转换器：anydoc（进程内原生模块）/ docling（外部命令行） */
-  converter: ConverterId;
+  /** 右键转换依次尝试哪些转换器（顺序固定在 anydoc → docling，schema 23 由单选升级） */
+  converters: ConverterId[];
+  /** AI 打分与兜底改写（复用 Wiki 模块的服务商配置） */
+  ai: AnyToMdAISettings;
+}
+
+export interface AnyToMdAISettings {
+  /** 是否给每个转换结果打分：关掉则直接用第一个成功的转换结果，不消耗 token */
+  enabled: boolean;
+  /** 达标分数线（1~10）；达不到就换下一个转换器，全不达标交给 AI 改写得分最高的 */
+  threshold: number;
 }
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -164,7 +173,11 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   disabledFeatures: [],
   featureOrder: [],
   capabilities: {},
-  anyToMd: { enabled: true, converter: "anydoc" },
+  anyToMd: {
+    enabled: true,
+    converters: ["anydoc", "docling"],
+    ai: { enabled: true, threshold: 7 },
+  },
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -440,10 +453,35 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       slashCommands: normalizeSlashCommandPrefs(llm.slashCommands),
     },
     styleSettings: styleSettings(data.styleSettings),
-    anyToMd: {
-      enabled: bool(record(data.anyToMd).enabled, true),
-      // 缺省或非法值（旧配置没有这个字段 / 手改坏了）一律回退 anydoc
-      converter: normalizeConverterId(record(data.anyToMd).converter),
+    anyToMd: anyToMdSettings(data.anyToMd),
+  };
+}
+
+/**
+ * AnyToMd 配置：schema 23 之前是单选 `converter`，这里把它读成只有一个元素的列表；
+ * 勾选列表交给 `normalizeConverterIds` 去重并按固定顺序排好。
+ */
+function anyToMdSettings(value: unknown): AnyToMdModuleSettings {
+  const data = record(value);
+  const legacy = typeof data.converter === "string" ? [data.converter] : [];
+  const rawConverters = Array.isArray(data.converters) ? data.converters : legacy;
+  const ai = record(data.ai);
+  return {
+    enabled: bool(data.enabled, true),
+    // 一格都没填（全新安装 / 手改坏了）时按默认全选；只要有一项就按该项走
+    converters:
+      rawConverters.length > 0
+        ? normalizeConverterIds(rawConverters)
+        : [...DEFAULT_SETTINGS.anyToMd.converters],
+    ai: {
+      enabled: bool(ai.enabled, DEFAULT_SETTINGS.anyToMd.ai.enabled),
+      threshold: clampNumber(
+        ai.threshold,
+        DEFAULT_SETTINGS.anyToMd.ai.threshold,
+        1,
+        10,
+        true,
+      ),
     },
   };
 }

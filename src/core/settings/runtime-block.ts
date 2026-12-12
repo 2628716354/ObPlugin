@@ -122,6 +122,8 @@ export interface RuntimeRowOptions {
   statusLiteral?: boolean;
   /** 左侧单选（ACP 里选择用哪个运行时） */
   radio?: { name: string; value: string; model: string; onChange: string };
+  /** 左侧多选（AnyToMd 里勾选参与转换的转换器，模型是数组） */
+  checkbox?: { value: string; model: string; onChange: string };
   /** 行尾固定图标：打开目录 + 检查更新 / 下载，用 runtimeIconButton 拼 */
   primary?: string;
   /** 展开面板里的其余动作，用 runtimeMoreButton 拼 */
@@ -161,8 +163,18 @@ export function runtimeRow(options: RuntimeRowOptions): string {
   const help = options.help
     ? `\n        <span class="obplugin-help" data-tip="${escapeAttr(options.help)}">?</span>`
     : "";
-  const main = options.radio
+  const main = options.checkbox
     ? `<label class="obplugin-runtime-main">
+          <input
+            type="checkbox"
+            value="${escapeAttr(options.checkbox.value)}"
+            x-model="${escapeAttr(options.checkbox.model)}"
+            x-on:change="${escapeAttr(options.checkbox.onChange)}"
+          />
+          <span class="obplugin-row-title">${options.title}</span>
+        </label>`
+    : options.radio
+      ? `<label class="obplugin-runtime-main">
           <input
             type="radio"
             name="${escapeAttr(options.radio.name)}"
@@ -172,7 +184,7 @@ export function runtimeRow(options: RuntimeRowOptions): string {
           />
           <span class="obplugin-row-title">${options.title}</span>
         </label>`
-    : `<div class="obplugin-runtime-main">
+      : `<div class="obplugin-runtime-main">
           <span class="obplugin-row-title">${options.title}</span>
         </div>`;
   const primary = options.primary ? `\n        ${options.primary}` : "";

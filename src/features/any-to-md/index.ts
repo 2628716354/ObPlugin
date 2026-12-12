@@ -2,8 +2,11 @@
  * 「AnyToMd」功能：把 Word / PPT / Excel / ODF / RTF / EPUB / CSV / PDF 转成 Markdown。
  *
  * 交互只有一处入口：在文件列表里右键受支持的文件 → 「AnyToMd：转换为 Markdown」，
- * 结果写到同目录同名 .md（不覆盖已有文件）。转换器（anydoc / docling）在设置面板里
- * 下载安装并单选，右键用当前选中的那个；没装时先提示去设置面板下载。
+ * 结果写到同目录同名 .md（不覆盖已有文件）。
+ *
+ * 转换在设置面板里可以勾选多个（按勾选顺序依次尝试），并可选开启 AI 打分：
+ * 每个转换结果先让模型打 1~10 分，达标就用、不达标换下一个；全都不达标时把
+ * 得分最高的半成品交给模型修复。打分与修复都用 Wiki 模块已有的服务商配置。
  *
  * 仅桌面端生效（转换器要么靠 Node 的 require 加载，要么要起子进程），移动端不注册菜单。
  */
@@ -11,8 +14,22 @@ import { Notice, TFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
-import { convertFile } from "./convert";
-import { converterById, supportsPath } from "./converters";
+import { completeText } from "../wiki/llm/complete";
+import {
+  REWRITE_MAX_CHARS,
+  buildRewritePrompt,
+  buildScorePrompt,
+  canRewrite,
+  parseScore,
+  type MarkdownScore,
+} from "./ai";
+import {
+  conversionErrorText,
+  convertToMarkdown,
+  writeConversionMarkdown,
+} from "./convert";
+import { converterById, selectedConverters, supportsPath } from "./converters";
+import { runPipeline, type PipelineConverter } from "./pipeline";
 import { converterStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
@@ -20,21 +37,120 @@ import { anyToMdSettingsCard } from "./settings-card";
 const MENU_ID = "any-to-md";
 const MENU_TITLE = "AnyToMd：转换为 Markdown";
 
-/** 右键菜单点击：先确认当前选中的转换器可用，再转换 */
-function convertFromMenu(plugin: FeatureHost, file: TFile): void {
-  const converter = converterById(plugin.settings.anyToMd?.converter);
-  const status = converterStatus(plugin.app, plugin.manifest, converter.id);
-
-  if (status.state === "unsupported") {
-    new Notice(`${converter.name}：${status.detail}`, 6000);
-    return;
+/** 让模型给一份转换结果打分；打分不可用（没配 Key / 请求失败 / 解析不出）返回 null */
+async function scoreMarkdown(
+  plugin: FeatureHost,
+  file: TFile,
+  input: { converterId: string; markdown: string },
+): Promise<MarkdownScore | null> {
+  const result = await completeText(
+    plugin.settings.llm,
+    buildScorePrompt({
+      fileName: file.name,
+      converterName: converterById(input.converterId).name,
+      markdown: input.markdown,
+    }),
+    { temperature: 0, maxTokens: 256, timeoutMs: 60_000 },
+  );
+  if (!result.ok) {
+    new Notice(`AnyToMd：AI 打分不可用（${result.message}），直接使用该转换结果`, 8000);
+    return null;
   }
-  if (status.state !== "installed") {
-    new Notice(`AnyToMd 转换器（${converter.name}）尚未安装，请在设置里下载`, 6000);
+
+  const score = parseScore(result.text);
+  if (!score) {
+    new Notice("AnyToMd：AI 打分结果无法解析，直接使用该转换结果", 6000);
+    return null;
+  }
+  return score;
+}
+
+/** 让模型修复得分最高的半成品；拿不到可用结果返回 null（调用方保留原结果） */
+async function rewriteMarkdown(
+  plugin: FeatureHost,
+  file: TFile,
+  input: { converterId: string; markdown: string; score: number; reason: string },
+): Promise<string | null> {
+  if (!canRewrite(input.markdown)) {
+    new Notice(
+      `AnyToMd：转换结果超过 ${REWRITE_MAX_CHARS} 字，不再交给 AI 修复（避免截断丢内容）`,
+      8000,
+    );
+    return null;
+  }
+
+  const result = await completeText(
+    plugin.settings.llm,
+    buildRewritePrompt({
+      fileName: file.name,
+      converterName: converterById(input.converterId).name,
+      markdown: input.markdown,
+      score: input.score,
+      reason: input.reason,
+    }),
+    { temperature: 0.2, maxTokens: 8192 },
+  );
+  if (!result.ok) {
+    new Notice(`AnyToMd：AI 修复失败（${result.message}），保留原始转换结果`, 8000);
+    return null;
+  }
+  return result.text;
+}
+
+/** 右键菜单点击：按勾选顺序逐个转换 → AI 打分择优 → 必要时 AI 修复 → 落盘 */
+async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> {
+  const settings = plugin.settings.anyToMd;
+
+  // 勾选的转换器里，能转这个格式且已安装的才进流水线（未安装 / 平台不支持只提示，不中断）
+  const usable: PipelineConverter[] = [];
+  for (const converter of selectedConverters(settings?.converters)) {
+    if (!supportsPath(converter, file.path)) continue;
+    const status = converterStatus(plugin.app, plugin.manifest, converter.id);
+    if (status.state === "installed") {
+      usable.push({ id: converter.id, name: converter.name });
+      continue;
+    }
+    new Notice(
+      status.state === "unsupported"
+        ? `${converter.name}：${status.detail}`
+        : `${converter.name} 尚未安装，已跳过（可在设置里下载）`,
+      6000,
+    );
+  }
+
+  if (usable.length === 0) {
+    new Notice(`AnyToMd：没有可用的转换器能转换 ${file.name}，请先在设置里下载`, 6000);
     openPluginSettings(plugin);
     return;
   }
-  void convertFile(plugin, file, converter);
+
+  const ai = settings?.ai ?? { enabled: true, threshold: 7 };
+  const progress = new Notice(`正在转换 ${file.name}…`, 0);
+  try {
+    const outcome = await runPipeline(
+      { converters: usable, aiEnabled: ai.enabled, threshold: ai.threshold },
+      {
+        convert: (id) => convertToMarkdown(plugin, file, converterById(id)),
+        score: (input) => scoreMarkdown(plugin, file, input),
+        rewrite: (input) => rewriteMarkdown(plugin, file, input),
+        onProgress: (text) => progress.setMessage(text),
+      },
+    );
+
+    progress.hide();
+    if (outcome.status === "failed") {
+      new Notice(`AnyToMd 转换失败：${conversionErrorText(outcome.message)}`, 12000);
+      return;
+    }
+
+    const targetName = await writeConversionMarkdown(plugin, file, outcome.markdown);
+    const source = converterById(outcome.converterId).name;
+    const extra = [source, outcome.rewritten ? "AI 修复" : ""].filter(Boolean).join(" · ");
+    new Notice(`已转换为 ${targetName}（${extra}）`, 6000);
+  } catch (error) {
+    progress.hide();
+    new Notice(`转换失败：${conversionErrorText(error)}`, 12000);
+  }
 }
 
 function register(plugin: FeatureHost): FeatureRegistration {
@@ -48,14 +164,16 @@ function register(plugin: FeatureHost): FeatureRegistration {
     id: MENU_ID,
     title: MENU_TITLE,
     icon: "file-text",
-    // 设置里关掉开关即时不再出现；只给当前选中转换器支持的格式显示
+    // 设置里关掉开关即时不再出现；勾选的转换器里只要有一个支持该格式就显示
     match: (file) => {
       if (plugin.settings.anyToMd?.enabled === false) return false;
       if (!(file instanceof TFile)) return false;
-      return supportsPath(converterById(plugin.settings.anyToMd?.converter), file.path);
+      return selectedConverters(plugin.settings.anyToMd?.converters).some((converter) =>
+        supportsPath(converter, file.path),
+      );
     },
     run: (file) => {
-      if (file instanceof TFile) convertFromMenu(plugin, file);
+      if (file instanceof TFile) void convertFromMenu(plugin, file);
     },
   });
 

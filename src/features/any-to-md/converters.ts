@@ -467,6 +467,29 @@ export function converterById(value: unknown): Converter {
   return CONVERTERS[normalizeConverterId(value)];
 }
 
+/**
+ * 设置里的转换器列表 → 合法 id 列表。
+ * 去重、丢掉认不出的值，并按 `converterList()` 的固定顺序排列 ——
+ * 界面上勾选的先后不影响转换顺序，用户看到什么顺序就按什么顺序试。
+ * 一个合法值都没有时（旧配置 / 手改坏了）回退到单个 anydoc。
+ */
+export function normalizeConverterIds(value: unknown): ConverterId[] {
+  const input = Array.isArray(value) ? value : [];
+  const picked = new Set<ConverterId>();
+  for (const item of input) {
+    if (item === "anydoc" || item === "docling") picked.add(item);
+  }
+  if (picked.size === 0) picked.add("anydoc");
+  return converterList()
+    .map((converter) => converter.id)
+    .filter((id) => picked.has(id));
+}
+
+/** 设置里勾选的转换器对象列表（顺序同 `normalizeConverterIds`） */
+export function selectedConverters(value: unknown): Converter[] {
+  return normalizeConverterIds(value).map((id) => CONVERTERS[id]);
+}
+
 /** 路径是否属于该转换器支持的格式 */
 export function supportsPath(converter: Converter, path: string): boolean {
   return isConvertiblePath(path, converter.extensions);
