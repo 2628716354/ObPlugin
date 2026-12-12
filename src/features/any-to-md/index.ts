@@ -18,6 +18,16 @@ import { anyToMdSettingsCard } from "./settings-card";
 /** 右键菜单项标题 */
 const MENU_TITLE = "AnyToMd：转换为 Markdown";
 
+/**
+ * 菜单里是否已经有本功能的项。
+ * 插件热重载（更新 / 手动 reload）时旧实例的 `file-menu` 监听不会被清理，
+ * 会和新实例叠加出多个重复项，所以加之前先按标题前缀去重一次。
+ */
+function hasMenuItem(menu: Menu): boolean {
+  const items = (menu as unknown as { items?: { titleText?: string }[] }).items ?? [];
+  return items.some((item) => (item.titleText ?? "").startsWith("AnyToMd："));
+}
+
 /** 打开本插件的设置面板（未公开接口，只用到打开 + 定位页签） */
 function openPluginSettings(plugin: FeatureHost): void {
   const setting = (plugin.app as unknown as {
@@ -60,6 +70,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
     if (!(file instanceof TFile)) return;
     // 只给当前选中转换器支持的格式显示菜单项
     if (!supportsPath(converterById(plugin.settings.anyToMd?.converter), file.path)) return;
+    if (hasMenuItem(menu)) return;
     menu.addItem((item) =>
       item
         .setTitle(MENU_TITLE)
