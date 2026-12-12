@@ -31,6 +31,18 @@ export interface MergedPdfResult {
   chapterCount: number;
 }
 
+/** 各章拼成 section 列表；预览弹窗直接复用这段 HTML，不必再打一次 PDF */
+export function mergedSections(chapters: PdfChapter[]): string[] {
+  return chapters.map((chapter) => {
+    const startsWithHeading = /^\s*<h1\b/i.test(chapter.blocks[0] ?? "");
+    const heading = startsWithHeading
+      ? ""
+      : `<h1 class="pdf-chapter-title">${escapeHtml(chapter.title)}</h1>`;
+    const body = chapter.blocks.join("\n") || "<p>（空笔记）</p>";
+    return `<section class="pdf-chapter">${heading}\n${body}</section>`;
+  });
+}
+
 /**
  * 把各章拼成一份打印文档。
  * 章标题只在笔记自身没有以 h1 开头时补一个 —— 避免和作者写的标题重复两遍，同时保证
@@ -41,25 +53,14 @@ export function buildMergedHtml(
   title: string,
   settings: PdfSettings = DEFAULT_PDF_SETTINGS,
 ): string {
-  const sections = chapters.map((chapter) => {
-    const startsWithHeading = /^\s*<h1\b/i.test(chapter.blocks[0] ?? "");
-    const heading = startsWithHeading
-      ? ""
-      : `<h1 class="pdf-chapter-title">${escapeHtml(chapter.title)}</h1>`;
-    const body = chapter.blocks.join("\n") || "<p>（空笔记）</p>";
-    return `<section class="pdf-chapter">${heading}\n${body}</section>`;
-  });
-
-  return buildHtmlDocument(sections, title, settings);
+  return buildHtmlDocument(mergedSections(chapters), title, settings);
 }
 
-/** 收集链接到的一整串笔记并打成一本 PDF */
-export async function buildMergedPdf(
+/** 递归收集起始笔记与链接到的子笔记，逐章渲染（预览与导出共用，避免收集两遍逻辑） */
+export async function collectMergedChapters(
   app: App,
   startFile: TFile,
-  settings: PdfSettings,
-  metadata: PdfMetadata,
-): Promise<MergedPdfResult> {
+): Promise<{ chapters: PdfChapter[]; missing: MissingImageReport[] }> {
   const chapters: PdfChapter[] = [];
   const missing: MissingImageReport[] = [];
 
@@ -73,6 +74,17 @@ export async function buildMergedPdf(
     missing.push(...rendered.missing);
   });
 
+  return { chapters, missing };
+}
+
+/** 收集链接到的一整串笔记并打成一本 PDF */
+export async function buildMergedPdf(
+  app: App,
+  startFile: TFile,
+  settings: PdfSettings,
+  metadata: PdfMetadata,
+): Promise<MergedPdfResult> {
+  const { chapters, missing } = await collectMergedChapters(app, startFile);
   const html = buildMergedHtml(chapters, startFile.basename, settings);
   const bytes = await printHtmlDocument(html, startFile.basename, settings, metadata);
   return { bytes, missing, chapterCount: chapters.length };

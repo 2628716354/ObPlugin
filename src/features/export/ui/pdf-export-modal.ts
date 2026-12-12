@@ -1,0 +1,323 @@
+﻿/**
+ * 【导出 PDF 弹窗】
+ * PDF 只有一个入口：命令「导出当前笔记为 PDF」打开这个弹窗，左边的「纸」是实时预览，
+ * 右边集中放导出范围（当前笔记 / 合并链接子笔记 / 整个文件夹）与全部排版参数。
+ * 参数改动即写回设置（下次打开沿用），并按新的纸张 / 页边距立刻重画纸面。
+ *
+ * 预览内容注入 **Shadow DOM**：打印 CSS 里全是 `h1` / `p` / `pre` 这类裸选择器，
+ * 放进普通 div 会被 Obsidian 样式污染（反过来也会污染面板）；Shadow DOM 天然隔离，
+ * 也避免 iframe 撞 CSP 与 data URI 限制。
+ */
+import { Modal } from "obsidian";
+import type { App } from "obsidian";
+import { errorMessage } from "../../../core/errors";
+import { parseMarkdown } from "../markdown/parse";
+import { ImageResolver } from "../images/resolve";
+import { PDF_CSS, renderBlocks } from "../pdf/render";
+import { mergedSections, type PdfChapter } from "../pdf/merge";
+import {
+  DEFAULT_PDF_SETTINGS,
+  normalizePdfSettings,
+  PDF_PAGE_MILLIMETERS,
+  PDF_PAGE_SIZES,
+  type PdfSettings,
+} from "../pdf/options";
+import type { MissingImageReport } from "../render/walk";
+
+/** 导出范围：单篇 / 合并链接子笔记 / 文件夹内全部笔记（各生成一份） */
+export type PdfExportScope = "single" | "merged" | "folder";
+
+const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
+  { value: "single", label: "当前笔记" },
+  { value: "merged", label: "当前笔记 + 链接子笔记" },
+  { value: "folder", label: "文件夹内全部笔记" },
+];
+
+export interface PdfExportModalOptions {
+  /** 当前笔记正文 */
+  markdown: string;
+  /** 当前笔记路径，用于解析相对路径图片 */
+  filePath: string;
+  /** 已合并 front matter 的生效参数 */
+  settings: PdfSettings;
+  /** 参数变更时回写设置（调用方负责 saveSettings） */
+  onSettingsChange: (settings: PdfSettings) => void;
+  /** 收集合并章节（切换到合并范围时才调用） */
+  collectMerged: () => Promise<{ chapters: PdfChapter[]; missing: MissingImageReport[] }>;
+  /** 点「导出」时按范围触发对应流程 */
+  onExport: (scope: PdfExportScope) => void;
+}
+
+export class PdfExportModal extends Modal {
+  private settings: PdfSettings;
+  private exportScope: PdfExportScope = "single";
+  /** 预览内容容器（Shadow DOM 内） */
+  private page: HTMLDivElement | null = null;
+  /** 侧栏底部的状态行（章节数 / 缺图提示） */
+  private hint: HTMLElement | null = null;
+
+  constructor(
+    app: App,
+    private readonly options: PdfExportModalOptions,
+  ) {
+    super(app);
+    this.settings = normalizePdfSettings(options.settings);
+  }
+
+  async onOpen(): Promise<void> {
+    const { contentEl, modalEl } = this;
+    modalEl.addClass("obplugin-pdf-export-modal");
+    this.titleEl.setText("导出 PDF");
+    contentEl.empty();
+    contentEl.addClass("obplugin-pdf-export");
+
+    this.buildPreview(contentEl);
+    const side = contentEl.createDiv("obplugin-pdf-export-side");
+    this.buildControls(side);
+
+    // 点空白处收起所有自绘下拉（一个文档级监听，比每个下拉各挂一个干净）
+    this.documentClick = (event) => {
+      for (const dropdown of this.dropdowns) {
+        if (!dropdown.wrapper.contains(event.target as Node)) dropdown.close();
+      }
+    };
+    document.addEventListener("click", this.documentClick);
+
+    await this.renderPreview();
+  }
+
+  onClose(): void {
+    if (this.documentClick) document.removeEventListener("click", this.documentClick);
+    this.documentClick = null;
+    this.dropdowns.length = 0;
+    this.contentEl.empty();
+  }
+
+  /* ============================ 左侧预览 ============================ */
+
+  private buildPreview(container: HTMLElement): void {
+    const scroll = container.createDiv("obplugin-pdf-preview-scroll");
+    const host = scroll.createDiv("obplugin-pdf-preview-page");
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = `${PDF_CSS}\n.obplugin-pdf-page { background: #fff; }`;
+    shadow.appendChild(style);
+
+    const page = document.createElement("div");
+    page.className = "obplugin-pdf-page";
+    shadow.appendChild(page);
+    this.page = page;
+    this.applyGeometry();
+  }
+
+  /** 纸张宽度与页边距直接按毫米画，改参数立刻生效（不用重新渲染正文） */
+  private applyGeometry(): void {
+    if (!this.page) return;
+    const { width } = PDF_PAGE_MILLIMETERS[this.settings.pageSize];
+    this.page.style.width = `${width}mm`;
+    this.page.style.padding = `${this.settings.margin}mm`;
+  }
+
+  private async renderPreview(): Promise<void> {
+    if (!this.page) return;
+
+    if (this.exportScope === "merged") {
+      this.page.textContent = "正在收集链接到的笔记…";
+      try {
+        const { chapters, missing } = await this.options.collectMerged();
+        this.page.innerHTML = mergedSections(chapters).join("\n") || "<p>（空笔记）</p>";
+        this.setHint(`合并 ${chapters.length} 篇`, missing.length);
+      } catch (error) {
+        console.error("[obplugin] 合并预览失败", error);
+        this.page.textContent = `预览失败：${errorMessage(error)}`;
+      }
+      return;
+    }
+
+    this.page.textContent = "正在生成预览…";
+    try {
+      const tree = parseMarkdown(this.options.markdown);
+      const resolver = new ImageResolver(this.app, this.options.filePath);
+      const { blocks, missing } = await renderBlocks(tree, resolver);
+      this.page.innerHTML = blocks.join("\n") || "<p>（空笔记）</p>";
+      this.setHint(this.exportScope === "folder" ? "文件夹：预览仅显示当前笔记" : "当前笔记", missing.length);
+    } catch (error) {
+      console.error("[obplugin] 生成 PDF 预览失败", error);
+      this.page.textContent = `预览失败：${errorMessage(error)}`;
+    }
+  }
+
+  /** 侧栏提示：显示当前范围概况与未嵌入图片数 */
+  private setHint(text: string, missing: number): void {
+    if (!this.hint) return;
+    this.hint.textContent = missing > 0 ? `${text} · ${missing} 张图片未能嵌入` : text;
+    this.hint.toggleAttribute("data-warn", missing > 0);
+  }
+
+  /* ============================ 右侧参数 ============================ */
+
+  private buildControls(side: HTMLElement): void {
+    // 导出范围
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "导出范围" });
+    this.selectDropdown(
+      side,
+      SCOPE_ITEMS.map((item) => item.label),
+      () => SCOPE_ITEMS.find((item) => item.value === this.exportScope)?.label ?? "",
+      (index) => {
+        this.exportScope = SCOPE_ITEMS[index].value;
+        void this.renderPreview();
+      },
+    );
+
+    // 纸张尺寸
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "纸张尺寸" });
+    this.selectDropdown(
+      side,
+      [...PDF_PAGE_SIZES],
+      () => this.settings.pageSize,
+      (index) => this.patch({ pageSize: PDF_PAGE_SIZES[index] }),
+    );
+
+    // 页边距（毫米）
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "页边距（毫米）" });
+    const marginInput = side.createEl("input", {
+      cls: "obplugin-input",
+      type: "number",
+      attr: { min: "0", max: "60", step: "1" },
+    });
+    marginInput.value = String(this.settings.margin);
+    marginInput.addEventListener("change", () => {
+      this.patch({ margin: marginInput.value });
+      marginInput.value = String(this.settings.margin);
+    });
+
+    // 打印背景
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "打印背景" });
+    const backgroundRow = side.createDiv("obplugin-switch-row");
+    const switchLabel = backgroundRow.createEl("label", { cls: "obplugin-switch" });
+    const backgroundInput = switchLabel.createEl("input", { type: "checkbox" });
+    backgroundInput.checked = this.settings.printBackground;
+    switchLabel.createEl("span", { cls: "obplugin-slider" });
+    backgroundInput.addEventListener("change", () => {
+      this.patch({ printBackground: backgroundInput.checked });
+    });
+
+    // 页眉 / 页脚模板
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "页眉" });
+    const headerInput = side.createEl("input", {
+      cls: "obplugin-input",
+      type: "text",
+      attr: { placeholder: "留空 = 不打印，例如：{title}" },
+    });
+    headerInput.value = this.settings.header;
+    headerInput.addEventListener("change", () => this.patch({ header: headerInput.value }));
+
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "页脚" });
+    const footerInput = side.createEl("input", {
+      cls: "obplugin-input",
+      type: "text",
+      attr: { placeholder: "留空 = 不打印，例如：第 {page} 页 / 共 {total} 页" },
+    });
+    footerInput.value = this.settings.footer;
+    footerInput.addEventListener("change", () => this.patch({ footer: footerInput.value }));
+
+    const help = side.createEl("div", {
+      cls: "obplugin-pdf-export-help",
+      text: "占位符：{title} 标题、{page} 页码、{total} 总页数、{date} 日期",
+    });
+    help.setAttribute("data-tip", "参数改动立即保存，下次打开沿用；单篇笔记也可在 front matter 里覆盖");
+
+    this.hint = side.createDiv("obplugin-pdf-export-hint");
+
+    const actions = side.createDiv("obplugin-pdf-export-actions");
+    const resetButton = actions.createEl("button", {
+      cls: "obplugin-btn obplugin-btn--small",
+      text: "恢复默认",
+    });
+    resetButton.addEventListener("click", () => {
+      this.patch({ ...DEFAULT_PDF_SETTINGS });
+      headerInput.value = this.settings.header;
+      footerInput.value = this.settings.footer;
+      marginInput.value = String(this.settings.margin);
+      backgroundInput.checked = this.settings.printBackground;
+      // 下拉项的当前态由 selectDropdown 的 getter 惰性读取，重新打开即可反映
+      this.refreshDropdownLabels();
+    });
+
+    const exportButton = actions.createEl("button", {
+      cls: "obplugin-btn mod-cta",
+      text: "导出 PDF",
+    });
+    exportButton.addEventListener("click", () => {
+      const scope = this.exportScope;
+      this.close();
+      this.options.onExport(scope);
+    });
+  }
+
+  /** 已创建的自绘下拉：刷新按钮文字用（「恢复默认」后同步显示） */
+  private readonly dropdownLabels: Array<() => void> = [];
+  /** 自绘下拉的收起句柄（文档级点击时统一收起） */
+  private readonly dropdowns: Array<{ wrapper: HTMLElement; close: () => void }> = [];
+  /** 文档级点击监听（onClose 里摘掉） */
+  private documentClick: ((event: MouseEvent) => void) | null = null;
+
+  /**
+   * 自绘下拉（与设置面板同款样式）：items 是展示文案，label 惰性取当前值，
+   * 选中回调只回传下标，选完自动收起并刷新文字。
+   */
+  private selectDropdown(
+    container: HTMLElement,
+    items: string[],
+    label: () => string,
+    onPick: (index: number) => void,
+  ): void {
+    const wrapper = container.createDiv("obplugin-dropdown");
+    const button = wrapper.createEl("button", { cls: "obplugin-dropdown-btn", type: "button" });
+    const text = button.createEl("span", { text: label() });
+    button.createEl("span", { cls: "obplugin-caret" });
+    const menu = wrapper.createDiv("obplugin-dropdown-menu");
+    menu.style.display = "none";
+
+    const refresh = (): void => {
+      text.setText(label());
+    };
+    this.dropdownLabels.push(refresh);
+
+    const setOpen = (open: boolean): void => {
+      wrapper.setAttribute("data-open", String(open));
+      menu.style.display = open ? "flex" : "none";
+    };
+    this.dropdowns.push({ wrapper, close: () => setOpen(false) });
+
+    button.addEventListener("click", () => setOpen(wrapper.getAttribute("data-open") !== "true"));
+
+    items.forEach((item, index) => {
+      const option = menu.createEl("button", {
+        cls: "obplugin-dropdown-item",
+        type: "button",
+        text: item,
+      });
+      option.addEventListener("click", () => {
+        onPick(index);
+        refresh();
+        setOpen(false);
+      });
+    });
+
+    // 点空白处由 onOpen 里的文档级监听统一收起
+  }
+
+  private refreshDropdownLabels(): void {
+    for (const refresh of this.dropdownLabels) refresh();
+  }
+
+  /** 参数改动：规整 → 写回设置 → 重画纸面几何 */
+  private patch(partial: Partial<Record<keyof PdfSettings, unknown>>): void {
+    this.settings = normalizePdfSettings({ ...this.settings, ...partial });
+    this.applyGeometry();
+    this.options.onSettingsChange(this.settings);
+  }
+}
+

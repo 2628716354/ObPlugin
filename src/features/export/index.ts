@@ -14,10 +14,10 @@ import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
-import { buildMergedPdf } from "./pdf/merge";
+import { buildMergedPdf, collectMergedChapters } from "./pdf/merge";
 import { resolvePdfSettings } from "./pdf/options";
 import { metadataFromFrontmatter } from "./pdf/metadata";
-import { PdfPreviewModal } from "./ui/preview-modal";
+import { PdfExportModal } from "./ui/pdf-export-modal";
 import { FolderPickerModal } from "./ui/folder-picker-modal";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
@@ -54,37 +54,9 @@ function register(plugin: FeatureHost): FeatureRegistration {
       checkCallback: (checking: boolean) => {
         const file = openFile();
         if (!file) return false;
-        if (!checking) void exportNoteAsPdf(plugin, file);
+        if (!checking) openPdfExportDialog(plugin, file);
         return true;
       },
-    }),
-
-    plugin.addCommand({
-      id: "preview-current-note-pdf-layout",
-      name: "预览当前笔记的 PDF 排版",
-      checkCallback: (checking: boolean) => {
-        const file = openFile();
-        if (!file) return false;
-        if (!checking) previewNoteAsPdf(plugin, file);
-        return true;
-      },
-    }),
-
-    plugin.addCommand({
-      id: "export-note-links-as-single-pdf",
-      name: "合并导出为单本 PDF（含链接到的子笔记）",
-      checkCallback: (checking: boolean) => {
-        const file = openFile();
-        if (!file) return false;
-        if (!checking) void exportMergedPdf(plugin, file);
-        return true;
-      },
-    }),
-
-    plugin.addCommand({
-      id: "batch-export-folder-as-pdf",
-      name: "批量导出文件夹为 PDF",
-      callback: () => batchExportFolder(plugin),
     }),
 
     plugin.addCommand({
@@ -148,22 +120,31 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
   });
 }
 
-/** 预览当前笔记的 PDF 排版（不落盘，确认后再导出） */
-function previewNoteAsPdf(plugin: FeatureHost, file: TFile): void {
+/** 打开 PDF 导出弹窗：预览 + 全部排版参数 + 导出范围（单篇 / 合并 / 文件夹） */
+function openPdfExportDialog(plugin: FeatureHost, file: TFile): void {
+  const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+
   void (async () => {
     try {
-      const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
       const markdown = await plugin.app.vault.cachedRead(file);
-      new PdfPreviewModal(plugin.app, {
+      new PdfExportModal(plugin.app, {
         markdown,
         filePath: file.path,
-        title: file.basename,
         settings: resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter),
-        onExport: () => exportNoteAsPdf(plugin, file),
+        onSettingsChange: (next) => {
+          Object.assign(plugin.settings.exportModule.pdf, next);
+          void plugin.saveSettings();
+        },
+        collectMerged: () => collectMergedChapters(plugin.app, file),
+        onExport: (scope) => {
+          if (scope === "merged") void exportMergedPdf(plugin, file);
+          else if (scope === "folder") batchExportFolder(plugin);
+          else void exportNoteAsPdf(plugin, file);
+        },
       }).open();
     } catch (error) {
-      console.error("[obplugin] 打开 PDF 预览失败", error);
-      new Notice(`打开预览失败：${errorMessage(error)}`, 8000);
+      console.error("[obplugin] 打开 PDF 导出弹窗失败", error);
+      new Notice(`打开导出弹窗失败：${errorMessage(error)}`, 8000);
     }
   })();
 }

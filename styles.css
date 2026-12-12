@@ -2017,48 +2017,32 @@
   resize: vertical;
 }
 
-/* ==================== PDF 排版预览弹窗 ==================== */
+/* ==================== 导出 PDF 弹窗 ==================== */
 
-.obplugin-pdf-preview-modal {
-  width: min(900px, 92vw);
-  height: min(88vh, 960px);
+.obplugin-pdf-export-modal {
+  width: min(1100px, 94vw);
+  height: min(86vh, 900px);
 }
 
-.obplugin-pdf-preview-modal .modal-content {
+.obplugin-pdf-export-modal .modal-content {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-2);
   height: 100%;
   min-height: 0;
 }
 
-.obplugin-pdf-preview-toolbar {
+/* 左预览、右参数：预览独占剩余宽度，参数栏固定窄列 */
+.obplugin-pdf-export {
   display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-}
-
-.obplugin-pdf-preview-meta,
-.obplugin-pdf-preview-warn {
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-pdf-preview-meta {
-  color: var(--text-muted);
-}
-
-.obplugin-pdf-preview-warn {
-  color: var(--text-error);
-}
-
-.obplugin-pdf-preview-toolbar .obplugin-btn {
-  margin-left: auto;
+  flex: 1 1 auto;
+  gap: var(--size-4-3);
+  min-height: 0;
 }
 
 /* 纸张区域：唯一滚动容器，纸上内容由 Shadow DOM 里的打印样式决定 */
 .obplugin-pdf-preview-scroll {
   flex: 1 1 auto;
-  min-height: 0;
+  min-width: 0;
   overflow: auto;
   padding: var(--size-4-3);
   background-color: var(--background-secondary);
@@ -2069,6 +2053,53 @@
   margin: 0 auto;
   background-color: #fff;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+.obplugin-pdf-export-side {
+  display: flex;
+  flex: 0 0 240px;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.obplugin-pdf-export-label {
+  margin-top: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-pdf-export-side .obplugin-dropdown,
+.obplugin-pdf-export-side .obplugin-dropdown-btn {
+  width: 100%;
+}
+
+.obplugin-pdf-export-help {
+  margin-top: var(--size-4-2);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.obplugin-pdf-export-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-pdf-export-hint[data-warn] {
+  color: var(--text-error);
+}
+
+.obplugin-pdf-export-actions {
+  display: flex;
+  gap: var(--size-4-2);
+  margin-top: auto;
+  padding-top: var(--size-4-3);
+}
+
+.obplugin-pdf-export-actions .obplugin-btn {
+  flex: 1 1 auto;
 }
 
 /* ==================== 样式设置（复刻 obsidian-style-settings） ==================== */
