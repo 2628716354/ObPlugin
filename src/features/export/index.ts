@@ -19,6 +19,7 @@ import { buildMergedPdf, collectMergedChapters } from "./pdf/merge";
 import { resolvePdfSettings } from "./pdf/options";
 import { metadataFromFrontmatter } from "./pdf/metadata";
 import { PdfExportModal } from "./ui/pdf-export-modal";
+import type { ExportFormat } from "./ui/pdf-export-modal";
 import { FolderPickerModal } from "./ui/folder-picker-modal";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
@@ -30,9 +31,8 @@ type RenderOutput = {
 };
 
 /**
- * 注册导出命令：只有**一条**「导出当前笔记…」。
- * 导出格式（PDF / DOCX / EPUB）、PDF 的排版参数与导出范围都在弹窗里选，
- * 不再为每种格式各开一条命令（避免命令面板里出现多条重复入口）。
+ * 注册三条导出命令（PDF / DOCX / EPUB）：都进同一个导出弹窗，只是默认选中对应格式。
+ * 命令 ID 保持历史值，用户已绑定的快捷键不失效。
  */
 function register(plugin: FeatureHost): FeatureRegistration {
   const openFile = (): TFile | null => {
@@ -43,12 +43,34 @@ function register(plugin: FeatureHost): FeatureRegistration {
 
   const commands = [
     plugin.addCommand({
-      id: "export-current-note",
-      name: "导出当前笔记…",
+      id: "export-current-note-as-docx",
+      name: "导出当前笔记为内嵌图片DOCX",
       checkCallback: (checking: boolean) => {
         const file = openFile();
         if (!file) return false;
-        if (!checking) openExportDialog(plugin, file);
+        if (!checking) openExportDialog(plugin, file, "docx");
+        return true;
+      },
+    }),
+
+    plugin.addCommand({
+      id: "export-current-note-as-pdf",
+      name: "导出当前笔记为 PDF",
+      checkCallback: (checking: boolean) => {
+        const file = openFile();
+        if (!file) return false;
+        if (!checking) openExportDialog(plugin, file, "pdf");
+        return true;
+      },
+    }),
+
+    plugin.addCommand({
+      id: "export-current-note-as-epub",
+      name: "导出当前笔记为 EPUB",
+      checkCallback: (checking: boolean) => {
+        const file = openFile();
+        if (!file) return false;
+        if (!checking) openExportDialog(plugin, file, "epub");
         return true;
       },
     }),
@@ -64,8 +86,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
 /* ============================ 单篇导出 ============================ */
 
 /** 导出当前笔记为 DOCX */
-function exportNote(plugin: FeatureHost, file: TFile): void {
-  void exportWithNotices(plugin, file, {
+function exportNote(plugin: FeatureHost, file: TFile): Promise<boolean> {
+  return exportWithNotices(plugin, file, {
     label: "DOCX",
     extension: "docx",
     filterName: "Word 文档",
@@ -81,8 +103,8 @@ function exportNote(plugin: FeatureHost, file: TFile): void {
 }
 
 /** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
-function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
-  void exportWithNotices(plugin, file, {
+function exportNoteAsPdf(plugin: FeatureHost, file: TFile): Promise<boolean> {
+  return exportWithNotices(plugin, file, {
     label: "PDF",
     extension: "pdf",
     filterName: "PDF 文档",
@@ -92,8 +114,8 @@ function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
 }
 
 /** 导出当前笔记为 EPUB（递归收录链接到的子笔记，合并成一本书） */
-function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
-  void exportWithNotices(plugin, file, {
+function exportNoteAsEpub(plugin: FeatureHost, file: TFile): Promise<boolean> {
+  return exportWithNotices(plugin, file, {
     label: "EPUB",
     extension: "epub",
     filterName: "EPUB 电子书",
@@ -104,7 +126,7 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
 }
 
 /** 打开导出弹窗：预览 + 格式（PDF / DOCX / EPUB）+ PDF 排版参数与导出范围 */
-function openExportDialog(plugin: FeatureHost, file: TFile): void {
+function openExportDialog(plugin: FeatureHost, file: TFile, format: ExportFormat): void {
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
 
   void (async () => {
@@ -113,18 +135,23 @@ function openExportDialog(plugin: FeatureHost, file: TFile): void {
       new PdfExportModal(plugin.app, {
         markdown,
         filePath: file.path,
+        format,
         settings: resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter),
         onSettingsChange: (next) => {
           Object.assign(plugin.settings.exportModule.pdf, next);
           void plugin.saveSettings();
         },
         collectMerged: () => collectMergedChapters(plugin.app, file),
-        onExport: ({ format, scope }) => {
-          if (format === "docx") void exportNote(plugin, file);
-          else if (format === "epub") void exportNoteAsEpub(plugin, file);
-          else if (scope === "merged") void exportMergedPdf(plugin, file);
-          else if (scope === "folder") batchExportFolder(plugin);
-          else void exportNoteAsPdf(plugin, file);
+        onExport: ({ format: chosen, scope }) => {
+          if (chosen === "docx") return exportNote(plugin, file);
+          if (chosen === "epub") return exportNoteAsEpub(plugin, file);
+          if (scope === "merged") return exportMergedPdf(plugin, file);
+          if (scope === "folder") {
+            // 文件夹批量会再弹一个选择器，先把预览关掉再走
+            batchExportFolder(plugin);
+            return Promise.resolve(true);
+          }
+          return exportNoteAsPdf(plugin, file);
         },
       }).open();
     } catch (error) {
@@ -151,12 +178,12 @@ function pdfRenderer(
 /* ============================ 合并 / 批量导出 ============================ */
 
 /** 合并导出：当前笔记 + 链接到的子笔记 → 一本 PDF，每篇一章 */
-function exportMergedPdf(plugin: FeatureHost, file: TFile): void {
+function exportMergedPdf(plugin: FeatureHost, file: TFile): Promise<boolean> {
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
   const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
   const metadata = metadataFromFrontmatter(frontmatter);
 
-  void exportWithNotices(plugin, file, {
+  return exportWithNotices(plugin, file, {
     label: "合并 PDF",
     extension: "pdf",
     filterName: "PDF 文档",
@@ -291,23 +318,26 @@ async function renderAndWrite(
   return { path: result.path, overwrote: result.overwrote, missing: missing.length };
 }
 
-/** 单篇导出的提示包装：先定位置（可能弹另存为），再显示进度、渲染写入 */
+/**
+ * 单篇导出的提示包装：先定位置（可能弹另存为），再显示进度、渲染写入。
+ * 返回 true = 真的导出了（弹窗据此关闭）；false = 用户取消或失败（弹窗保持打开）。
+ */
 async function exportWithNotices(
   plugin: FeatureHost,
   file: TFile,
   options: ExportOptions,
-): Promise<void> {
+): Promise<boolean> {
   let plan: SavePlan | null;
   try {
     plan = await prepareExport(plugin, file, options);
   } catch (error) {
     console.error(`[obplugin] 导出 ${options.label} 失败`, error);
     new Notice(`导出 ${options.label} 失败：${errorMessage(error)}`, 12000);
-    return;
+    return false;
   }
   if (!plan) {
     new Notice("已取消导出");
-    return;
+    return false;
   }
 
   const progress = new Notice(`正在导出 ${options.label}…`, 0);
@@ -323,9 +353,11 @@ async function exportWithNotices(
     } else {
       new Notice(`${action}：${result.path}`, 6000);
     }
+    return true;
   } catch (error) {
     console.error(`[obplugin] 导出 ${options.label} 失败`, error);
     new Notice(`导出 ${options.label} 失败：${errorMessage(error)}`, 12000);
+    return false;
   } finally {
     progress.hide();
   }

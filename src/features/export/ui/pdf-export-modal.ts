@@ -54,14 +54,19 @@ export interface PdfExportModalOptions {
   markdown: string;
   /** 当前笔记路径，用于解析相对路径图片 */
   filePath: string;
+  /** 打开时默认选中的格式（三个导出命令各自预设一种） */
+  format?: ExportFormat;
   /** 已合并 front matter 的生效参数 */
   settings: PdfSettings;
   /** 参数变更时回写设置（调用方负责 saveSettings） */
   onSettingsChange: (settings: PdfSettings) => void;
   /** 收集合并章节（切换到合并范围时才调用） */
   collectMerged: () => Promise<{ chapters: PdfChapter[]; missing: MissingImageReport[] }>;
-  /** 点「导出」时按所选格式与范围触发对应流程 */
-  onExport: (choice: { format: ExportFormat; scope: PdfExportScope }) => void;
+  /**
+   * 点「导出」时按所选格式与范围触发对应流程。
+   * 返回 true 表示已经导出（弹窗关闭）；false 表示用户在半路取消（弹窗保持打开，可改参数再导）。
+   */
+  onExport: (choice: { format: ExportFormat; scope: PdfExportScope }) => Promise<boolean>;
 }
 
 export class PdfExportModal extends Modal {
@@ -81,6 +86,7 @@ export class PdfExportModal extends Modal {
   ) {
     super(app);
     this.settings = normalizePdfSettings(options.settings);
+    this.format = options.format ?? "pdf";
   }
 
   async onOpen(): Promise<void> {
@@ -269,8 +275,10 @@ export class PdfExportModal extends Modal {
     });
     exportButton.addEventListener("click", () => {
       const choice = { format: this.format, scope: this.exportScope };
-      this.close();
-      this.options.onExport(choice);
+      // 只有真的导出成功才关弹窗：用户在系统「另存为」里点取消时保持打开，可改参数再导
+      void this.options.onExport(choice).then((done) => {
+        if (done) this.close();
+      });
     });
   }
 

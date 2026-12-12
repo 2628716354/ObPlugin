@@ -2027,8 +2027,11 @@
 .obplugin-pdf-export-modal .modal-content {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   height: 100%;
   min-height: 0;
+  /* 只让纸张区与参数列各自滚动：这里再出一根滚动条就是「最右边多一条」的元凶 */
+  overflow: hidden;
 }
 
 /* 左预览、右参数：预览独占剩余宽度，参数栏固定窄列 */
