@@ -50,6 +50,11 @@ export interface PipelineRewriteInput {
 export interface PipelineDeps {
   /** 跑一个转换器，返回 Markdown；失败抛错 */
   convert(converterId: string): Promise<string>;
+  /**
+   * 转换结果的本地确定性整理（删页码/复制按钮残渣、升标题、合并硬换行、包代码围栏）。
+   * 不花钱、不依赖模型；AI 不行时至少还有一份结构能看的稿子。
+   */
+  format?(markdown: string): string;
   /** AI 打分；结构已干净时才调用，返回 null 表示打分不可用 */
   score(input: PipelineScoreInput): Promise<MarkdownScore | null>;
   /** AI 修复；返回 null 表示没拿到可用结果 */
@@ -137,12 +142,19 @@ export async function runPipeline(
       continue;
     }
 
-    const issues = inspectMarkdown(markdown);
+    // 先本地整理：机械缺陷（页码/标题/围栏/硬换行）不该指望模型来修
+    const formatted = deps.format ? deps.format(markdown) : markdown;
+    if (!formatted.trim()) {
+      attempts.push({ converterId: converter.id, ok: false, error: "本地整理后内容为空" });
+      continue;
+    }
 
-    // 关掉 AI：第一个成功的转换结果就是最终结果
+    const issues = inspectMarkdown(formatted);
+
+    // 关掉 AI：第一个成功的转换结果（已本地整理）就是最终结果
     if (!config.aiEnabled) {
       attempts.push({ converterId: converter.id, ok: true, issues: issues.length });
-      return converted(markdown, converter.id, false);
+      return converted(formatted, converter.id, false);
     }
 
     // 结构已干净才值得花 token 复核语义；结构有硬伤时打分没有意义（必然要修）
@@ -151,13 +163,13 @@ export async function runPipeline(
       deps.onProgress?.(`AI 复核 · ${converter.name}`);
       score = await deps.score({
         converterId: converter.id,
-        markdown,
+        markdown: formatted,
         threshold: config.threshold,
       });
       if (score) scored = true;
     }
 
-    const candidate: Candidate = { converterId: converter.id, markdown, issues, score };
+    const candidate: Candidate = { converterId: converter.id, markdown: formatted, issues, score };
     attempts.push({
       converterId: converter.id,
       ok: true,
@@ -167,7 +179,7 @@ export async function runPipeline(
     if (!best || shouldReplace(best, candidate)) best = candidate;
 
     if (issues.length === 0 && (!score || score.score >= config.threshold)) {
-      return converted(markdown, converter.id, false);
+      return converted(formatted, converter.id, false);
     }
 
     if (issues.length > 0) {

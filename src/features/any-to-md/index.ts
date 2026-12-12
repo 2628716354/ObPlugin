@@ -41,6 +41,7 @@ import {
 } from "./convert";
 import { converterById, selectedConverters, supportsPath } from "./converters";
 import { conversionLogPath, logConversion } from "./diagnose";
+import { formatLocally } from "./local-format";
 import { runPipeline, type PipelineConverter } from "./pipeline";
 import { inspectMarkdown, issueLines, issueSummary, type QualityIssue } from "./quality";
 import { converterStatus } from "./runtime";
@@ -148,6 +149,9 @@ async function rewriteMarkdown(
     reason: input.reason,
   });
 
+  /** 模型回复的样子（诊断「原样返回 / 空回复」时直接给用户看） */
+  let replyPreview = "";
+
   /** 让模型修一段；失败返回空文本（提示由调用方决定） */
   const repair = async (
     markdown: string,
@@ -170,6 +174,13 @@ async function rewriteMarkdown(
       { temperature: 0.2, maxTokens: 8192 },
     );
     const text = result.ok ? unwrapFence(result.text) : "";
+    if (!replyPreview) {
+      replyPreview = text
+        ? text.replace(/\s+/g, " ").slice(0, 60)
+        : result.ok
+          ? "（空回复）"
+          : `（请求失败：${result.message ?? "未知错误"}）`;
+    }
     logConversion("rewrite-chunk", {
       file: file.name,
       part,
@@ -252,11 +263,11 @@ async function rewriteMarkdown(
     );
     return null;
   }
-  // 模型把原文一字不改地吐回来：不提示的话用户只会觉得"等了半天啥也没变"
+  // 模型把原文一字不改地吐回来：把回复开头摆出来，别让用户对着同一份文件猜
   if (changed === 0) {
     new Notice(
-      `AnyToMd：${model} 原样返回、没有改动任何内容，建议换更强的模型（设置 → Wiki 维护）`,
-      12000,
+      `AnyToMd：${model} 没有改动任何内容（回复开头：${replyPreview || "（空回复）"}），已保留本地整理结果，建议换更强的模型`,
+      15000,
     );
     return null;
   }
@@ -318,7 +329,8 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
     raw: WrittenMarkdown | null;
     repair: RewriteResult | null;
     repairAttempted: boolean;
-  } = { raw: null, repair: null, repairAttempted: false };
+    localFormatted: boolean;
+  } = { raw: null, repair: null, repairAttempted: false, localFormatted: false };
 
   logConversion("convert-start", { file: file.name, ai: ai.enabled, model });
 
@@ -327,6 +339,18 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
       { converters: usable, aiEnabled: ai.enabled, threshold: ai.threshold },
       {
         convert: (id) => convertToMarkdown(plugin, file, converterById(id)),
+        // 本地确定性整理：不花 token，模型不动时也能出结构像样的稿子
+        format: (markdown) => {
+          const result = formatLocally(markdown);
+          logConversion("local-format", {
+            file: file.name,
+            changes: result.changes,
+            inChars: markdown.length,
+            outChars: result.markdown.length,
+          });
+          if (result.changes > 0) state.localFormatted = true;
+          return result.markdown;
+        },
         score: (input) => scoreMarkdown(plugin, file, input, model, stage),
         rewrite: async (input) => {
           state.repairAttempted = true;
@@ -401,7 +425,8 @@ async function convertFromMenu(plugin: FeatureHost, file: TFile): Promise<void> 
     const extra = [
       source,
       score === undefined ? "" : `${score}/10`,
-      state.repairAttempted ? "AI 修复未生效，保留原文" : "",
+      state.localFormatted ? "本地整理" : "",
+      state.repairAttempted ? "AI 修复未生效，保留整理后的原文" : "",
     ]
       .filter(Boolean)
       .join(" · ");
