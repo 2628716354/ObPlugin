@@ -86,15 +86,14 @@ function register(plugin: FeatureHost): FeatureRegistration {
       return false;
     }
 
-    // 内部剪贴板一定能用；系统剪贴板只是尽力而为（跨应用粘贴需要）
+    // 内部剪贴板一定能用；系统剪贴板只是尽力而为（跨应用粘贴需要），写完再提示结果
     clipboard = { paths: [absolute], move, at: Date.now() };
-    const systemOk = writeClipboardFilePaths([absolute]);
-
-    new Notice(
-      systemOk
-        ? `${move ? "已剪切" : "已复制"}：${path}`
-        : `${move ? "已剪切" : "已复制"}：${path}（无法写入系统剪贴板，仅 Obsidian 内可粘贴）`,
-    );
+    const label = move ? "已剪切" : "已复制";
+    void writeClipboardFilePaths([absolute]).then((systemOk) => {
+      new Notice(
+        systemOk ? `${label}：${path}` : `${label}：${path}（无法写入系统剪贴板，仅 Obsidian 内可粘贴）`,
+      );
+    });
     return true;
   };
 

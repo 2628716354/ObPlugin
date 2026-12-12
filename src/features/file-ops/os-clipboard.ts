@@ -119,32 +119,71 @@ export function readClipboardFilePaths(): string[] {
 
 /**
  * 把文件路径写进系统剪贴板：成功后可以在资源管理器 / 聊天窗口里直接粘贴。
- * Windows 同时写 CF_HDROP（资源管理器认）与 FileNameW（多数程序认）。
+ *
+ * Windows 必须放**真正的 CF_HDROP**（资源管理器只认它），而 Electron 的
+ * `clipboard.writeBuffer` 做不到两件事：
+ * 1. 传入的格式名是「注册名」而不是系统格式号，写进去的是个同名自定义格式；
+ * 2. 它每调一次就清空一次剪贴板，先写 CF_HDROP 再写 FileNameW 会把前者冲掉。
+ * 所以 Windows 下改走 PowerShell 的 `Set-Clipboard -Path`（系统 API，写出的是标准
+ * 文件列表），失败才退回 `writeBuffer`（只写一种格式，至少本插件自己的粘贴还能用）。
  */
-export function writeClipboardFilePaths(paths: string[]): boolean {
-  const clipboard = getClipboard();
-  const Buffer = getBuffer();
-  if (!clipboard || !Buffer || paths.length === 0) return false;
+export async function writeClipboardFilePaths(paths: string[]): Promise<boolean> {
+  if (paths.length === 0) return false;
 
   const platform = platformName();
-  let written = false;
+  if (platform === "win32" && (await writeWindowsFileList(paths))) return true;
 
-  if (platform === "win32") {
-    written = tryWrite(clipboard, "CF_HDROP", Buffer.from(dropFilesBuffer(paths))) || written;
-    const text = `${paths.join("\u0000")}\u0000\u0000`;
-    written = tryWrite(clipboard, "FileNameW", Buffer.from(text, "utf16le")) || written;
-    return written;
-  }
+  const clipboard = getClipboard();
+  const Buffer = getBuffer();
+  if (!clipboard || !Buffer) return false;
 
   if (platform === "darwin") {
     return tryWrite(clipboard, "public.file-url", Buffer.from(toFileUrl(paths[0]), "utf8"));
   }
+  if (platform === "linux") {
+    return tryWrite(
+      clipboard,
+      "text/uri-list",
+      Buffer.from(paths.map(toFileUrl).join("\r\n"), "utf8"),
+    );
+  }
+  // Windows 兜底：只写一种格式（多写会互相覆盖）
+  return tryWrite(clipboard, "CF_HDROP", Buffer.from(dropFilesBuffer(paths)));
+}
 
-  return tryWrite(
-    clipboard,
-    "text/uri-list",
-    Buffer.from(paths.map(toFileUrl).join("\r\n"), "utf8"),
-  );
+/** Windows：用 PowerShell 放真正的文件列表；返回是否成功 */
+function writeWindowsFileList(paths: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req = getNodeRequire();
+    if (!req) {
+      resolve(false);
+      return;
+    }
+
+    const list = paths.map((path) => `'${path.replace(/'/g, "''")}'`).join(",");
+    let child: any;
+    try {
+      child = req("child_process").spawn(
+        "powershell",
+        ["-NoProfile", "-NonInteractive", "-Command", `Set-Clipboard -LiteralPath @(${list})`],
+        { windowsHide: true },
+      );
+    } catch {
+      resolve(false);
+      return;
+    }
+
+    let settled = false;
+    const done = (value: boolean): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    child.on("error", () => done(false));
+    child.on("exit", (code: number) => done(code === 0));
+    // PowerShell 起不来时别把提示卡太久
+    setTimeout(() => done(false), 4000);
+  });
 }
 
 /** DROPFILES 结构：20 字节头 + UTF-16LE 路径列表（双 \0 结尾） */
