@@ -10,6 +10,7 @@ import {
   resolveRuntimeAsset,
   runtimeExecutableName,
 } from "./agent";
+import { versionUpdateState } from "../../../core/settings/update";
 import {
   claudeDir,
   dshBinJs,
@@ -230,4 +231,89 @@ export function getRuntimeStatus(id = "claude-code"): RuntimeStatus {
     };
   }
   return { id, state: "not-installed", detail: `尚未安装（${definition.approxSize}）` };
+}
+
+/** 检查更新的结果：已装版本 / 插件期望版本 / 是否需要升级；无法比较时 reason 里给说明 */
+export interface RuntimeUpdateInfo {
+  current: string;
+  latest: string;
+  hasUpdate: boolean;
+  /** 无法比较或无法由插件升级时的说明，可直接展示 */
+  reason?: string;
+}
+
+/** 插件期望的版本：claude-code 用 release 常量，dsh 用 npm 包版本常量 */
+function expectedVersion(id: string): string {
+  return id === "deepseek-harness" ? DSH_VERSION : ACP_RUNTIME_VERSION;
+}
+
+/**
+ * claude-code 的安装目录形如 `…/claude-code/<版本>/`（锁死 ACP_RUNTIME_VERSION），
+ * 取这一段就是已装版本；认不出数字版本时返回空串。
+ */
+function claudeVersionFromDirectory(node: NodeApi, dir: string | undefined): string {
+  if (!dir) return "";
+  const base = node.path.dirname(claudeDir(node));
+  if (!dir.startsWith(base)) return "";
+  const first = dir.slice(base.length).replace(/^[\\/]+/, "").split(/[\\/]/)[0] ?? "";
+  return /^\d+\.\d+\.\d+/.test(first) ? first : "";
+}
+
+/** 实际装进 node_modules 的 dsh 包版本（读 package.json；读不到返回空串） */
+function installedDshVersion(node: NodeApi): string {
+  const file = node.path.join(
+    dshRoot(node),
+    "dsh",
+    "node_modules",
+    "@deepseek-ai",
+    "dsh",
+    "package.json",
+  );
+  const text = readText(node.fs, file);
+  if (!text) return "";
+  try {
+    const version = (JSON.parse(text) as { version?: unknown }).version;
+    return typeof version === "string" ? version.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 检查运行时是否有可升级的版本：已装版本与插件期望版本比较。
+ *
+ * - claude-code：目录名就是版本号，插件自装的必然等于 `ACP_RUNTIME_VERSION`（期望版本变了，
+ *   旧目录不会再被识别成「已安装」，状态直接回到未安装，走重新安装）；
+ * - deepseek-harness：插件自装的读 `node_modules/@deepseek-ai/dsh/package.json` 的真实版本，
+ *   与 `DSH_VERSION` 比较；官方客户端 / 系统 PATH 装的不归插件管，没有可比较的版本，只给说明。
+ */
+export function checkRuntimeUpdate(id = "claude-code"): RuntimeUpdateInfo {
+  const latest = expectedVersion(id);
+  const node = nodeApi();
+  if (!node) return { current: "", latest, hasUpdate: false, reason: "仅桌面端支持" };
+
+  const status = getRuntimeStatus(id);
+  if (status.state !== "installed") {
+    return { current: "", latest, hasUpdate: false, reason: status.detail };
+  }
+
+  if (id === "deepseek-harness") {
+    if (status.source !== "managed") {
+      return {
+        current: status.version ?? "",
+        latest,
+        hasUpdate: false,
+        reason: "该运行时由官方客户端或系统安装，插件无法升级，请用对应方式更新",
+      };
+    }
+    // 读不到 package.json 时按期望版本处理，不能凭空提示有新版
+    const current = installedDshVersion(node) || DSH_VERSION;
+    return { current, latest, hasUpdate: versionUpdateState(current, latest) === "update" };
+  }
+
+  const current = claudeVersionFromDirectory(node, status.directory);
+  if (!current) {
+    return { current: "", latest, hasUpdate: false, reason: "无法识别已安装的版本号" };
+  }
+  return { current, latest, hasUpdate: versionUpdateState(current, latest) === "update" };
 }

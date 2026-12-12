@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersion, fetchLatestVersion } from "../src/core/settings/update";
+import { compareVersion, fetchLatestVersion, versionUpdateState } from "../src/core/settings/update";
 import { setRequestUrl } from "./mocks/obsidian";
 
 type SourceName = "jsdelivr" | "giteeRaw" | "giteeApi" | "github";
@@ -60,6 +60,30 @@ describe("compareVersion", () => {
 
   it("非数字段按 0 处理，不抛异常", () => {
     expect(compareVersion("1.9.x", "1.9.0")).toBe(0);
+  });
+});
+
+describe("versionUpdateState（检查更新的三种结论）", () => {
+  it("没有已装版本 → 未安装", () => {
+    expect(versionUpdateState("", "0.2.5")).toBe("missing");
+    expect(versionUpdateState("   ", "0.2.5")).toBe("missing");
+  });
+
+  it("已装版本不低于最新版本 → 已是最新", () => {
+    expect(versionUpdateState("0.2.5", "0.2.5")).toBe("latest");
+    expect(versionUpdateState("v0.2.5", "0.2.5")).toBe("latest");
+    // 本地比远端还新（用户手动放进去的 / 远端回滚）也不能提示升级
+    expect(versionUpdateState("0.3.0", "0.2.5")).toBe("latest");
+  });
+
+  it("最新版本更高 → 有新版本", () => {
+    expect(versionUpdateState("0.2.4", "0.2.5")).toBe("update");
+    expect(versionUpdateState("0.9.9", "0.10.0")).toBe("update");
+    expect(versionUpdateState("0.2.5-beta", "0.2.5")).toBe("update");
+  });
+
+  it("最新版本查不到时按已是最新处理，不误报升级", () => {
+    expect(versionUpdateState("0.2.4", "")).toBe("latest");
   });
 });
 

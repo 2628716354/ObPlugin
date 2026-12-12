@@ -7,8 +7,8 @@
  * - `install.ts` 下载、镜像回退、npm 安装、卸载与打开目录
  * - `launch.ts`  启动参数生成与连通性测试
  */
-export { getRuntimeStatus } from "./detect";
-export type { RuntimeSource, RuntimeState, RuntimeStatus } from "./detect";
+export { checkRuntimeUpdate, getRuntimeStatus } from "./detect";
+export type { RuntimeSource, RuntimeState, RuntimeStatus, RuntimeUpdateInfo } from "./detect";
 export {
   getRuntimeDirectory,
   installRuntime,

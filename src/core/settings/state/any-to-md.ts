@@ -7,8 +7,10 @@
 import { Notice } from "obsidian";
 import {
   anydocStatus,
+  checkAnyDocUpdate as checkUpdate,
   installAnyDoc as installConverter,
   openAnyDocDirectory,
+  testAnyDoc,
   uninstallAnyDoc as removeConverter,
 } from "../../../features/any-to-md/runtime";
 import { errorMessage } from "../../errors";
@@ -35,6 +37,10 @@ export interface AnyToMdState {
   /** 在系统文件管理器里打开安装目录 */
   openAnyDocFolder(): void;
   installAnyDoc(): Promise<void>;
+  /** 检查是否有新版本：有新版本就直接走安装流程升级 */
+  checkAnyDocUpdate(): Promise<void>;
+  /** 用一小段 CSV 试转一次，确认转换器可用 */
+  testAnyDocRuntime(): Promise<void>;
   uninstallAnyDoc(): void;
 }
 
@@ -132,6 +138,88 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
         const message = errorMessage(error);
         this.anydocProgressText = `安装失败：${message}`;
         new Notice(`AnyToMd 转换器安装失败：${message}`, 12000);
+      } finally {
+        this.anydocBusy = false;
+        this.refreshAnyDoc();
+      }
+    },
+
+    /** 检查更新：已最新只提示，有新版本直接走安装流程升级 */
+    async checkAnyDocUpdate(this: AnyToMdState): Promise<void> {
+      if (this.anydocBusy) return;
+
+      const current = status();
+      if (current.state === "unsupported") {
+        new Notice(current.detail, 6000);
+        return;
+      }
+      if (current.state !== "installed") {
+        new Notice("请先下载 AnyToMd 转换器", 5000);
+        return;
+      }
+
+      this.anydocBusy = true;
+      this.anydocProgressVisible = true;
+      this.anydocProgressStyle = "width: 30%";
+      this.anydocProgressText = "正在检查更新…";
+
+      let upgrade = false;
+      try {
+        const result = await checkUpdate(plugin.app, plugin.manifest);
+        if (result.hasUpdate) {
+          upgrade = true;
+          this.anydocProgressVisible = false;
+          this.anydocProgressText = "";
+          new Notice(
+            `发现新版本 v${result.latest}（当前 v${result.current}），开始升级…`,
+            5000,
+          );
+        } else {
+          this.anydocProgressStyle = "width: 100%";
+          this.anydocProgressText = `已是最新 v${result.current}`;
+          new Notice(`AnyToMd 转换器已是最新 v${result.current}`, 4000);
+        }
+      } catch (error) {
+        const message = errorMessage(error);
+        this.anydocProgressText = `检查更新失败：${message}`;
+        new Notice(`检查更新失败：${message}`, 12000);
+      } finally {
+        this.anydocBusy = false;
+        this.refreshAnyDoc();
+      }
+
+      // 放在 finally 之后：installAnyDoc 自己也有忙碌守卫，必须先解除占用
+      if (upgrade) await this.installAnyDoc();
+    },
+
+    /** 测试转换：用一小段 CSV 走一遍已装的 .node */
+    async testAnyDocRuntime(this: AnyToMdState): Promise<void> {
+      if (this.anydocBusy) return;
+
+      const current = status();
+      if (current.state === "unsupported") {
+        new Notice(current.detail, 6000);
+        return;
+      }
+      if (current.state !== "installed") {
+        new Notice("请先下载 AnyToMd 转换器", 5000);
+        return;
+      }
+
+      this.anydocBusy = true;
+      this.anydocProgressVisible = true;
+      this.anydocProgressStyle = "width: 30%";
+      this.anydocProgressText = "正在测试转换…";
+
+      try {
+        const message = await testAnyDoc(plugin.app, plugin.manifest);
+        this.anydocProgressStyle = "width: 100%";
+        this.anydocProgressText = message;
+        new Notice(message, 5000);
+      } catch (error) {
+        const message = errorMessage(error);
+        this.anydocProgressText = `测试失败：${message}`;
+        new Notice(`AnyToMd 测试失败：${message}`, 12000);
       } finally {
         this.anydocBusy = false;
         this.refreshAnyDoc();

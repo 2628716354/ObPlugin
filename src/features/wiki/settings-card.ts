@@ -66,16 +66,16 @@ function runtimeRow(runtime: RuntimeRow): string {
         show: runtime.installed,
         onClick: `openRuntimeFolder('${runtime.id}')`,
       }),
-      `<button
-          class="obplugin-btn obplugin-btn--small"
-          type="button"
-          x-show="${runtime.installed} === false"
-          x-bind:disabled="runtimeBusy"
-          x-on:click="installRuntime('${runtime.id}')"
-        >安装</button>`,
+      runtimeIconButton({
+        icon: ROW_ICONS.update,
+        tip: "检查更新（与插件期望的版本比较，有新版会自动升级）",
+        show: runtime.installed,
+        disabled: "runtimeBusy",
+        onClick: `checkRuntimeUpdate('${runtime.id}')`,
+      }),
       runtimeIconButton({
         icon: ROW_ICONS.test,
-        tip: "测试连接（握手一次）",
+        tip: "测试连接",
         show: runtime.installed,
         disabled: "runtimeBusy",
         onClick: `testRuntime('${runtime.id}')`,
@@ -87,6 +87,13 @@ function runtimeRow(runtime: RuntimeRow): string {
         disabled: "runtimeBusy",
         onClick: `uninstallRuntime('${runtime.id}')`,
       }),
+      `<button
+          class="obplugin-btn obplugin-btn--small"
+          type="button"
+          x-show="${runtime.installed} === false"
+          x-bind:disabled="runtimeBusy"
+          x-on:click="installRuntime('${runtime.id}')"
+        >安装</button>`,
     ].join("\n        "),
   });
 }

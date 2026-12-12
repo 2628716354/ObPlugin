@@ -140,6 +140,20 @@ export function compareVersion(a: string, b: string): number {
   return pa.prerelease.localeCompare(pb.prerelease);
 }
 
+/** 检查更新的三种结论：未安装 / 已是最新 / 有新版本 */
+export type VersionUpdateState = "missing" | "latest" | "update";
+
+/**
+ * 由「已装版本 + 最新版本」得出检查更新的结论。
+ * 运行时（ACP 运行时 / AnyToMd 转换器）的「检查更新」都走这里，避免各处自己比较字符串。
+ * 最新版本查不到（网络失败等）时一律按「已是最新」处理，不能凭空提示有新版。
+ */
+export function versionUpdateState(current: string, latest: string): VersionUpdateState {
+  if (!(current ?? "").trim()) return "missing";
+  if (!(latest ?? "").trim()) return "latest";
+  return compareVersion(latest, current) > 0 ? "update" : "latest";
+}
+
 function parseVersion(value: string): { numbers: number[]; prerelease: string } {
   const trimmed = (value ?? "").trim().replace(/^v/i, "");
   const [core, ...rest] = trimmed.split("-");

@@ -4,6 +4,7 @@
 import { Notice } from "obsidian";
 import { getRuntimeDefinition } from "../../../features/wiki/runtime/agent";
 import {
+  checkRuntimeUpdate as checkUpdate,
   getRuntimeStatus,
   installRuntime,
   openRuntimeDirectory,
@@ -31,12 +32,14 @@ export interface RuntimeState {
   persistAcpMode(): Promise<void>;
   persistRuntime(): Promise<void>;
   refreshRuntimes(): void;
-  startInstall(id: string): Promise<void>;
+  startInstall(id: string, force?: boolean): Promise<void>;
   runTest(id: string): Promise<void>;
   removeRuntime(id: string): void;
   /** 按运行时 id 操作，卡片 HTML 由数据生成，不再为每个运行时写一套转发方法 */
   installRuntime(id: string): Promise<void>;
   testRuntime(id: string): Promise<void>;
+  /** 检查是否有新版本：有新版直接走安装流程升级 */
+  checkRuntimeUpdate(id: string): Promise<void>;
   uninstallRuntime(id: string): void;
   openRuntimeFolder(id: string): void;
   openFolder(id: string): Promise<void>;
@@ -97,13 +100,13 @@ export function createRuntimeState(ctx: SettingsContext): RuntimeState {
       this.runtimeReady = getRuntimeStatus(this.runtimeId).state === "installed";
     },
 
-    /** 安装指定运行时，带下载进度 */
-    async startInstall(this: RuntimeState, id: string): Promise<void> {
+    /** 安装指定运行时，带下载进度；force 用于「检查更新」发现的升级（已安装也要重装） */
+    async startInstall(this: RuntimeState, id: string, force = false): Promise<void> {
       if (this.runtimeBusy) return;
 
       const status = getRuntimeStatus(id);
       const label = getRuntimeDefinition(id)?.name ?? id;
-      if (status.state === "installed") {
+      if (status.state === "installed" && !force) {
         new Notice(`${label} 已安装`);
         return;
       }
@@ -173,7 +176,7 @@ export function createRuntimeState(ctx: SettingsContext): RuntimeState {
       this.runtimeBusy = true;
       this.runtimeProgressVisible = true;
       this.runtimeCanCancel = false;
-      this.runtimeProgressText = "正在测试 ACP…";
+      this.runtimeProgressText = "正在测试连接…";
       this.runtimeProgressStyle = "width: 30%";
 
       try {
@@ -183,8 +186,8 @@ export function createRuntimeState(ctx: SettingsContext): RuntimeState {
         new Notice(message, 5000);
       } catch (error) {
         const message = errorMessage(error);
-        this.runtimeProgressText = `测试失败：${message}`;
-        new Notice(`ACP 测试失败：${message}`, 12000);
+        this.runtimeProgressText = `测试连接失败：${message}`;
+        new Notice(`测试连接失败：${message}`, 12000);
       } finally {
         this.runtimeBusy = false;
         this.refreshRuntimes();
@@ -208,6 +211,56 @@ export function createRuntimeState(ctx: SettingsContext): RuntimeState {
 
     async testRuntime(this: RuntimeState, id: string): Promise<void> {
       await this.runTest(id);
+    },
+
+    /** 检查更新：有新版直接走安装流程升级，已最新 / 无法比较都给明确提示 */
+    async checkRuntimeUpdate(this: RuntimeState, id: string): Promise<void> {
+      if (this.runtimeBusy) return;
+
+      const label = getRuntimeDefinition(id)?.name ?? id;
+      if (getRuntimeStatus(id).state !== "installed") {
+        new Notice(`${label} 尚未安装，请先安装`, 5000);
+        return;
+      }
+
+      this.runtimeBusy = true;
+      this.runtimeProgressVisible = true;
+      this.runtimeCanCancel = false;
+      this.runtimeProgressStyle = "width: 30%";
+      this.runtimeProgressText = `正在检查 ${label} 更新…`;
+
+      let upgrade = false;
+      try {
+        const result = checkUpdate(id);
+        if (result.hasUpdate) {
+          upgrade = true;
+          this.runtimeProgressVisible = false;
+          this.runtimeProgressText = "";
+          new Notice(
+            `发现新版本 v${result.latest}（当前 v${result.current}），开始升级…`,
+            5000,
+          );
+        } else if (result.reason) {
+          // 由官方客户端 / 系统安装的运行时插件升级不了，或者版本号认不出来
+          this.runtimeProgressStyle = "width: 100%";
+          this.runtimeProgressText = result.reason;
+          new Notice(result.reason, 6000);
+        } else {
+          this.runtimeProgressStyle = "width: 100%";
+          this.runtimeProgressText = `已是最新 v${result.current}`;
+          new Notice(`${label} 已是最新 v${result.current}`, 4000);
+        }
+      } catch (error) {
+        const message = errorMessage(error);
+        this.runtimeProgressText = `检查更新失败：${message}`;
+        new Notice(`检查更新失败：${message}`, 12000);
+      } finally {
+        // 升级走 startInstall，它有自己的忙碌守卫，必须先解除占用
+        this.runtimeBusy = false;
+        this.refreshRuntimes();
+      }
+
+      if (upgrade) await this.startInstall(id, true);
     },
 
     uninstallRuntime(this: RuntimeState, id: string): void {

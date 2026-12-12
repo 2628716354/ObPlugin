@@ -7,8 +7,10 @@
  * 查版本、落盘与清 require 缓存。
  */
 import { requestUrl, type App, type PluginManifest } from "obsidian";
+import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
+import { versionUpdateState } from "../../core/settings/update";
 import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
 import {
   ANYDOC_FALLBACK_VERSION,
@@ -186,7 +188,7 @@ function readMarker(dir: string, require: (id: string) => any): InstallMarker | 
 }
 
 /** 最新版本号：接口不可达时用兜底常量，不因为查不到版本就装不了 */
-async function latestVersion(): Promise<string> {
+export async function latestAnyDocVersion(): Promise<string> {
   try {
     const response = await requestUrl({
       url: anydocReleaseApi(),
@@ -197,6 +199,61 @@ async function latestVersion(): Promise<string> {
   } catch {
     return ANYDOC_FALLBACK_VERSION;
   }
+}
+
+/** 检查更新的结果：已装版本 / 最新版本 / 是否该升级 */
+export interface AnyDocUpdateInfo {
+  current: string;
+  latest: string;
+  hasUpdate: boolean;
+}
+
+/**
+ * 检查转换器是否有新版本：已装版本取 `version.txt` 第一行，最新版本查 GitHub Release。
+ * 查询失败不会抛错（回退到兜底版本），所以结论最多是「已是最新」，不会误报要升级。
+ */
+export async function checkAnyDocUpdate(
+  app: App,
+  manifest: PluginManifest,
+): Promise<AnyDocUpdateInfo> {
+  const current = anydocStatus(app, manifest).version;
+  const latest = await latestAnyDocVersion();
+  return { current, latest, hasUpdate: versionUpdateState(current, latest) === "update" };
+}
+
+/**
+ * 测试转换：用一小段 CSV 走一遍已装的转换器，确认这个 .node 真的能用。
+ * 返回可直接展示的文案；失败时抛出带原始 message 的错误（由调用方提示）。
+ */
+export async function testAnyDoc(app: App, manifest: PluginManifest): Promise<string> {
+  const require = getNodeRequire() as NodeRequireWithCache | null;
+  if (!require) throw new Error("仅桌面端支持测试转换");
+
+  const nodePath = anydocNodePath(app, manifest);
+  if (!nodePath || !exists(require, nodePath)) throw new Error("转换器尚未安装，请先下载");
+
+  const status = anydocStatus(app, manifest);
+  try {
+    const api = require(nodePath) as {
+      toMarkdownBytes?: (bytes: Uint8Array, format: string) => unknown;
+    };
+    if (typeof api.toMarkdownBytes !== "function") {
+      throw new Error("转换器缺少 toMarkdownBytes 接口");
+    }
+
+    const result = await api.toMarkdownBytes(new TextEncoder().encode("a,b\n1,2"), "csv");
+    const text =
+      typeof result === "string"
+        ? result
+        : new TextDecoder().decode(result as Uint8Array);
+    if (!text.includes("a") || !text.includes("1")) {
+      throw new Error(`转换结果不符合预期：${text.slice(0, 80)}`);
+    }
+  } catch (error) {
+    throw new Error(`转换失败：${errorMessage(error)}`);
+  }
+
+  return `转换正常（${status.version || "版本未知"}）`;
 }
 
 /**
@@ -228,7 +285,7 @@ export async function installAnyDoc(
   };
   await fs.promises.mkdir(dir, { recursive: true });
 
-  const version = await latestVersion();
+  const version = await latestAnyDocVersion();
   // 文件名带时间戳：重装时不能覆盖正在被 Obsidian 加载的旧 .node（Windows 会 EBUSY），
   // 只能换一个新名字，再让 version.txt 指向它
   const fileName = `${asset.replace(/\.node$/i, "")}-v${version}-${Date.now()}.node`;
