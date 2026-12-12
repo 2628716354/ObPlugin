@@ -1,67 +1,22 @@
 /**
- * 文件 → Markdown：调 anydoc 原生模块，把结果写到源文件同目录。
+ * 文件 → Markdown：用当前选中的转换器把结果写到源文件同目录。
  *
- * 转换器是懒加载的：第一次转换才 require 那个 8MB 的 .node，之后缓存在内存里。
- * 重装 / 替换过 .node 后 mtime 会变，这里按 mtime + 大小重新加载，不会用到旧模块。
+ * 转换器的加载由它自己负责（anydoc 懒加载并缓存 `.node`，docling 每次起子进程），
+ * 这里只做路径换算、写出与提示。
  *
  * 失败一律就地提示（带原始错误信息）并返回空串，调用方不需要再 try/catch。
  */
 import { Notice, type App, type PluginManifest, type TFile } from "obsidian";
 import { errorMessage } from "../../core/errors";
-import { getNodeRequire } from "../../core/node";
 import { folderOfVaultPath, joinVaultPath } from "../file-ops/paths";
-import { isConvertiblePath, markdownTargetName } from "./platform";
-import { anydocNodePath } from "./runtime";
+import { supportsPath, type Converter } from "./converters";
+import { markdownTargetName } from "./platform";
+import { installedRuntime } from "./runtime";
 
 /** 功能宿主：FeatureHost 与插件实例都满足（只要 app 与 manifest） */
-export interface AnyDocHost {
+export interface ConverterHost {
   app: App;
   manifest: PluginManifest;
-}
-
-/** anydoc 原生模块里用到的那部分接口 */
-interface AnyDocModule {
-  toMarkdown(path: string): Promise<string>;
-}
-
-/** 需要 `resolve` / `cache` 的 require（`getNodeRequire()` 的返回值类型里没有这两个成员） */
-type NodeRequireWithCache = ((id: string) => any) & {
-  resolve(id: string): string;
-  cache: Record<string, unknown>;
-};
-
-/** 已加载的模块：stamp 变了（重装过）就重新 require */
-const moduleCache = new Map<string, { stamp: string; api: AnyDocModule }>();
-
-/** 文件的 mtime + 大小，用作「是不是同一份文件」的判据 */
-function fileStamp(require: (id: string) => any, file: string): string {
-  try {
-    const stat = require("fs").statSync(file) as { mtimeMs: number; size: number };
-    return `${stat.mtimeMs}:${stat.size}`;
-  } catch {
-    return "";
-  }
-}
-
-/** 懒加载并缓存转换器；拿不到 Node / 文件不存在时抛错（由调用方提示） */
-function loadModule(nodePath: string): AnyDocModule {
-  const require = getNodeRequire() as NodeRequireWithCache | null;
-  if (!require) throw new Error("仅桌面端支持转换");
-
-  const stamp = fileStamp(require, nodePath);
-  const cached = moduleCache.get(nodePath);
-  if (cached && stamp && cached.stamp === stamp) return cached.api;
-
-  // 文件被替换过：先丢掉 Node 的 require 缓存，重新加载新的 .node
-  try {
-    delete require.cache[require.resolve(nodePath)];
-  } catch {
-    /* 文件不存在时 resolve 会抛错，交给下面的 require 报真实错误 */
-  }
-
-  const api = require(nodePath) as AnyDocModule;
-  moduleCache.set(nodePath, { stamp, api });
-  return api;
 }
 
 /** Vault 相对路径 → 磁盘绝对路径（移动端 / 非文件系统适配器返回 null） */
@@ -87,18 +42,22 @@ function siblingNames(app: App, folder: string): Set<string> {
 }
 
 /**
- * 把任意受支持的文件转成 Markdown，写到**同目录同名 .md**（已存在则加 (1)、(2)）。
+ * 把文件转成 Markdown，写到**同目录同名 .md**（已存在则加 (1)、(2)）。
  * 成功返回 Markdown 文本；失败返回空串（提示已经在里面弹过）。
  */
-export async function convertFile(host: AnyDocHost, file: TFile): Promise<string> {
-  if (!isConvertiblePath(file.path)) {
-    new Notice(`AnyToMd：不支持 ${file.name} 的格式`);
+export async function convertFile(
+  host: ConverterHost,
+  file: TFile,
+  converter: Converter,
+): Promise<string> {
+  if (!supportsPath(converter, file.path)) {
+    new Notice(`AnyToMd：${converter.name} 不支持 ${file.name} 的格式`);
     return "";
   }
 
-  const nodePath = anydocNodePath(host.app, host.manifest);
-  if (!nodePath) {
-    new Notice("AnyToMd 仅桌面端可用");
+  const runtime = installedRuntime(host.app, host.manifest, converter.id);
+  if (!runtime) {
+    new Notice(`AnyToMd：${converter.name} 尚未安装，请在设置里下载`);
     return "";
   }
 
@@ -110,8 +69,11 @@ export async function convertFile(host: AnyDocHost, file: TFile): Promise<string
 
   const progress = new Notice(`正在转换 ${file.name}…`, 0);
   try {
-    const api = loadModule(nodePath);
-    const markdown = await api.toMarkdown(source);
+    const markdown = await converter.run(source, runtime);
+    // 空结果不落盘：docling 这类 CLI 万一改成写文件，stdout 会是空的，静默生成空 md 更难排查
+    if (!markdown.trim()) {
+      throw new Error(`${converter.name} 没有返回任何内容`);
+    }
 
     const folder = folderOfVaultPath(file.path);
     const targetName = markdownTargetName(

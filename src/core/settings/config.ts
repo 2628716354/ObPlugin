@@ -28,6 +28,10 @@ import {
 } from "../../features/style-settings/core/schemes";
 import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
 import {
+  normalizeConverterId,
+  type ConverterId,
+} from "../../features/any-to-md/converters";
+import {
   DEFAULT_PDF_SETTINGS,
   normalizePdfSettings,
   type PdfSettings,
@@ -146,6 +150,8 @@ export interface ObPluginSettings {
 export interface AnyToMdModuleSettings {
   /** 是否在文件右键菜单里提供「转换为 Markdown」 */
   enabled: boolean;
+  /** 右键转换使用哪个转换器：anydoc（进程内原生模块）/ docling（外部命令行） */
+  converter: ConverterId;
 }
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -158,7 +164,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   disabledFeatures: [],
   featureOrder: [],
   capabilities: {},
-  anyToMd: { enabled: true },
+  anyToMd: { enabled: true, converter: "anydoc" },
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -434,6 +440,10 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       slashCommands: normalizeSlashCommandPrefs(llm.slashCommands),
     },
     styleSettings: styleSettings(data.styleSettings),
-    anyToMd: { enabled: bool(record(data.anyToMd).enabled, true) },
+    anyToMd: {
+      enabled: bool(record(data.anyToMd).enabled, true),
+      // 缺省或非法值（旧配置没有这个字段 / 手改坏了）一律回退 anydoc
+      converter: normalizeConverterId(record(data.anyToMd).converter),
+    },
   };
 }

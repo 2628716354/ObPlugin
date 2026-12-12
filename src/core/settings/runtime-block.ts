@@ -57,7 +57,7 @@ export function runtimeIconButton(options: RuntimeIconButton): string {
 export interface RuntimeRowOptions {
   title: string;
   desc: string;
-  /** 状态胶囊的文案（Alpine 表达式，如 anydocStatusText） */
+  /** 状态胶囊的文案（Alpine 表达式，如 anydoc.statusText） */
   statusText: string;
   /** 状态胶囊的 data-state 表达式；`installed` 为绿色 */
   statusState?: string;

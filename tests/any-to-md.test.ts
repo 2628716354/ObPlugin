@@ -7,10 +7,11 @@ import {
   anydocMirrorUrls,
   anydocPackageName,
   anydocReleaseApi,
-  anydocVersionFromTag,
   extensionOf,
   isConvertiblePath,
+  joinPath,
   markdownTargetName,
+  versionFromTag,
 } from "../src/features/any-to-md/platform";
 
 describe("anydoc 平台映射", () => {
@@ -58,14 +59,14 @@ describe("anydoc 平台映射", () => {
   });
 
   it("从 release 标签里取版本号", () => {
-    expect(anydocVersionFromTag("v0.2.5")).toBe("0.2.5");
-    expect(anydocVersionFromTag("0.2.5")).toBe("0.2.5");
-    expect(anydocVersionFromTag(" v0.2.5 ")).toBe("0.2.5");
-    expect(anydocVersionFromTag("v0.2.5-beta.1")).toBe("0.2.5-beta.1");
-    expect(anydocVersionFromTag(undefined)).toBe("");
-    expect(anydocVersionFromTag(null)).toBe("");
-    expect(anydocVersionFromTag(205)).toBe("");
-    expect(anydocVersionFromTag("latest")).toBe("");
+    expect(versionFromTag("v0.2.5")).toBe("0.2.5");
+    expect(versionFromTag("0.2.5")).toBe("0.2.5");
+    expect(versionFromTag(" v0.2.5 ")).toBe("0.2.5");
+    expect(versionFromTag("v0.2.5-beta.1")).toBe("0.2.5-beta.1");
+    expect(versionFromTag(undefined)).toBe("");
+    expect(versionFromTag(null)).toBe("");
+    expect(versionFromTag(205)).toBe("");
+    expect(versionFromTag("latest")).toBe("");
   });
 });
 
@@ -91,13 +92,29 @@ describe("支持格式判断", () => {
   });
 
   it("只认清单里的格式，大小写不敏感", () => {
-    expect(isConvertiblePath("报告.docx")).toBe(true);
-    expect(isConvertiblePath("资料\\表格.XLSX")).toBe(true);
-    expect(isConvertiblePath("资料/扫描.PDF")).toBe(true);
-    expect(isConvertiblePath("笔记.md")).toBe(false);
-    expect(isConvertiblePath("图片.png")).toBe(false);
-    expect(isConvertiblePath("README")).toBe(false);
-    expect(isConvertiblePath("")).toBe(false);
+    expect(isConvertiblePath("报告.docx", SUPPORTED_EXTENSIONS)).toBe(true);
+    expect(isConvertiblePath("资料\\表格.XLSX", SUPPORTED_EXTENSIONS)).toBe(true);
+    expect(isConvertiblePath("资料/扫描.PDF", SUPPORTED_EXTENSIONS)).toBe(true);
+    expect(isConvertiblePath("笔记.md", SUPPORTED_EXTENSIONS)).toBe(false);
+    expect(isConvertiblePath("图片.png", SUPPORTED_EXTENSIONS)).toBe(false);
+    expect(isConvertiblePath("README", SUPPORTED_EXTENSIONS)).toBe(false);
+    expect(isConvertiblePath("", SUPPORTED_EXTENSIONS)).toBe(false);
+  });
+
+  it("扩展名清单由调用方给出（不同转换器支持范围不同）", () => {
+    const onlyPdf = ["pdf"];
+    expect(isConvertiblePath("报告.pdf", onlyPdf)).toBe(true);
+    expect(isConvertiblePath("报告.docx", onlyPdf)).toBe(false);
+    expect(isConvertiblePath("报告.docx", [])).toBe(false);
+  });
+});
+
+describe("路径工具", () => {
+  it("拼接时去掉多余的重复分隔符", () => {
+    expect(joinPath("D:/.obplugin", "docling")).toBe("D:/.obplugin/docling");
+    expect(joinPath("D:/.obplugin/", "/docling/")).toBe("D:/.obplugin/docling");
+    expect(joinPath("", "bin", "anydoc")).toBe("bin/anydoc");
+    expect(joinPath("only")).toBe("only");
   });
 });
 

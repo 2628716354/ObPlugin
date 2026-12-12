@@ -1,9 +1,8 @@
 /**
- * AnyToMd 的纯逻辑：平台映射、下载地址、支持格式、目标文件名。
+ * AnyToMd 的纯逻辑：anydoc 的平台映射、下载地址、目标文件名，以及几个通用路径工具。
  *
- * 转换器是 firecrawl/anydoc 发布的**单文件 N-API 原生模块**（不需要 Node / npm 依赖、
- * 不需要子进程），所以这里只回答「该下哪个文件、放到哪、哪些格式能转」，
- * 不碰 obsidian / Node / Electron，可单测。
+ * 转换器本身的元数据（说明 / 支持格式 / 自检 / 转换）在 `converters.ts` 里按 id 组织；
+ * 这里保留 anydoc 的那一套常量与映射，不碰 obsidian / Node / Electron，可单测。
  */
 import { nextAvailableName, splitName } from "../file-ops/paths";
 
@@ -92,7 +91,7 @@ export function anydocMirrorUrls(version: string, asset: string): string[] {
 }
 
 /** Release 标签 → 版本号（`v0.2.5` → `0.2.5`）；认不出数字版本时返回空串 */
-export function anydocVersionFromTag(tag: unknown): string {
+export function versionFromTag(tag: unknown): string {
   if (typeof tag !== "string") return "";
   const text = tag.trim().replace(/^v/i, "");
   return /^\d+\.\d+\.\d+/.test(text) ? text : "";
@@ -105,9 +104,24 @@ export function extensionOf(path: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
-/** 是否 anydoc 能转的格式（`.PDF` 这类大小写混写也认） */
-export function isConvertiblePath(path: string): boolean {
-  return (SUPPORTED_EXTENSIONS as readonly string[]).includes(extensionOf(path));
+/**
+ * 路径是否属于给定扩展名清单（`.PDF` 这类大小写混写也认）。
+ * 扩展名清单由转换器提供（见 `converters.ts`），这里只做判断。
+ */
+export function isConvertiblePath(path: string, extensions: readonly string[]): boolean {
+  return extensions.includes(extensionOf(path));
+}
+
+/** 用 / 拼接并去掉多余的重复分隔符（Windows 下 Node 也认 /） */
+export function joinPath(...parts: string[]): string {
+  return parts
+    .map((part, index) =>
+      index === 0
+        ? part.replace(/[\\/]+$/, "")
+        : part.replace(/^[\\/]+/, "").replace(/[\\/]+$/, ""),
+    )
+    .filter((part) => part.length > 0)
+    .join("/");
 }
 
 /**

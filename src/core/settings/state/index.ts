@@ -51,7 +51,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
         });
       });
       this.refreshRuntimes();
-      this.refreshAnyDoc();
+      this.refreshConverters();
     },
   };
 }

@@ -2,17 +2,17 @@
  * 「AnyToMd」功能：把 Word / PPT / Excel / ODF / RTF / EPUB / CSV / PDF 转成 Markdown。
  *
  * 交互只有一处入口：在文件列表里右键受支持的文件 → 「AnyToMd：转换为 Markdown」，
- * 结果写到同目录同名 .md（不覆盖已有文件）。转换器是下载安装的单文件原生模块，
- * 没装时先提示去设置面板下载。
+ * 结果写到同目录同名 .md（不覆盖已有文件）。转换器（anydoc / docling）在设置面板里
+ * 下载安装并单选，右键用当前选中的那个；没装时先提示去设置面板下载。
  *
- * 仅桌面端生效（原生模块要靠 Node 的 require 加载），移动端不注册菜单。
+ * 仅桌面端生效（转换器要么靠 Node 的 require 加载，要么要起子进程），移动端不注册菜单。
  */
 import { Notice, TFile, type Menu, type TAbstractFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { getNodeRequire } from "../../core/node";
 import { convertFile } from "./convert";
-import { isConvertiblePath } from "./platform";
-import { anydocStatus } from "./runtime";
+import { converterById, supportsPath } from "./converters";
+import { converterStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
 /** 右键菜单项标题 */
@@ -31,19 +31,21 @@ function openPluginSettings(plugin: FeatureHost): void {
   }
 }
 
-/** 右键菜单点击：先确认运行时可用，再转换 */
+/** 右键菜单点击：先确认当前选中的转换器可用，再转换 */
 function convertFromMenu(plugin: FeatureHost, file: TFile): void {
-  const status = anydocStatus(plugin.app, plugin.manifest);
+  const converter = converterById(plugin.settings.anyToMd?.converter);
+  const status = converterStatus(plugin.app, plugin.manifest, converter.id);
+
   if (status.state === "unsupported") {
-    new Notice(status.detail, 6000);
+    new Notice(`${converter.name}：${status.detail}`, 6000);
     return;
   }
   if (status.state !== "installed") {
-    new Notice("AnyToMd 转换器尚未安装，请在设置里下载（约 8MB）", 6000);
+    new Notice(`AnyToMd 转换器（${converter.name}）尚未安装，请在设置里下载`, 6000);
     openPluginSettings(plugin);
     return;
   }
-  void convertFile(plugin, file);
+  void convertFile(plugin, file, converter);
 }
 
 function register(plugin: FeatureHost): FeatureRegistration {
@@ -55,7 +57,9 @@ function register(plugin: FeatureHost): FeatureRegistration {
   const handler = (menu: Menu, file: TAbstractFile): void => {
     // 设置里的启用开关关掉后，右键菜单即时不再出现（不用重挂监听）
     if (plugin.settings.anyToMd?.enabled === false) return;
-    if (!(file instanceof TFile) || !isConvertiblePath(file.path)) return;
+    if (!(file instanceof TFile)) return;
+    // 只给当前选中转换器支持的格式显示菜单项
+    if (!supportsPath(converterById(plugin.settings.anyToMd?.converter), file.path)) return;
     menu.addItem((item) =>
       item
         .setTitle(MENU_TITLE)
