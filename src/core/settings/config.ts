@@ -41,7 +41,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 23;
+export const SETTINGS_SCHEMA_VERSION = 24;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -132,8 +132,7 @@ export interface ObPluginSettings {
   /** 插件级：上次检查更新的时间戳（成功或失败都记，避免启动风暴） */
   lastCheckAt: number;
   /** 插件级：被停用的功能 id 列表；不在列表里的功能默认启用 */
-  disabledFeatures: string[];
-  /** 插件级：功能管理菜单与设置卡片的显示顺序；未知 id 追加在末尾 */
+  disabledFeatures: string[];  /** 插件级：功能管理菜单与设置卡片的显示顺序；未知 id 追加在末尾 */
   featureOrder: string[];
   /** 插件级：各功能注册的命令 / 功能区图标的隐藏与改名（schema 20） */
   capabilities: CapabilityPrefs;
@@ -170,7 +169,8 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   autoCheckUpdates: true,
   lastCheckAt: 0,
-  disabledFeatures: [],
+  // AnyToMd 默认停用：设置卡片与右键菜单都不出现，需要时在功能管理里手动开启
+  disabledFeatures: ["any-to-md"],
   featureOrder: [],
   capabilities: {},
   anyToMd: {
@@ -337,6 +337,18 @@ export function normalizeDisabledFeatures(value: unknown): string[] {
   return result;
 }
 
+/**
+ * schema 24：AnyToMd 改为默认停用。
+ * 老配置升级时补进停用列表一次（之后用户手动开启就会持久保留，不会每次启动又被关掉）。
+ */
+function migratedDisabledFeatures(schemaVersion: unknown, value: unknown): string[] {
+  const list = normalizeDisabledFeatures(value);
+  if (number(schemaVersion, 0) < 24 && !list.includes("any-to-md")) {
+    return [...list, "any-to-md"];
+  }
+  return list;
+}
+
 /** 规整功能顺序：只保留非空字符串并去重；未知 id 会在展示时追加到末尾 */
 export function normalizeFeatureOrder(value: unknown): string[] {
   const input = Array.isArray(value) ? value : [];
@@ -425,7 +437,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     schemaVersion: SETTINGS_SCHEMA_VERSION,
     autoCheckUpdates: bool(data.autoCheckUpdates, DEFAULT_SETTINGS.autoCheckUpdates),
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
-    disabledFeatures: normalizeDisabledFeatures(data.disabledFeatures),
+    disabledFeatures: migratedDisabledFeatures(data.schemaVersion, data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
     capabilities: normalizeCapabilities(data.capabilities),
     exportModule: { folder, conflictMode: conflict, pdf: normalizePdfSettings(module_.pdf) },

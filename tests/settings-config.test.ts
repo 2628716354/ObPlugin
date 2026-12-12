@@ -240,10 +240,13 @@ describe("normalizeSettings", () => {
     ).toBe(1);
   });
 
-  it("disabledFeatures 默认空、非法项丢弃并去重", () => {
-    expect(normalizeSettings(null).disabledFeatures).toEqual([]);
+  it("disabledFeatures 默认停用 AnyToMd、非法项丢弃并去重", () => {
+    // AnyToMd 默认隐藏：卡片与右键菜单都不出现，需要时在功能管理里手动开启
+    expect(normalizeSettings(null).disabledFeatures).toEqual(["any-to-md"]);
+    expect(isFeatureEnabled(normalizeSettings(null), "any-to-md")).toBe(false);
 
     const settings = normalizeSettings({
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
       disabledFeatures: ["wiki", " wiki ", 42, "", "export", "wiki"],
     });
     expect(settings.disabledFeatures).toEqual(["wiki", "export"]);
@@ -251,6 +254,19 @@ describe("normalizeSettings", () => {
     expect(isFeatureEnabled(settings, "export")).toBe(false);
     // 不在停用列表里的功能默认启用，兼容后续新增功能
     expect(isFeatureEnabled(settings, "new-feature")).toBe(true);
+  });
+
+  it("老配置升级到 schema 24 时补停用 AnyToMd，手动开启后不再被关掉", () => {
+    const upgraded = normalizeSettings({ schemaVersion: 23, disabledFeatures: ["wiki"] });
+    expect(upgraded.disabledFeatures).toEqual(["wiki", "any-to-md"]);
+
+    // 已经是 24 且用户自己移出停用列表：保持启用
+    const reEnabled = normalizeSettings({
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+      disabledFeatures: ["wiki"],
+    });
+    expect(reEnabled.disabledFeatures).toEqual(["wiki"]);
+    expect(isFeatureEnabled(reEnabled, "any-to-md")).toBe(true);
   });
 
   it("featureOrder 默认空、非法项丢弃并去重", () => {
