@@ -27,18 +27,25 @@ import {
   type StyleScheme,
 } from "../../features/style-settings/core/schemes";
 import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
+import {
+  DEFAULT_PDF_SETTINGS,
+  normalizePdfSettings,
+  type PdfSettings,
+} from "../../features/export/pdf/options";
 
 /** 同名文件处理：overwrite 直接覆盖，rename 自动加 (1)、(2) */
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 20;
+export const SETTINGS_SCHEMA_VERSION = 21;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
   folder: string;
   /** 目录中存在同名文件时的处理方式 */
   conflictMode: ConflictMode;
+  /** PDF 排版参数（页面尺寸 / 页边距 / 打印背景 / 页眉页脚）；笔记 front matter 可逐篇覆盖 */
+  pdf: PdfSettings;
 }
 
 /** 单个 API 协议的接入配置 */
@@ -147,6 +154,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
+    pdf: { ...DEFAULT_PDF_SETTINGS },
   },
   llm: {
     preset: "deepseek",
@@ -393,7 +401,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     disabledFeatures: normalizeDisabledFeatures(data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
     capabilities: normalizeCapabilities(data.capabilities),
-    exportModule: { folder, conflictMode: conflict },
+    exportModule: { folder, conflictMode: conflict, pdf: normalizePdfSettings(module_.pdf) },
     llm: {
       preset,
       keys,

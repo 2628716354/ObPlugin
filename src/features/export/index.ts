@@ -12,6 +12,7 @@ import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
+import { resolvePdfSettings } from "./pdf/options";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
 
@@ -79,12 +80,16 @@ function exportNote(plugin: FeatureHost, file: TFile): void {
 
 /** 导出当前笔记为 PDF（隐藏窗口渲染，不弹打印对话框） */
 function exportNoteAsPdf(plugin: FeatureHost, file: TFile): void {
+  // 排版参数来自设置，笔记 front matter 可逐篇覆盖（pdf-page-size / pdf-margin / ...）
+  const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+  const pdf = resolvePdfSettings(plugin.settings.exportModule.pdf, frontmatter);
+
   void runExport(plugin, file, {
     label: "PDF",
     extension: "pdf",
     filterName: "PDF 文档",
     title: "导出为 PDF",
-    render: (tree, resolver) => renderPdf(tree, resolver, file.basename),
+    render: (tree, resolver) => renderPdf(tree, resolver, file.basename, pdf),
   });
 }
 

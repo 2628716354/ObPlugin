@@ -9,6 +9,13 @@ import type { Root } from "mdast";
 import { renderHtml } from "./render";
 import type { ImageResolver } from "../images/resolve";
 import type { MissingImageReport } from "../render/walk";
+import {
+  buildHeaderFooterTemplate,
+  DEFAULT_PDF_SETTINGS,
+  hasHeaderFooter,
+  toPrintMargins,
+  type PdfSettings,
+} from "./options";
 
 export interface RenderPdfResult {
   bytes: Uint8Array;
@@ -44,6 +51,7 @@ export async function renderPdf(
   root: Root,
   resolver: ImageResolver,
   title: string,
+  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
 ): Promise<RenderPdfResult> {
   const req = getNodeRequire();
   if (!req) throw new Error("仅桌面端支持导出 PDF");
@@ -61,7 +69,7 @@ export async function renderPdf(
   try {
     // 渲染、临时目录创建、HTML 写入都纳入 try：任何一步失败都走 finally 清理，
     // 避免在 %TEMP% 下泄漏 obplugin-pdf-* 目录
-    const { html, missing } = await renderHtml(root, resolver, title);
+    const { html, missing } = await renderHtml(root, resolver, title, settings);
 
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "obplugin-pdf-"));
     const htmlPath = path.join(dir, "note.html");
@@ -73,13 +81,7 @@ export async function renderPdf(
     });
 
     await loadFileWithTimeout(win, htmlPath);
-    const pdf: Buffer = await win.webContents.printToPDF({
-      printBackground: true,
-      preferCSSPageSize: true,
-      // 按 h1~h6 生成 PDF 书签大纲（Chromium 126+ 支持）
-      generateDocumentOutline: true,
-      generateTaggedPDF: true,
-    });
+    const pdf: Buffer = await win.webContents.printToPDF(printOptions(settings, title));
     return { bytes: new Uint8Array(pdf), missing };
   } finally {
     if (win) {
@@ -97,6 +99,29 @@ export async function renderPdf(
       }
     }
   }
+}
+
+/**
+ * printToPDF 参数：页面尺寸与页边距都显式下发。
+ *
+ * 不要开 preferCSSPageSize —— 开了之后 Chromium 以 CSS `@page` 为准、忽略 margins，
+ * 页眉页脚就失去可用的页边距空间。`@page`（预览用）与这里的参数来自同一份设置，
+ * 因此两侧尺寸始终一致。
+ */
+function printOptions(settings: PdfSettings, title: string): Record<string, unknown> {
+  return {
+    pageSize: settings.pageSize,
+    margins: toPrintMargins(settings),
+    printBackground: settings.printBackground,
+    // 两个模板都空时整块关掉，避免页边距里出现空白条
+    displayHeaderFooter: hasHeaderFooter(settings),
+    // 模板必须传：displayHeaderFooter 为 true 而模板缺省时，Chromium 会打印默认的标题/日期
+    headerTemplate: buildHeaderFooterTemplate(settings.header, title),
+    footerTemplate: buildHeaderFooterTemplate(settings.footer, title),
+    // 按 h1~h6 生成 PDF 书签大纲（Chromium 126+ 支持）
+    generateDocumentOutline: true,
+    generateTaggedPDF: true,
+  };
 }
 
 /** 加载本地 HTML，带 did-fail-load 事件与超时保护，避免加载失败时挂起 */

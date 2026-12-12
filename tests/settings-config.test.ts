@@ -6,6 +6,13 @@ import {
   normalizeSettings,
   orderFeatures,
 } from "../src/core/settings/config";
+import { DEFAULT_PDF_SETTINGS } from "../src/features/export/pdf/options";
+
+const DEFAULT_EXPORT_MODULE = {
+  folder: "",
+  conflictMode: "overwrite",
+  pdf: DEFAULT_PDF_SETTINGS,
+};
 
 describe("normalizeSettings", () => {
   it("空值、损坏或非对象输入都回落到完整默认结构", () => {
@@ -14,7 +21,7 @@ describe("normalizeSettings", () => {
       expect(settings.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
       expect(settings.autoCheckUpdates).toBe(DEFAULT_SETTINGS.autoCheckUpdates);
       expect(settings.lastCheckAt).toBe(0);
-      expect(settings.exportModule).toEqual({ folder: "", conflictMode: "overwrite" });
+      expect(settings.exportModule).toEqual(DEFAULT_EXPORT_MODULE);
     }
   });
 
@@ -26,7 +33,11 @@ describe("normalizeSettings", () => {
       lastCheckAt: 1700000000000,
     });
 
-    expect(settings.exportModule).toEqual({ folder: "导出/DOCX", conflictMode: "rename" });
+    expect(settings.exportModule).toEqual({
+      ...DEFAULT_EXPORT_MODULE,
+      folder: "导出/DOCX",
+      conflictMode: "rename",
+    });
     expect(settings.autoCheckUpdates).toBe(false);
     expect(settings.lastCheckAt).toBe(1700000000000);
   });
@@ -38,7 +49,11 @@ describe("normalizeSettings", () => {
       exportModule: { folder: "新目录", conflictMode: "overwrite" },
     });
 
-    expect(settings.exportModule).toEqual({ folder: "新目录", conflictMode: "overwrite" });
+    expect(settings.exportModule).toEqual({
+      ...DEFAULT_EXPORT_MODULE,
+      folder: "新目录",
+      conflictMode: "overwrite",
+    });
   });
 
   it("字段类型非法时逐项回落，不影响其他字段", () => {
@@ -51,7 +66,7 @@ describe("normalizeSettings", () => {
 
     expect(settings.autoCheckUpdates).toBe(true);
     expect(settings.lastCheckAt).toBe(0);
-    expect(settings.exportModule).toEqual({ folder: "", conflictMode: "overwrite" });
+    expect(settings.exportModule).toEqual(DEFAULT_EXPORT_MODULE);
   });
 
   it("每次返回独立的 exportModule，不共享默认对象引用", () => {

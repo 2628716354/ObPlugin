@@ -10,6 +10,7 @@ import { createHtmlRenderer } from "../render/html";
 import { escapeHtml } from "../render/types";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
 import type { ImageResolver } from "../images/resolve";
+import { buildPageCss, DEFAULT_PDF_SETTINGS, type PdfSettings } from "./options";
 
 export interface RenderHtmlResult {
   html: string;
@@ -20,6 +21,7 @@ export async function renderHtml(
   root: Root,
   resolver: ImageResolver,
   title: string,
+  settings: PdfSettings = DEFAULT_PDF_SETTINGS,
 ): Promise<RenderHtmlResult> {
   const missing: MissingImageReport[] = [];
   const ctx: WalkContext = {
@@ -39,7 +41,7 @@ export async function renderHtml(
     "<!doctype html>",
     '<html lang="zh-CN"><head><meta charset="utf-8" />',
     `<title>${escapeHtml(title)}</title>`,
-    `<style>${PRINT_CSS}</style>`,
+    `<style>${buildPageCss(settings)}\n${PRINT_CSS}</style>`,
     "</head><body>",
     blocks.join("\n") || "<p>（空笔记）</p>",
     "</body></html>",
@@ -60,7 +62,6 @@ function dataUri(image: ResolvedInlineImage): string {
 /* ============================ 样式 ============================ */
 
 const PRINT_CSS = `
-@page { size: A4; margin: 20mm; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; font-size: 10.5pt; line-height: 1.65; color: #1a1a1a; }
 h1, h2, h3, h4, h5, h6 { font-weight: 600; color: #1a1a1a; margin: 1.2em 0 0.5em; page-break-after: avoid; }
