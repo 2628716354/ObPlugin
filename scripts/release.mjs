@@ -7,9 +7,10 @@
  * 所以这里会把构建产物打包上传为 Release 附件，Gitee 与 GitHub 双远程保持同步。
  *
  * 用法：
- *   npm run release                      # patch 版本 +1 并发布
- *   npm run release -- --bump minor      # minor 版本 +1
- *   npm run release -- --bump major      # major 版本 +1
+ *   npm run release                      # 按提交类型自动判定（feat → minor，BREAKING → major，其余 patch）
+ *   npm run release -- --bump patch      # 强制 patch
+ *   npm run release -- --bump minor      # 强制 minor
+ *   npm run release -- --bump major      # 强制 major
  *   npm run release -- --version 1.2.0   # 指定版本号
  *   npm run release -- --no-bump         # 用当前版本重新发版（补传附件）
  *   npm run release -- --skip-build      # 跳过构建（不推荐，产物可能与源码不一致）
@@ -32,6 +33,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { bumpVersion, decideBump } from "./version-policy.mjs";
 
 // Node 的 fetch 会读 HTTPS_PROXY 等环境变量。WorkBuddy / CodeBuddy 会话可能注入一条
 // 指向本地服务代理（127.0.0.1:58344）的 HTTPS_PROXY，那条代理不通 github，会让所有
@@ -89,7 +91,7 @@ function fail(message) {
 
 /** 解析命令行参数 */
 function parseArgs(argv) {
-  const options = { bump: "patch", version: "", noBump: false, skipBuild: false };
+  const options = { bump: "auto", version: "", noBump: false, skipBuild: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--bump") options.bump = argv[++i] ?? "";
@@ -99,6 +101,9 @@ function parseArgs(argv) {
     else if (arg === "--no-bump") options.noBump = true;
     else if (arg === "--skip-build") options.skipBuild = true;
     else fail(`未知参数：${arg}`);
+  }
+  if (!["auto", "patch", "minor", "major"].includes(options.bump)) {
+    fail(`--bump 只支持 auto / patch / minor / major，收到：${options.bump}`);
   }
   return options;
 }
@@ -118,14 +123,27 @@ function capture(command, args) {
   return (result.stdout ?? "").trim();
 }
 
-function bumpVersion(current, kind) {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
-  if (!match) fail(`当前版本号不合法：${current}`);
-  const [major, minor, patch] = match.slice(1).map(Number);
-  if (kind === "major") return `${major + 1}.0.0`;
-  if (kind === "minor") return `${major}.${minor + 1}.0`;
-  if (kind === "patch") return `${major}.${minor}.${patch + 1}`;
-  fail(`--bump 只支持 patch / minor / major，收到：${kind}`);
+/** 自上个 tag 以来的提交（subject + body），交给 version-policy 判定版本位 */
+function commitsSinceLastTag() {
+  const described = spawnSync("git", ["describe", "--tags", "--abbrev=0", "HEAD"], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  const lastTag = described.status === 0 ? described.stdout.trim() : "";
+  const range = lastTag ? [`${lastTag}..HEAD`] : ["-50"];
+  const result = spawnSync("git", ["log", "--pretty=format:%s%x1f%b%x1e", ...range], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (result.status !== 0) return [];
+  return (result.stdout || "")
+    .split("\x1e")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const [subject = "", body = ""] = entry.split("\x1f");
+      return { subject: subject.trim(), body: body.trim() };
+    });
 }
 
 function readGithubToken() {
@@ -656,8 +674,13 @@ async function main() {
     version = options.version;
   } else if (options.noBump) {
     version = manifest.version;
+  } else if (options.bump === "auto") {
+    const decision = decideBump(commitsSinceLastTag());
+    version = bumpVersion(manifest.version, decision.kind);
+    log(`自动判定版本位：${decision.kind}（${decision.reason}），${manifest.version} → ${version}`);
   } else {
     version = bumpVersion(manifest.version, options.bump);
+    log(`手动指定版本位：${options.bump}，${manifest.version} → ${version}`);
   }
 
   const tag = `v${version}`;

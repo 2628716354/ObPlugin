@@ -33,11 +33,14 @@ npm test                                   # vitest 单元测试（tests/）
 npm run test:watch                         # 测试监听模式
 npm run dev                                # 开发监听模式（不产出发布物）
 npm run deploy -- --vault "<库路径>"        # 本地安装到指定 Vault 用于调试
-npm run release -- --bump patch            # 发版：bug 修复
-npm run release -- --bump minor            # 发版：新功能
-npm run release -- --bump major            # 发版：不兼容变更
-npm run release -- --no-bump               # 重发当前版本（补传附件）
+npm run release                              # 发版：按提交类型自动判定版本位（默认）
+npm run release -- --bump patch              # 强制 patch（修 bug / 文案 / 重构 / 测试）
+npm run release -- --bump minor              # 强制 minor（用户可见的新功能）
+npm run release -- --bump major              # 强制 major（配置结构不兼容、命令 id 改名）
+npm run release -- --no-bump                 # 重发当前版本（补传附件）
 ```
+
+**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` → minor；其余 → patch。判定理由会打进发布日志。发版前务必让提交信息如实反映类型，否则 auto 会判错；确实要偏离时用 `--bump` 显式覆盖。
 
 `scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。
 
