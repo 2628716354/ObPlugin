@@ -12,6 +12,44 @@ import {
 } from "../../../features/vault-switch";
 import type { AlpineScope, SettingsContext } from "./types";
 
+/**
+ * 运行时行的动作浮层用原生 <details>。
+ * Alpine 的 `x-on:click.outside` 在 CSP 构建里不可靠（实测点别处不会收起），
+ * 所以这里自己挂一次 document 捕获阶段的 pointerdown：点到浮层外面就收起。
+ */
+let runtimeMoreCloserReady = false;
+
+function installRuntimeMoreCloser(): void {
+  if (runtimeMoreCloserReady) return;
+  runtimeMoreCloserReady = true;
+
+  const closeAll = (): void => {
+    document
+      .querySelectorAll<HTMLDetailsElement>("details.obplugin-runtime-more[open]")
+      .forEach((menu) => {
+        menu.open = false;
+      });
+  };
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      document
+        .querySelectorAll<HTMLDetailsElement>("details.obplugin-runtime-more[open]")
+        .forEach((menu) => {
+          if (!menu.contains(target)) menu.open = false;
+        });
+    },
+    true,
+  );
+  window.addEventListener("blur", closeAll);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) closeAll();
+  });
+}
+
 export interface FeatureState {
   /** 齿轮浮层里的功能列表 */
   featureItems: FeatureItem[];
@@ -38,6 +76,8 @@ export interface FeatureState {
 export function createFeatureState(ctx: SettingsContext): FeatureState {
   const plugin = ctx.plugin;
   const features = ctx.features;
+
+  installRuntimeMoreCloser();
 
   // 功能清单直接从 FeatureModule 列表生成，新增功能无需改设置面板；顺序取用户保存值
   const featureItems: FeatureItem[] = orderFeatures(

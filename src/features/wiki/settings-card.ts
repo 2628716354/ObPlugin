@@ -71,9 +71,11 @@ function runtimeRow(runtime: RuntimeRow): string {
       }),
       runtimeIconButton({
         icon: ROW_ICONS.update,
-        tip: "检查更新并下载（与插件期望的版本比较，有新版会自动升级）",
+        tip: runtime.managed
+          ? "检查更新并下载（与插件期望的版本比较，有新版会自动升级）"
+          : "本机已装的运行时由外部维护，插件不负责更新",
         show: runtime.installed,
-        disabled: "runtimeBusy",
+        disabled: runtime.managed ? `runtimeBusy || !${runtime.managed}` : "runtimeBusy",
         onClick: `checkRuntimeUpdate('${runtime.id}')`,
       }),
       runtimeIconButton({
@@ -87,14 +89,14 @@ function runtimeRow(runtime: RuntimeRow): string {
     more: [
       runtimeMoreButton({
         icon: ROW_ICONS.test,
-        label: "测试连接",
+        label: "测试",
         show: runtime.installed,
         disabled: "runtimeBusy",
         onClick: `testRuntime('${runtime.id}')`,
       }),
       runtimeMoreButton({
         icon: ROW_ICONS.trash,
-        label: "卸载运行时",
+        label: "删除",
         danger: true,
         show: managed,
         disabled: "runtimeBusy",

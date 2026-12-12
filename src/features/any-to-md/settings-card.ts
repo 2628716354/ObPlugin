@@ -71,7 +71,7 @@ function converterRow(converter: Converter): string {
     more: [
       runtimeMoreButton({
         icon: RUNTIME_ICONS.test,
-        label: converter.id === "docling" ? "测试运行" : "测试转换",
+        label: "测试",
         show: `${field}.installed`,
         disabled: `${field}.busy`,
         onClick: `testConverterRuntime('${converter.id}')`,
@@ -79,7 +79,7 @@ function converterRow(converter: Converter): string {
       modelsButton,
       runtimeMoreButton({
         icon: RUNTIME_ICONS.trash,
-        label: "移除运行时",
+        label: "删除",
         danger: true,
         show: `${field}.installed`,
         disabled: `${field}.busy`,
