@@ -29,6 +29,8 @@ export interface FeatureState {
   toggleFeature(id: string): Promise<void>;
   /** 齿轮菜单拖拽手柄上的空点击：阻止 label 误触开关 */
   noop(): void;
+  /** 收起所有展开中的运行时动作浮层（点别处 / Esc / 窗口失焦都走它） */
+  closeRuntimeMore(): void;
   /** 功能顺序被拖动后同步状态并落盘 */
   onFeatureReorder(keys: string[]): void;
 }
@@ -88,6 +90,18 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
 
     /** 手柄点击落进 label 时不要连带切换开关 */
     noop(): void {},
+
+    /**
+     * 运行时行的动作浮层用原生 <details>，Alpine 这边只负责「点别处 / Esc / 窗口失焦」收起。
+     * CSP 构建不支持任意表达式，所以统一走这个方法，不在模板里写 `$el.open = false`。
+     */
+    closeRuntimeMore(): void {
+      document
+        .querySelectorAll<HTMLDetailsElement>("details.obplugin-runtime-more[open]")
+        .forEach((menu) => {
+          menu.open = false;
+        });
+    },
 
     /** 拖拽结束：同步菜单顺序、即时重排设置卡片并写回设置 */
     onFeatureReorder(this: FeatureState & AlpineScope, keys: string[]): void {

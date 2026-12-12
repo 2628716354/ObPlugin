@@ -15,7 +15,6 @@ import {
   runtimeSection,
 } from "../../core/settings/runtime-block";
 import { converterList, type Converter } from "./converters";
-import { DOCLING_MODELS_SIZE_HINT } from "./docling-models";
 
 /** 一行运行时：左单选 + 状态胶囊 + 行尾主图标 + 展开面板，动作都按转换器 id 传参 */
 function converterRow(converter: Converter): string {
@@ -26,7 +25,7 @@ function converterRow(converter: Converter): string {
     converter.id === "docling"
       ? runtimeMoreButton({
           icon: RUNTIME_ICONS.models,
-          label: `下载 PDF 模型（${DOCLING_MODELS_SIZE_HINT}）`,
+          label: "下载 PDF 模型",
           show: `${field}.installed && ${field}.modelsReady === false`,
           disabled: `${field}.busy`,
           onClick: "installDoclingModels()",
@@ -72,10 +71,7 @@ function converterRow(converter: Converter): string {
     more: [
       runtimeMoreButton({
         icon: RUNTIME_ICONS.test,
-        label:
-          converter.id === "docling"
-            ? "测试可执行（运行 docling-rs --version）"
-            : "测试转换（用一小段 CSV 试转一次）",
+        label: converter.id === "docling" ? "测试运行" : "测试转换",
         show: `${field}.installed`,
         disabled: `${field}.busy`,
         onClick: `testConverterRuntime('${converter.id}')`,

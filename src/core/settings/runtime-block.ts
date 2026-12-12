@@ -177,8 +177,11 @@ export function runtimeRow(options: RuntimeRowOptions): string {
   // 额外挂 `.obplugin-feature-menu-wrap` 复用设置面板里「点别处 / Esc 收起浮层」的统一处理
   const more = options.more
     ? `
-        <details class="obplugin-runtime-more obplugin-feature-menu-wrap">
-          <summary class="obplugin-icon-btn obplugin-runtime-more-toggle" data-tip="更多操作">
+        <details class="obplugin-runtime-more obplugin-feature-menu-wrap"
+          x-on:click.outside="closeRuntimeMore"
+          x-on:keydown.escape.window="closeRuntimeMore"
+          x-on:blur.window="closeRuntimeMore">
+          <summary class="obplugin-icon-btn obplugin-runtime-more-toggle">
             ${RUNTIME_ICONS.expand}
             <span class="obplugin-sr-only">更多操作</span>
           </summary>
