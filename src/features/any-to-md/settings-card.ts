@@ -2,29 +2,31 @@
  * 「AnyToMd」设置卡片：转换器运行时的状态、单选、下载 / 重装 / 移除。
  *
  * 运行时那一块走 `core/settings/runtime-block.ts` 的通用组件，与 ACP 运行时同构：
- * 每个转换器一行（左侧单选决定右键用哪个），行内是打开目录 / 检查更新 / 测试 / 移除 /
- * 下载，进度条两行共用（`anydocProgress*`，避免与 ACP 的 `runtimeProgress*` 撞名）。
+ * 每个转换器一行（左侧单选决定右键用哪个），行尾固定「打开目录 / 检查更新 / 下载」，
+ * 测试、PDF 模型、移除收进展开面板；进度条两行共用（`anydocProgress*`，避免与 ACP 的
+ * `runtimeProgress*` 撞名）。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
 import {
   RUNTIME_ICONS,
   runtimeIconButton,
+  runtimeMoreButton,
   runtimeRow,
   runtimeSection,
 } from "../../core/settings/runtime-block";
 import { converterList, type Converter } from "./converters";
 import { DOCLING_MODELS_SIZE_HINT } from "./docling-models";
 
-/** 一行运行时：左单选 + 状态胶囊 + 行内动作，动作都按转换器 id 传参 */
+/** 一行运行时：左单选 + 状态胶囊 + 行尾主图标 + 展开面板，动作都按转换器 id 传参 */
 function converterRow(converter: Converter): string {
   // 状态字段按转换器分：anydoc / docling（见 state/any-to-md.ts）
   const field = converter.id;
   // PDF 模型只有 docling 需要，且必须用户手动下载（几百 MB，数字版 PDF 用不上）
   const modelsButton =
     converter.id === "docling"
-      ? runtimeIconButton({
+      ? runtimeMoreButton({
           icon: RUNTIME_ICONS.models,
-          tip: `下载 PDF 模型（${DOCLING_MODELS_SIZE_HINT}，扫描件才需要；数字版 PDF 不需要）`,
+          label: `下载 PDF 模型（${DOCLING_MODELS_SIZE_HINT}）`,
           show: `${field}.installed && ${field}.modelsReady === false`,
           disabled: `${field}.busy`,
           onClick: "installDoclingModels()",
@@ -32,7 +34,7 @@ function converterRow(converter: Converter): string {
       : "";
   return runtimeRow({
     title: `${converter.name} 转换器`,
-    desc: converter.desc,
+    help: converter.desc,
     radio: {
       name: "obplugin-any-to-md-converter",
       value: converter.id,
@@ -41,23 +43,36 @@ function converterRow(converter: Converter): string {
     },
     statusText: `${field}.statusText`,
     statusState: `${field}.installed ? 'installed' : 'not-installed'`,
-    actions: [
+    // 行尾固定两个位置：打开所在位置 + 检查更新 / 下载（已安装与未安装二选一）
+    primary: [
       runtimeIconButton({
         icon: RUNTIME_ICONS.folder,
-        tip: "打开安装目录",
+        tip: "打开所在位置",
         show: `${field}.installed`,
         onClick: `openConverterFolder('${converter.id}')`,
       }),
       runtimeIconButton({
         icon: RUNTIME_ICONS.update,
-        tip: "检查更新（查 GitHub 最新版本，有新版会自动升级）",
+        tip: "检查更新并下载（查 GitHub 最新版本，有新版会自动升级）",
         show: `${field}.installed`,
         disabled: `${field}.busy`,
         onClick: `checkConverterUpdate('${converter.id}')`,
       }),
       runtimeIconButton({
-        icon: RUNTIME_ICONS.test,
+        icon: RUNTIME_ICONS.download,
         tip:
+          converter.id === "docling"
+            ? "下载并安装转换器（约 25MB，装好后离线可用）"
+            : "下载并安装转换器（约 8MB，装好后离线可用）",
+        show: `${field}.installed === false`,
+        disabled: `${field}.busy || ${field}.supported === false`,
+        onClick: `installConverter('${converter.id}')`,
+      }),
+    ].join("\n        "),
+    more: [
+      runtimeMoreButton({
+        icon: RUNTIME_ICONS.test,
+        label:
           converter.id === "docling"
             ? "测试可执行（运行 docling-rs --version）"
             : "测试转换（用一小段 CSV 试转一次）",
@@ -66,25 +81,15 @@ function converterRow(converter: Converter): string {
         onClick: `testConverterRuntime('${converter.id}')`,
       }),
       modelsButton,
-      runtimeIconButton({
+      runtimeMoreButton({
         icon: RUNTIME_ICONS.trash,
-        tip: `移除运行时（删除安装目录里的 ${converter.id} 目录）`,
+        label: "移除运行时",
         danger: true,
         show: `${field}.installed`,
         disabled: `${field}.busy`,
         onClick: `uninstallConverter('${converter.id}')`,
       }),
-      runtimeIconButton({
-        icon: RUNTIME_ICONS.download,
-        tip:
-          converter.id === "docling"
-            ? "下载转换器（约 25MB，装好后离线可用）"
-            : "下载转换器（约 8MB，装好后离线可用）",
-        show: `${field}.installed === false`,
-        disabled: `${field}.busy || ${field}.supported === false`,
-        onClick: `installConverter('${converter.id}')`,
-      }),
-    ].filter((button) => button.length > 0).join("\n        "),
+    ].filter((button) => button.length > 0).join("\n            "),
   });
 }
 

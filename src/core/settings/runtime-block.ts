@@ -1,8 +1,11 @@
 /**
- * 「运行时管理」通用块：标题 + 说明 + 若干运行时行（状态胶囊 + 行内动作）+ 进度条。
+ * 「运行时管理」通用块：标题 + 若干运行时行（行尾固定图标 + 展开面板）+ 进度条。
  *
  * ACP 运行时（Wiki 卡片）与 AnyToMd 转换器共用这一套 DOM 结构，各自只提供
  * 展示用的绑定表达式与自己的按钮 HTML，业务逻辑不进这里。
+ *
+ * 行的布局：`[单选] 名称 (?) [状态胶囊] ……… [打开目录] [更新 / 下载] [展开 ▾]`。
+ * 说明文字不再平铺，收进名称后的 `?`；次要动作收进行尾的 `<details>` 浮层。
  */
 import { escapeAttr } from "./setting-row";
 
@@ -30,6 +33,10 @@ export const RUNTIME_ICONS = {
             <path d="M4 6v9c0 1.4 2.7 2.5 6 2.5 1 0 2-.1 2.8-.3"/>
             <path d="M16 6v9"/>
             <path d="M17 20v-6M17 20l-2.5-2.5M17 20l2.5-2.5"/>
+          </svg>`,
+  // 展开 / 收起动作面板：向下箭头，展开后由 CSS 旋转 180°
+  expand: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 9l6 6 6-6"/>
           </svg>`,
 } as const;
 
@@ -67,9 +74,43 @@ export function runtimeIconButton(options: RuntimeIconButton): string {
         </button>`;
 }
 
+export interface RuntimeMoreButton {
+  icon: string;
+  /** 面板里的文字标签（不是纯图标，鼠标不用猜） */
+  label: string;
+  onClick: string;
+  /** 显示条件（Alpine 表达式），不传则一直显示 */
+  show?: string;
+  /** 禁用条件（Alpine 表达式） */
+  disabled?: string;
+  /** 危险动作（移除 / 卸载）：文字标红 */
+  danger?: boolean;
+}
+
+/** 展开面板里的一项：图标 + 文字标签 */
+export function runtimeMoreButton(options: RuntimeMoreButton): string {
+  const show = options.show ? `\n            x-show="${escapeAttr(options.show)}"` : "";
+  const disabled = options.disabled
+    ? `\n            x-bind:disabled="${escapeAttr(options.disabled)}"`
+    : "";
+  const cls = options.danger
+    ? "obplugin-runtime-more-item obplugin-runtime-more-item--danger"
+    : "obplugin-runtime-more-item";
+  // 危险态只用 class、不写内联颜色：禁用时要靠 styles.css 把它压回灰色（内联会盖掉）
+  return `<button
+            class="${cls}"${show}${disabled}
+            type="button"
+            x-on:click="${escapeAttr(options.onClick)}"
+          >
+            ${options.icon}
+            <span>${options.label}</span>
+          </button>`;
+}
+
 export interface RuntimeRowOptions {
   title: string;
-  desc: string;
+  /** 行说明：正常行收进名称后的 `?`（data-tip）；置灰行仍平铺在名称下方 */
+  help?: string;
   /** 状态胶囊的文案（Alpine 表达式，如 anydoc.statusText） */
   statusText: string;
   /** 状态胶囊的 data-state 表达式；`installed` 为绿色 */
@@ -78,34 +119,16 @@ export interface RuntimeRowOptions {
   statusLiteral?: boolean;
   /** 左侧单选（ACP 里选择用哪个运行时） */
   radio?: { name: string; value: string; model: string; onChange: string };
-  /** 行内动作按钮 HTML，用 runtimeIconButton / 普通按钮自己拼 */
-  actions?: string;
-  /** 置灰行（尚未支持的运行时） */
+  /** 行尾固定图标：打开目录 + 检查更新 / 下载，用 runtimeIconButton 拼 */
+  primary?: string;
+  /** 展开面板里的其余动作，用 runtimeMoreButton 拼 */
+  more?: string;
+  /** 置灰行（尚未支持的运行时）：没有 `?`、没有行尾图标 */
   muted?: boolean;
 }
 
-/** 一行运行时：名称 + 说明 + 状态胶囊 + 动作按钮 */
+/** 一行运行时：`[单选] 名称 ? 胶囊 ……… 主图标 + 展开面板` */
 export function runtimeRow(options: RuntimeRowOptions): string {
-  const text = `<span class="obplugin-runtime-text">
-          <span class="obplugin-row-title">${options.title}</span>
-          <span class="obplugin-runtime-desc">${options.desc}</span>
-        </span>`;
-
-  const main = options.radio
-    ? `<label class="obplugin-runtime-main">
-        <input
-          type="radio"
-          name="${escapeAttr(options.radio.name)}"
-          value="${escapeAttr(options.radio.value)}"
-          x-model="${escapeAttr(options.radio.model)}"
-          x-on:change="${escapeAttr(options.radio.onChange)}"
-        />
-        ${text}
-      </label>`
-    : `<div class="obplugin-runtime-main">
-        ${text}
-      </div>`;
-
   const state = !options.statusState
     ? ""
     : options.statusLiteral
@@ -117,15 +140,62 @@ export function runtimeRow(options: RuntimeRowOptions): string {
         class="obplugin-acp-status"${state}
         x-text="${escapeAttr(options.statusText)}"
       ></span>`;
-  const actions = options.actions ? `\n      <span class="obplugin-runtime-actions">${options.actions}\n      </span>` : "";
-  const rowClass = options.muted
-    ? "obplugin-runtime-row obplugin-runtime-row--muted"
-    : "obplugin-runtime-row";
+
+  // 置灰行（尚未支持的运行时）：保持原样——说明平铺，没有 ? 与右侧图标
+  if (options.muted) {
+    return `
+    <div class="obplugin-runtime-row obplugin-runtime-row--muted">
+      <div class="obplugin-runtime-main">
+        <span class="obplugin-runtime-text">
+          <span class="obplugin-row-title">${options.title}</span>
+          <span class="obplugin-runtime-desc">${options.help ?? ""}</span>
+        </span>
+      </div>
+      ${status}
+    </div>`;
+  }
+
+  const help = options.help
+    ? `\n        <span class="obplugin-help" data-tip="${escapeAttr(options.help)}">?</span>`
+    : "";
+  const main = options.radio
+    ? `<label class="obplugin-runtime-main">
+          <input
+            type="radio"
+            name="${escapeAttr(options.radio.name)}"
+            value="${escapeAttr(options.radio.value)}"
+            x-model="${escapeAttr(options.radio.model)}"
+            x-on:change="${escapeAttr(options.radio.onChange)}"
+          />
+          <span class="obplugin-row-title">${options.title}</span>
+        </label>`
+    : `<div class="obplugin-runtime-main">
+          <span class="obplugin-row-title">${options.title}</span>
+        </div>`;
+  const primary = options.primary ? `\n        ${options.primary}` : "";
+  // 折叠用原生 <details>：无需响应式字段，浮层绝对定位不占行高；
+  // 额外挂 `.obplugin-feature-menu-wrap` 复用设置面板里「点别处 / Esc 收起浮层」的统一处理
+  const more = options.more
+    ? `
+        <details class="obplugin-runtime-more obplugin-feature-menu-wrap">
+          <summary class="obplugin-icon-btn obplugin-runtime-more-toggle" data-tip="更多操作">
+            ${RUNTIME_ICONS.expand}
+            <span class="obplugin-sr-only">更多操作</span>
+          </summary>
+          <div class="obplugin-runtime-more-menu">
+            ${options.more}
+          </div>
+        </details>`
+    : "";
 
   return `
-    <div class="${rowClass}">
-      ${main}
-      ${status}${actions}
+    <div class="obplugin-runtime-row">
+      <div class="obplugin-runtime-lead">
+        ${main}${help}
+        ${status}
+      </div>
+      <span class="obplugin-runtime-actions">${primary}${more}
+      </span>
     </div>`;
 }
 

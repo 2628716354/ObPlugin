@@ -10,6 +10,7 @@ import { featureCardHeader } from "../../core/settings/feature-card";
 import {
   RUNTIME_ICONS as ROW_ICONS,
   runtimeIconButton,
+  runtimeMoreButton,
   runtimeProgress,
   runtimeRow as runtimeCardRow,
 } from "../../core/settings/runtime-block";
@@ -19,7 +20,8 @@ interface RuntimeRow {
   /** 运行时 id，命令都带这个参数 */
   id: string;
   name: string;
-  desc: string;
+  /** 行说明：收进名称后的 ?（不再平铺） */
+  help: string;
   /** 是否已安装（Alpine 表达式，如 claudeInstalled） */
   installed: string;
   /** 状态文案字段（如 claudeStatusText） */
@@ -32,14 +34,14 @@ const RUNTIMES: RuntimeRow[] = [
   {
     id: "claude-code",
     name: "Claude Code",
-    desc: "ACP 适配器 · 支持权限确认、diff 与审计",
+    help: "ACP 适配器 · 支持权限确认、diff 与审计",
     installed: "claudeInstalled",
     statusText: "claudeStatusText",
   },
   {
     id: "deepseek-harness",
     name: "DeepSeek Harness",
-    desc: "DeepSeek 官方 agent · 自动下载便携 Node",
+    help: "DeepSeek 官方 agent · 自动下载便携 Node",
     installed: "dshInstalled",
     statusText: "dshStatusText",
     managed: "dshManaged",
@@ -50,7 +52,7 @@ function runtimeRow(runtime: RuntimeRow): string {
   const managed = runtime.managed ?? runtime.installed;
   return runtimeCardRow({
     title: runtime.name,
-    desc: runtime.desc,
+    help: runtime.help,
     radio: {
       name: "obplugin-runtime",
       value: runtime.id,
@@ -59,43 +61,46 @@ function runtimeRow(runtime: RuntimeRow): string {
     },
     statusText: runtime.statusText,
     statusState: `${runtime.installed} ? 'installed' : 'not-installed'`,
-    actions: [
+    // 行尾固定两个位置：打开所在位置 + 检查更新 / 下载（已安装与未安装二选一）
+    primary: [
       runtimeIconButton({
         icon: ROW_ICONS.folder,
-        tip: "打开安装目录",
+        tip: "打开所在位置",
         show: runtime.installed,
         onClick: `openRuntimeFolder('${runtime.id}')`,
       }),
       runtimeIconButton({
         icon: ROW_ICONS.update,
-        tip: "检查更新（与插件期望的版本比较，有新版会自动升级）",
+        tip: "检查更新并下载（与插件期望的版本比较，有新版会自动升级）",
         show: runtime.installed,
         disabled: "runtimeBusy",
         onClick: `checkRuntimeUpdate('${runtime.id}')`,
       }),
       runtimeIconButton({
+        icon: ROW_ICONS.download,
+        tip: "下载并安装运行时（自动复用当前服务商密钥，装好后离线可用）",
+        show: `${runtime.installed} === false`,
+        disabled: "runtimeBusy",
+        onClick: `installRuntime('${runtime.id}')`,
+      }),
+    ].join("\n        "),
+    more: [
+      runtimeMoreButton({
         icon: ROW_ICONS.test,
-        tip: "测试连接",
+        label: "测试连接",
         show: runtime.installed,
         disabled: "runtimeBusy",
         onClick: `testRuntime('${runtime.id}')`,
       }),
-      runtimeIconButton({
+      runtimeMoreButton({
         icon: ROW_ICONS.trash,
-        tip: "卸载运行时",
+        label: "卸载运行时",
         danger: true,
         show: managed,
         disabled: "runtimeBusy",
         onClick: `uninstallRuntime('${runtime.id}')`,
       }),
-      `<button
-          class="obplugin-btn obplugin-btn--small"
-          type="button"
-          x-show="${runtime.installed} === false"
-          x-bind:disabled="runtimeBusy"
-          x-on:click="installRuntime('${runtime.id}')"
-        >安装</button>`,
-    ].join("\n        "),
+    ].join("\n            "),
   });
 }
 
@@ -223,7 +228,7 @@ ${settingRow({
 ${RUNTIMES.map(runtimeRow).join("\n")}
 ${runtimeCardRow({
   title: "Codex CLI · Gemini CLI · Qwen Code",
-  desc: "CLI 传输层已就绪，后续版本开放安装",
+  help: "CLI 传输层已就绪，后续版本开放安装",
   statusText: "即将支持",
   statusState: "not-installed",
   statusLiteral: true,

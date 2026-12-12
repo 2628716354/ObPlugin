@@ -377,6 +377,7 @@
 .obplugin-dropdown-btn:focus-visible,
 .obplugin-dropdown-item:focus-visible,
 .obplugin-icon-btn:focus-visible,
+.obplugin-runtime-more-item:focus-visible,
 .obplugin-btn:focus-visible,
 .obplugin-help:focus-visible,
 .obplugin-sort-handle:focus-visible,
@@ -1014,6 +1015,20 @@
   cursor: pointer;
 }
 
+/* 行首左组：单选 + 名称 + ? + 状态胶囊，紧跟在一起靠左，剩余空间留给行尾图标 */
+.obplugin-runtime-lead {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.obplugin-runtime-lead .obplugin-runtime-main {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .obplugin-runtime-text {
   display: flex;
   flex-direction: column;
@@ -1070,7 +1085,7 @@
   font-size: var(--font-ui-smaller);
 }
 
-/* 打开安装目录的图标按钮 */
+/* 运行时行的图标按钮：打开目录 / 检查更新 / 下载 / 展开面板 */
 .obplugin-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1105,6 +1120,106 @@
 .obplugin-icon-btn:active {
   background-color: var(--background-modifier-active, var(--background-modifier-hover));
   transform: translateY(1px);
+}
+
+/* 运行时行的展开面板（原生 <details>）：浮在行下方，绝对定位不占行高 */
+.obplugin-runtime-more {
+  position: relative;
+  display: inline-flex;
+}
+
+.obplugin-runtime-more > summary {
+  list-style: none;
+}
+
+.obplugin-runtime-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.obplugin-runtime-more-toggle svg {
+  transition: transform 120ms ease;
+}
+
+.obplugin-runtime-more[open] > .obplugin-runtime-more-toggle {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border);
+}
+
+.obplugin-runtime-more[open] > .obplugin-runtime-more-toggle svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obplugin-runtime-more-toggle svg {
+    transition: none;
+  }
+}
+
+.obplugin-runtime-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-width: 260px;
+  padding: var(--size-4-1);
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+}
+
+/* 面板里的动作项：图标 + 文字标签 */
+.obplugin-runtime-more-item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  padding: 4px var(--size-4-2);
+  margin: 0;
+  color: var(--text-normal);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.obplugin-runtime-more-item:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+  border: none;
+  box-shadow: none;
+}
+
+.obplugin-runtime-more-item svg {
+  flex: 0 0 auto;
+}
+
+/* 危险动作（移除 / 卸载）：文字标红，和面板里的其余动作区分开 */
+.obplugin-runtime-more-item--danger {
+  color: var(--text-error);
+}
+
+.obplugin-runtime-more-item--danger:hover {
+  color: var(--text-error);
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-runtime-more-item:disabled,
+.obplugin-runtime-more-item:disabled:hover {
+  color: var(--text-faint);
+  background: transparent;
+  cursor: default;
 }
 
 /* 安装 / 卸载进行中：图标按钮禁用时不要再有悬停高亮 */
