@@ -184,26 +184,6 @@ function register(plugin: FeatureHost): FeatureRegistration {
     pasteFiles();
   };
 
-  /* ---------------- 命令：不依赖焦点也能用 ---------------- */
-
-  const commands = [
-    plugin.addCommand({
-      id: "file-ops-copy-selection",
-      name: "复制所选文件（写入剪贴板）",
-      callback: () => copySelection(false),
-    }),
-    plugin.addCommand({
-      id: "file-ops-cut-selection",
-      name: "剪切所选文件（写入剪贴板）",
-      callback: () => copySelection(true),
-    }),
-    plugin.addCommand({
-      id: "file-ops-paste-files",
-      name: "粘贴文件到所选文件夹",
-      callback: () => pasteFiles(),
-    }),
-  ];
-
   const removeDragOut = installDragOut(plugin.app);
   document.addEventListener("mousedown", onPointerDown, true);
   document.addEventListener("keydown", onKeyDown, true);
@@ -215,7 +195,6 @@ function register(plugin: FeatureHost): FeatureRegistration {
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("paste", onPaste, true);
       removeDragOut();
-      for (const command of commands) plugin.removeCommand(command.id);
     },
   };
 }
