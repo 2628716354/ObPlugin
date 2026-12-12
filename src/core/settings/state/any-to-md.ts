@@ -8,12 +8,17 @@ import { Notice } from "obsidian";
 import {
   anydocStatus,
   installAnyDoc as installConverter,
+  openAnyDocDirectory,
   uninstallAnyDoc as removeConverter,
 } from "../../../features/any-to-md/runtime";
 import { errorMessage } from "../../errors";
 import type { SettingsContext } from "./types";
 
 export interface AnyToMdState {
+  /** 是否启用右键转换（与 ACP 的启用开关同构，关闭后右键菜单不再出现） */
+  anyToMdEnabled: boolean;
+  /** 运行时单选值：只有一个运行时，固定为 anydoc，做单选框只为与 ACP 一致 */
+  anydocRuntimeId: string;
   /** 转换器是否已装好；卡片据此切换「下载 / 重新安装 + 移除」 */
   anydocInstalled: boolean;
   /** 当前平台是否有对应运行时（移动端 / 不支持的架构为 false） */
@@ -25,6 +30,10 @@ export interface AnyToMdState {
   anydocProgressStyle: string;
   anydocProgressText: string;
   refreshAnyDoc(): void;
+  /** 保存「启用右键转换」并即时生效（右键菜单每次弹都读设置，无需重挂） */
+  persistAnyToMd(): void;
+  /** 在系统文件管理器里打开安装目录 */
+  openAnyDocFolder(): void;
   installAnyDoc(): Promise<void>;
   uninstallAnyDoc(): void;
 }
@@ -45,6 +54,8 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
   const status = () => anydocStatus(plugin.app, plugin.manifest);
 
   return {
+    anyToMdEnabled: plugin.settings.anyToMd?.enabled !== false,
+    anydocRuntimeId: "anydoc",
     anydocInstalled: false,
     anydocSupported: true,
     anydocStatusText: "尚未检测",
@@ -58,6 +69,17 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
       this.anydocInstalled = current.state === "installed";
       this.anydocSupported = current.state !== "unsupported";
       this.anydocStatusText = current.detail;
+    },
+
+    persistAnyToMd(this: AnyToMdState): void {
+      plugin.settings.anyToMd = { enabled: this.anyToMdEnabled };
+      void plugin.saveSettings();
+    },
+
+    openAnyDocFolder(): void {
+      void openAnyDocDirectory(plugin.app, plugin.manifest).catch((error) => {
+        new Notice(`无法打开安装目录：${errorMessage(error)}`, 8000);
+      });
     },
 
     /** 下载并安装（已安装时即「重新安装」） */

@@ -37,7 +37,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 21;
+export const SETTINGS_SCHEMA_VERSION = 22;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -139,6 +139,13 @@ export interface ObPluginSettings {
   llm: LLMModuleSettings;
   /** 「样式设置」工具模块的配置 */
   styleSettings: StyleSettingsModuleSettings;
+  /** 「AnyToMd」工具模块的配置（schema 22） */
+  anyToMd: AnyToMdModuleSettings;
+}
+
+export interface AnyToMdModuleSettings {
+  /** 是否在文件右键菜单里提供「转换为 Markdown」 */
+  enabled: boolean;
 }
 
 const DEFAULT_SYSTEM_PROMPT =
@@ -151,6 +158,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   disabledFeatures: [],
   featureOrder: [],
   capabilities: {},
+  anyToMd: { enabled: true },
   exportModule: {
     folder: "",
     conflictMode: "overwrite",
@@ -426,5 +434,6 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       slashCommands: normalizeSlashCommandPrefs(llm.slashCommands),
     },
     styleSettings: styleSettings(data.styleSettings),
+    anyToMd: { enabled: bool(record(data.anyToMd).enabled, true) },
   };
 }

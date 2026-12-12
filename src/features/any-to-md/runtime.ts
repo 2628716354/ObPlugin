@@ -100,15 +100,16 @@ export function anydocNodePath(app: App, manifest: PluginManifest): string | nul
   const require = getNodeRequire();
   if (!asset || !dir || !require) return null;
 
-  const version = readVersion(dir, require);
-  if (version) {
-    const candidate = joinPath(dir, nodeFileName(asset, version));
+  const marker = readMarker(dir, require);
+  if (marker) {
+    if (!marker.file) return joinPath(dir, nodeFileName(asset, marker.version));
+    const candidate = joinPath(dir, marker.file);
     if (exists(require, candidate)) return candidate;
   }
   // 版本标记丢了（或被手工删过）但文件还在：直接用现存的 .node
   const found = firstNodeFile(dir, require);
   if (found) return found;
-  return joinPath(dir, nodeFileName(asset, version || ANYDOC_FALLBACK_VERSION));
+  return joinPath(dir, nodeFileName(asset, marker?.version || ANYDOC_FALLBACK_VERSION));
 }
 
 function unsupportedStatus(): AnyDocStatus {
@@ -130,27 +131,42 @@ export function anydocStatus(app: App, manifest: PluginManifest): AnyDocStatus {
     if (!require) return unsupportedStatus();
 
     // 「已安装」以 version.txt 为准：卸载时删不掉被占用的 .node，只能删这个标记
-    const version = readVersion(dir, require);
-    if (!version) return { state: "missing", version: "", detail: "未安装" };
+    const marker = readMarker(dir, require);
+    if (!marker) return { state: "missing", version: "", detail: "未安装" };
 
-    const expected = joinPath(dir, nodeFileName(asset, version));
-    if (!exists(require, expected) && !firstNodeFile(dir, require)) {
+    const expected = marker.file ? joinPath(dir, marker.file) : "";
+    if (!(expected && exists(require, expected)) && !firstNodeFile(dir, require)) {
       return { state: "missing", version: "", detail: "未安装" };
     }
 
-    return { state: "installed", version, detail: `已安装 v${version}` };
+    return { state: "installed", version: marker.version, detail: `已安装 v${marker.version}` };
   } catch {
     return { state: "missing", version: "", detail: "未安装" };
   }
 }
 
-/** 读同目录 version.txt；读不到返回空串（同时作为「是否已安装」的标记） */
-function readVersion(dir: string, require: (id: string) => any): string {
+/**
+ * 版本标记 `version.txt`：第一行版本号，第二行实际文件名。
+ * 重装会换一个新文件名（旧文件被 Windows 锁着删不掉），所以要记下来才知道该加载哪个。
+ */
+interface InstallMarker {
+  version: string;
+  file: string;
+}
+
+/** 读版本标记；读不到返回 null（同时作为「是否已安装」的标记） */
+function readMarker(dir: string, require: (id: string) => any): InstallMarker | null {
   try {
     const fs = require("fs") as { readFileSync(path: string, encoding: string): string };
-    return fs.readFileSync(joinPath(dir, "version.txt"), "utf8").trim();
+    const lines = fs
+      .readFileSync(joinPath(dir, "version.txt"), "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim());
+    const version = lines[0] ?? "";
+    if (!version) return null;
+    return { version, file: lines[1] ?? "" };
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -198,7 +214,9 @@ export async function installAnyDoc(
   await fs.promises.mkdir(dir, { recursive: true });
 
   const version = await latestVersion();
-  const fileName = nodeFileName(asset, version);
+  // 文件名带时间戳：重装时不能覆盖正在被 Obsidian 加载的旧 .node（Windows 会 EBUSY），
+  // 只能换一个新名字，再让 version.txt 指向它
+  const fileName = `${asset.replace(/\.node$/i, "")}-v${version}-${Date.now()}.node`;
   const target = joinPath(dir, fileName);
   const temp = `${target}.download`;
   await downloadFromMirrors(anydocMirrorUrls(version, asset), temp, {
@@ -206,7 +224,7 @@ export async function installAnyDoc(
     signal: options.signal,
   });
   await fs.promises.rename(temp, target);
-  await fs.promises.writeFile(joinPath(dir, "version.txt"), version, "utf8");
+  await fs.promises.writeFile(joinPath(dir, "version.txt"), `${version}\n${fileName}`, "utf8");
 
   // 旧版本残留：Windows 上正被占用的删不掉，留着下次安装或重启后再清
   try {
@@ -244,6 +262,36 @@ export async function uninstallAnyDoc(app: App, manifest: PluginManifest): Promi
     // 残留文件由下一次安装或重启后清理
     await fs.promises.rm(joinPath(dir, "version.txt"), { force: true }).catch(() => undefined);
   }
+}
+
+/** 在系统文件管理器里打开安装目录；还没下载时给出明确提示 */
+export function openAnyDocDirectory(app: App, manifest: PluginManifest): Promise<void> {
+  const require = getNodeRequire();
+  if (!require) return Promise.reject(new Error("仅桌面端支持"));
+
+  const dir = anydocInstallDir(app, manifest);
+  if (!dir) return Promise.reject(new Error("无法获取安装目录"));
+
+  const fs = require("fs") as { existsSync(path: string): boolean };
+  if (!fs.existsSync(dir)) return Promise.reject(new Error("安装目录不存在，请先下载转换器"));
+
+  const platform = (require("os") as { platform(): string }).platform();
+  const command = platform === "win32" ? "explorer.exe" : platform === "darwin" ? "open" : "xdg-open";
+
+  return new Promise((resolve, reject) => {
+    const child = (
+      require("child_process") as {
+        spawn(
+          cmd: string,
+          args: string[],
+          options: { cwd: string },
+        ): { on(event: string, cb: (...args: unknown[]) => void): void };
+      }
+    ).spawn(command, [dir], { cwd: dir });
+    child.on("error", (...args) => reject(args[0] as Error));
+    // 文件管理器是常驻进程，spawn 成功即视为已打开
+    child.on("spawn", () => resolve());
+  });
 }
 
 /** 清掉 Node 对该文件的 require 缓存（文件不存在时 resolve 会抛错，忽略即可） */

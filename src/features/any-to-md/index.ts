@@ -53,6 +53,8 @@ function register(plugin: FeatureHost): FeatureRegistration {
   }
 
   const handler = (menu: Menu, file: TAbstractFile): void => {
+    // 设置里的启用开关关掉后，右键菜单即时不再出现（不用重挂监听）
+    if (plugin.settings.anyToMd?.enabled === false) return;
     if (!(file instanceof TFile) || !isConvertiblePath(file.path)) return;
     menu.addItem((item) =>
       item

@@ -22,21 +22,39 @@ export function anyToMdSettingsCard(): string {
       "转换器来自 firecrawl/anydoc（MIT 许可），首次使用需下载约 8MB 的单文件运行时，装好后离线可用",
       "支持格式：Word（doc/docx/docm）、PPT（ppt/pps/pot/pptx/pptm/ppsx/ppsm）、Excel（xls/xlsx/xlsm/xlsb）、ODF（odt/ods/odp）、RTF、EPUB、CSV、PDF",
       "用法：在文件列表里右键文件 →「AnyToMd：转换为 Markdown」；输出 Markdown 放在源文件同一目录，不覆盖已有文件（同名自动加 (1)、(2)）",
+      "右上角开关关掉后右键菜单不再出现，已下载的运行时仍保留，随时可再打开",
       "扫描版 PDF 不支持（本地没有 OCR），需要先自行 OCR 再转换",
     ],
   })}
 
     <div class="obplugin-divider"></div>
 ${runtimeSection({
-  title: "转化器运行时",
-  desc: "下载到插件目录的 bin/anydoc/ 下，不改系统环境、不需要单独装 Node。",
+  title: "运行时管理",
+  desc: "下载到插件目录的 bin/anydoc/ 下，不改系统环境、不需要单独装 Node。仅桌面端可用。",
+  aside: `<label class="obplugin-switch" data-tip="启用右键转换">
+        <input type="checkbox" x-model="anyToMdEnabled" x-on:change="persistAnyToMd" />
+        <span class="obplugin-slider"></span>
+      </label>`,
+  show: "anyToMdEnabled",
   rows: [
     runtimeRow({
       title: "anydoc 原生模块",
       desc: "单文件 .node，按当前平台自动选择",
+      radio: {
+        name: "obplugin-anydoc-runtime",
+        value: "anydoc",
+        model: "anydocRuntimeId",
+        onChange: "refreshAnyDoc",
+      },
       statusText: "anydocStatusText",
       statusState: "anydocInstalled ? 'installed' : 'not-installed'",
       actions: [
+        runtimeIconButton({
+          icon: RUNTIME_ICONS.folder,
+          tip: "打开安装目录",
+          show: "anydocInstalled",
+          onClick: "openAnyDocFolder",
+        }),
         runtimeIconButton({
           icon: RUNTIME_ICONS.download,
           tip: "下载转换器（约 8MB，装好后离线可用）",
