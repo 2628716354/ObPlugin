@@ -2,6 +2,7 @@
  * Wiki 待办：把 ACP 的 plan 更新同步为 Markdown 清单。
  * 纯函数，方便单测；写入位置由 UI 决定（默认 `<wikiRoot>/todo.md`）。
  */
+import { formatDateTime } from "../../../core/time";
 
 export interface TodoEntry {
   content: string;
@@ -14,7 +15,7 @@ export function renderTodo(entries: TodoEntry[], updatedAt: number): string {
   const lines: string[] = [
     "# LLM 待办",
     "",
-    `> 由 ACP 计划自动同步于 ${formatTime(updatedAt)}。`,
+    `> 由 ACP 计划自动同步于 ${formatDateTime(updatedAt)}。`,
     "",
   ];
 
@@ -49,10 +50,3 @@ function extractManualSection(existing: string | null): string {
   return existing.slice(index).trim();
 }
 
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}

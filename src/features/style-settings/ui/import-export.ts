@@ -4,6 +4,7 @@ import type { SettingValue, SettingValues } from "../core/types";
 import { label } from "../core/locale";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { addPasteButton } from "../../../core/ui/clipboard";
+import { errorMessage } from "../../../core/errors";
 
 export class StyleSettingsExportModal extends Modal {
   constructor(
@@ -106,7 +107,7 @@ export class StyleSettingsImportModal extends Modal {
         this.close();
       } catch (cause) {
         error.addClass("active");
-        error.setText(`${label("Error:")} ${cause instanceof Error ? cause.message : String(cause)}`);
+        error.setText(`${label("Error:")} ${errorMessage(cause)}`);
       }
     };
 

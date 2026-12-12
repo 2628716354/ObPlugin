@@ -10,6 +10,7 @@ import { App, Notice, Setting, setIcon } from "obsidian";
 import type { StyleSettingsStore } from "../core/manager";
 import type { SettingValues, StyleSection } from "../core/types";
 import { collectThemeKeys } from "../core/keys";
+import { formatDateTime } from "../../../core/time";
 import { findSchemeForValues, type StyleScheme } from "../core/schemes";
 import {
   isThemePaletteActive,
@@ -61,17 +62,15 @@ const SOURCE_TAG: Record<PaletteSource, string> = {
   custom: "我的",
 };
 
-function formatDate(timestamp: number): string {
-  if (!timestamp) return "";
-  const date = new Date(timestamp);
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+function formatCreatedAt(timestamp: number): string {
+  // 0 / 缺失时不要显示 1970，保持空串（describe 里用 filter(Boolean) 去掉）
+  return timestamp ? formatDateTime(timestamp) : "";
 }
 
 function describe(entry: PaletteEntry): string {
   if (entry.source === "custom") {
     const count = entry.values ? Object.keys(entry.values).length : 0;
-    return [`${count} 项设置`, formatDate(entry.createdAt ?? 0)].filter(Boolean).join(" · ");
+    return [`${count} 项设置`, formatCreatedAt(entry.createdAt ?? 0)].filter(Boolean).join(" · ");
   }
   const kind = entry.setting?.kind === "variable" ? "变量值" : "类名";
   const value = entry.setting?.value ?? "";

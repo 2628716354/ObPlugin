@@ -6,6 +6,7 @@
  */
 import type { ExploreMeta, ExploreRound } from "../llm/types";
 import { hasParentSegment, slugifyTitle } from "./paths";
+import { formatCompactDate } from "../../../core/time";
 
 /** 复盘段落的锚点：追加前先剥掉旧段落，避免重复写回时堆出多个标题 */
 export const EXPLORE_REVIEW_MARKER = "<!-- obplugin:explore-review -->";
@@ -182,10 +183,7 @@ export function renderExploreNote(essay: ExploreEssay, topic: string, at: number
  * 具体生成时间记在正文的「生成于」里，文件名保持短、好读。
  */
 export function exploreDraftFileName(title: string, at: number): string {
-  const date = new Date(at);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
-  return `${stamp}-${slugifyTitle(title, "探索")}.md`;
+  return `${formatCompactDate(at)}-${slugifyTitle(title, "探索")}.md`;
 }
 
 export function buildAskPrompt(title: string, body: string, questions: string[]): string {

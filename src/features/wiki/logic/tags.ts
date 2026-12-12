@@ -6,6 +6,7 @@
  * 小写、不带 `#`、空格转 `-`、允许 `主题/子主题`，每页建议 2~5 个。
  */
 import { normalizeVaultPath, titleFromPath } from "./paths";
+import { formatDateTime } from "../../../core/time";
 
 export interface TaggedPage {
   path: string;
@@ -385,7 +386,7 @@ export function renderTagIndex(pages: TaggedPage[], updatedAt: number): string {
   const lines: string[] = [
     "# Wiki 标签索引",
     "",
-    `> 自动生成，请勿手工编辑。最近更新：${formatTime(updatedAt)}。`,
+    `> 自动生成，请勿手工编辑。最近更新：${formatDateTime(updatedAt)}。`,
     "",
   ];
 
@@ -419,10 +420,3 @@ export function listAllTags(pages: TaggedPage[]): string[] {
   return collectTags(pages).groups.map((group) => group.tag);
 }
 
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}

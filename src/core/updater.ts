@@ -7,6 +7,7 @@
  */
 import { App, Plugin, requestUrl } from "obsidian";
 import { GITEE_REPO, GITHUB_REPO, RELEASE_ASSETS, type ReleaseAsset } from "./config";
+import { errorMessage } from "./errors";
 
 /** Obsidian 未公开的插件管理器接口，仅用到这三个成员 */
 interface PluginManagerLike {
@@ -126,7 +127,7 @@ async function downloadFile(tag: string, file: ReleaseAsset): Promise<DownloadRe
       }
       return { data, missing: false, errors };
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+      errors.push(errorMessage(error));
     }
   }
 
@@ -155,7 +156,7 @@ function validatePayload(
       throw new Error(`插件 id 为 ${manifest.id}，与当前插件不符`);
     }
   } catch (error) {
-    throw new Error(`manifest.json 无效：${error instanceof Error ? error.message : String(error)}`, {
+    throw new Error(`manifest.json 无效：${errorMessage(error)}`, {
       cause: error,
     });
   }
@@ -240,7 +241,7 @@ export async function installRelease(
     }
   } catch (error) {
     const failed = await rollback(app, backups, touched);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     const rollbackNote =
       failed.length > 0
         ? `，以下文件回滚失败：${failed.join("、")}；插件可能处于新旧混合状态，请用 BRAT 重新安装`

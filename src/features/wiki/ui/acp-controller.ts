@@ -19,6 +19,7 @@ import type {
   AcpSessionUpdate,
 } from "../llm/acp/types";
 import { getNodeRequire } from "../../../core/node";
+import { ensureParentFolder } from "../../../core/vault-fs";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat } from "../llm/diff";
 import { hasParentSegment, isUnder, normalizeVaultPath } from "../logic/paths";
@@ -332,14 +333,7 @@ export class AcpController {
   }
 
   private async ensureParent(path: string): Promise<void> {
-    const adapter = this.options.app.vault.adapter;
-    const segments = path.split("/");
-    segments.pop();
-    let current = "";
-    for (const segment of segments) {
-      current = current ? `${current}/${segment}` : segment;
-      if (!(await adapter.exists(current))) await adapter.mkdir(current);
-    }
+    await ensureParentFolder(this.options.app, path);
   }
 
   private nodeFs(): {

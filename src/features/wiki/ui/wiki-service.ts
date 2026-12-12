@@ -4,6 +4,7 @@
  * 纯逻辑在 src/wiki/ 下，这里只负责把文件系统接口接到 Obsidian Vault。
  */
 import { App, TFile } from "obsidian";
+import { ensureParentFolder } from "../../../core/vault-fs";
 import { initWiki, type WikiIO, type WikiInitResult } from "../logic/scaffold";
 import type { WikiTopic } from "../logic/explore";
 import { renderIndex } from "../logic/indexgen";
@@ -323,14 +324,7 @@ export class WikiService {
   }
 
   private async ensureParent(path: string): Promise<void> {
-    const adapter = this.app.vault.adapter;
-    const segments = normalizeVaultPath(path).split("/");
-    segments.pop();
-    let current = "";
-    for (const segment of segments) {
-      current = current ? `${current}/${segment}` : segment;
-      if (!(await adapter.exists(current))) await adapter.mkdir(current);
-    }
+    await ensureParentFolder(this.app, path);
   }
 }
 

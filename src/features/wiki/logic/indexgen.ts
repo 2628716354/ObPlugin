@@ -3,6 +3,7 @@
  * 每次 ingest / lint 后重建，保证索引与页面一致。
  */
 import { isUnder, normalizeVaultPath, titleFromPath } from "./paths";
+import { formatDateTime } from "../../../core/time";
 
 export interface WikiPageRef {
   path: string;
@@ -21,7 +22,7 @@ export function renderIndex(
   const lines: string[] = [
     "# LLM Wiki 索引",
     "",
-    `> 自动生成，请勿手工编辑。最近更新：${formatTime(updatedAt)}。`,
+    `> 自动生成，请勿手工编辑。最近更新：${formatDateTime(updatedAt)}。`,
     "",
   ];
 
@@ -68,10 +69,3 @@ function relativize(path: string, baseDir: string): string {
   return index === -1 ? path : path.slice(index + marker.length);
 }
 
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
-}

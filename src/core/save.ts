@@ -7,6 +7,7 @@
  */
 import { App, Notice, normalizePath } from "obsidian";
 import { getNodeRequire } from "./node";
+import { ensureVaultFolder } from "./vault-fs";
 
 interface ElectronDialog {
   showSaveDialogSync?: (window: unknown, options: Record<string, unknown>) => string | undefined;
@@ -198,17 +199,6 @@ async function writeToVault(
   const existed = await app.vault.adapter.exists(path);
   await app.vault.adapter.writeBinary(path, toArrayBuffer(bytes));
   return { path, overwrote: existed };
-}
-
-/** adapter.mkdir 不保证递归创建，逐级补齐每一层，兑现「目录不存在会自动创建」 */
-async function ensureVaultFolder(app: App, dir: string): Promise<void> {
-  let current = "";
-  for (const part of dir.split("/").filter(Boolean)) {
-    current = current ? `${current}/${part}` : part;
-    if (!(await app.vault.adapter.exists(current))) {
-      await app.vault.adapter.mkdir(current);
-    }
-  }
 }
 
 /** 写入本地磁盘目录（目录不存在时递归创建；overwrite=false 时重名自动加序号） */

@@ -13,6 +13,7 @@ import { buildEpub } from "./epub/build";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
 import { exportSettingsCard } from "./settings-card";
+import { errorMessage } from "../../core/errors";
 
 /** 注册三个导出命令（命令 ID 保持不变，避免用户快捷键失效） */
 function register(plugin: FeatureHost): FeatureRegistration {
@@ -152,7 +153,7 @@ async function runExport(
   } catch (error) {
     console.error(`[obplugin] 导出 ${options.label} 失败`, error);
     new Notice(
-      `导出 ${options.label} 失败：${error instanceof Error ? error.message : String(error)}`,
+      `导出 ${options.label} 失败：${errorMessage(error)}`,
       12000,
     );
   } finally {

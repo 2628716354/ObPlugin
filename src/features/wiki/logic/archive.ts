@@ -5,6 +5,7 @@
  */
 import { slugifyTitle } from "./paths";
 import type { ChatMessage } from "../llm/types";
+import { formatDateTime, formatStamp } from "../../../core/time";
 
 /** 让模型总结对话时使用的提示词，正文接对话记录 */
 export const ARCHIVE_PROMPT = [
@@ -27,21 +28,13 @@ export interface ArchiveNoteInput {
 
 /** `会话总结-<标题 slug>-YYYYMMDD-HHmmss.md`，秒级时间戳避免同名冲突 */
 export function archiveFileName(title: string, at: number): string {
-  const date = new Date(at);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(
-    date.getHours(),
-  )}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+  const stamp = formatStamp(at);
   return `会话总结-${slugifyTitle(title, "对话")}-${stamp}.md`;
 }
 
 /** 归档笔记正文：标题 + 元信息 + 精华总结 */
 export function renderArchiveNote(input: ArchiveNoteInput): string {
-  const date = new Date(input.at);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
+  const time = formatDateTime(input.at);
   return [
     `# 会话总结：${input.title}`,
     "",

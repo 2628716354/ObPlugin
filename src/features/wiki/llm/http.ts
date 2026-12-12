@@ -18,10 +18,8 @@ export function joinUrl(baseUrl: string, path: string): string {
   return `${base}${suffix}`;
 }
 
-/** 统一提取异常文案，避免各处重复判断 Error */
-export function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+/** 统一提取异常文案；实现放在 core/errors.ts，保留旧名以兼容既有调用 */
+export { errorMessage as describeError } from "../../../core/errors";
 
 /** 读取非 2xx 响应的错误信息，尽量解析出服务端给出的 message */
 export async function readErrorMessage(response: Response): Promise<string> {

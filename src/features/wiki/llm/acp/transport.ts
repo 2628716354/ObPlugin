@@ -11,6 +11,7 @@ import {
   type JsonRpcErrorShape,
   type JsonRpcId,
 } from "./types";
+import { errorMessage } from "../../../../core/errors";
 
 /** 面向行的双向通道：实现方负责编码/解码与进程生命周期 */
 export interface RpcChannel {
@@ -179,7 +180,7 @@ export class JsonRpcPeer {
       const result = await this.requestHandler(method, params);
       this.send({ jsonrpc: "2.0", id, result: result ?? null });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       const code =
         error instanceof JsonRpcError ? error.code : JSON_RPC_ERRORS.internalError;
       this.sendError(id, { code, message });

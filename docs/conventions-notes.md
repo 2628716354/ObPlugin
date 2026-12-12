@@ -4,6 +4,8 @@
 > 维护规则：改对应功能代码的同一提交必须同步更新本文和 AGENTS.md 的摘要/索引；
 > 只改代码不改文档视为未完成。以下是原文，按主题归类。
 
+- **公共小工具只有一份实现，写之前先找**：异常文案 `core/errors.ts` 的 `errorMessage()`、日期格式化 `core/time.ts`、逐级建目录 `core/vault-fs.ts`、设置行模板 `core/settings/setting-row.ts` 的 `settingRow()` 与 `escapeAttr()`。2026-12-12 全项目审计时发现 `errorMessage` 被内联 20 处、日期格式化各写 8 份、建目录循环 4 份、设置行 HTML 手写十几处——新增同类逻辑时直接复用，不要复制粘贴
+- **功能卡片的结构统一生成**：标题区 `featureCardHeader()`（`core/settings/feature-card.ts`），字段行 `settingRow()`；列表型区块（如运行时）用数据数组 + 渲染函数，不要为每个条目复制一段 HTML 再配一个一行转发方法
 - **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
 - **浏览器支持策略 / 构建目标**：参考环境是 Obsidian 1.7+ / Electron 43（Chromium 150），桌面端按 Baseline 现成 API 直接用、**不加 polyfill**。`tsconfig` 用 `target ES2022` + `lib [DOM, ES2024]`、`esbuild.config.mjs` 用 `target es2022`（原 ES2020/es2018 会在类型检查阶段挡住 `toSorted` / `Promise.withResolvers` / `Error cause`）。代码已用这些现代 API；移动端 iOS 需 17.4+ 才支持 `Promise.withResolvers`，若要兼容更老移动端需单独 feature-detect，不要为了它整体降级 target。文本输入回车提交一律先判 `event.isComposing || event.keyCode === 229` 再执行（Safari 有 `compositionend` 早于确认 `Enter` 的事件顺序 bug，只判 `isComposing` 不够），否则中文选字时按回车会误保存 / 误发送。
 - **按功能分目录**：`src/core/` 放插件级共享（`config` / `save` / `updater` / `settings` / `feature` 契约），`src/features/<功能>/` 自带 `index.ts`（注册命令/视图）、`settings-card.ts` 与业务子目录。新增功能实现 `FeatureModule` 并加入 `src/main.ts` 的 `features` 数组；`register()` 必须返回 `FeatureRegistration`，在 `dispose()` 里撤销命令/功能区图标并关闭自己的视图，这样设置面板的齿轮才能运行时启停；业务代码不要堆回 `main.ts`，卡片也不要加回 `core/settings/template.ts`

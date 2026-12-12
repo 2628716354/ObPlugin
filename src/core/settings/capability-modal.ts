@@ -14,6 +14,7 @@ import { normalizeCapabilityPref, type CapabilityPref } from "../capabilities";
 import { displayIconName } from "../icons";
 import { addInfoIcon, attachTooltip, enhanceTooltips } from "../ui/tooltip";
 import { IconPickerModal } from "./icon-picker-modal";
+import { errorMessage } from "../errors";
 
 /** 卡片标题旁的齿轮按钮（静态模板，由各功能 settingsCard() 直接拼进去） */
 export function capabilityGear(featureId: string): string {
@@ -203,7 +204,7 @@ export class CapabilityModal extends Modal {
       row.el.toggleClass("is-hidden", !row.toggle.checked);
       attachTooltip(row.toggleWrap, row.toggle.checked ? "点击隐藏" : "点击显示");
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       new Notice(`保存失败：${message}`, 8000);
     }
   }
@@ -213,7 +214,7 @@ export class CapabilityModal extends Modal {
       await this.plugin.resetCapabilities(this.featureId);
       new Notice("已恢复默认命令与图标", 3000);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       new Notice(`恢复默认失败：${message}`, 8000);
     }
     this.render();

@@ -6,6 +6,7 @@ import { StyleSettingsPanel } from "./panel";
 import { closeColorPickers } from "./color-picker";
 import { StyleSettingsPreviewModal } from "./preview-modal";
 import { hideTooltip } from "../../../core/ui/tooltip";
+import { errorMessage } from "../../../core/errors";
 
 export class StyleSettingsModal extends Modal {
   private panel: StyleSettingsPanel | null = null;
@@ -53,7 +54,7 @@ export class StyleSettingsModal extends Modal {
       console.error("[obplugin] 样式设置面板渲染失败", error);
       controls.createDiv({
         cls: "style-settings-error",
-        text: `面板渲染失败：${error instanceof Error ? error.message : String(error)}`,
+        text: `面板渲染失败：${errorMessage(error)}`,
       });
     }
   }

@@ -5,6 +5,7 @@
 import { renderIndex } from "./indexgen";
 import { LOG_HEADER } from "./log";
 import { WIKI_DIRS, WIKI_INDEX_FILE, WIKI_LOG_FILE, joinVaultPath } from "./paths";
+import { parentFolderChain } from "../../../core/vault-fs";
 
 export interface WikiIO {
   exists(path: string): Promise<boolean>;
@@ -60,12 +61,7 @@ export async function initWiki(
 }
 
 async function ensureParent(io: WikiIO, path: string): Promise<void> {
-  const segments = path.split("/");
-  segments.pop();
-  if (segments.length === 0) return;
-  let current = "";
-  for (const segment of segments) {
-    current = current ? `${current}/${segment}` : segment;
-    if (!(await io.exists(current))) await io.mkdir(current);
+  for (const folder of parentFolderChain(path)) {
+    if (!(await io.exists(folder))) await io.mkdir(folder);
   }
 }

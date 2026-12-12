@@ -6,6 +6,7 @@
  * 这样每张卡片的标题行都只有「标题 + 齿轮」，高度自然对齐。
  */
 import { capabilityGear } from "./capability-modal";
+import { escapeAttr } from "./setting-row";
 
 export interface FeatureCardHeaderOptions {
   /** 功能 id：齿轮用它去查该功能注册了哪些命令 / 图标 */
@@ -14,10 +15,6 @@ export interface FeatureCardHeaderOptions {
   desc: string;
   /** 卡片级补充说明：每个元素一行，挂在描述行最前面的 ? 图标上 */
   help?: string[];
-}
-
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
 export function featureCardHeader(options: FeatureCardHeaderOptions): string {

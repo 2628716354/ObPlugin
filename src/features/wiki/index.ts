@@ -10,6 +10,7 @@ import { LlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
 import { VaultGit, readLastIngest, resolveBasePath } from "./ui/vault-git";
 import { WikiService } from "./ui/wiki-service";
 import { wikiSettingsCard } from "./settings-card";
+import { errorMessage } from "../../core/errors";
 
 /** Obsidian 无法注销已注册的视图，全生命周期只注册一次 */
 let viewRegistered = false;
@@ -67,7 +68,7 @@ async function rollbackLastWikiChange(plugin: FeatureHost): Promise<void> {
       10000,
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     new Notice(`回滚失败：${message}`, 10000);
   }
 }

@@ -38,6 +38,7 @@ import type { ConflictMode } from "./config";
 import { normalizeFeatureOrder, orderFeatures } from "./config";
 import { clampLlmNumbers } from "./llm-fields";
 import { buildTemplate, type FeatureItem } from "./template";
+import { errorMessage } from "../errors";
 
 /** Alpine 组件状态 */
 interface SettingsState {
@@ -124,14 +125,11 @@ interface SettingsState {
   startInstall(id: string): Promise<void>;
   runTest(id: string): Promise<void>;
   removeRuntime(id: string): void;
-  installClaude(): Promise<void>;
-  installDsh(): Promise<void>;
-  testClaude(): Promise<void>;
-  testDsh(): Promise<void>;
-  uninstallClaude(): void;
-  uninstallDsh(): void;
-  openClaudeFolder(): void;
-  openDshFolder(): void;
+  /** 按运行时 id 操作，卡片 HTML 由数据生成，不再为每个运行时写一套转发方法 */
+  installRuntime(id: string): Promise<void>;
+  testRuntime(id: string): Promise<void>;
+  uninstallRuntime(id: string): void;
+  openRuntimeFolder(id: string): void;
   openFolder(id: string): Promise<void>;
   cancelRuntime(): void;
   persistPolicies(): Promise<void>;
@@ -387,7 +385,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           }, 600);
         } catch (error) {
           this.busy = false;
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           this.statusState = "error";
           this.statusText = `更新失败：${message}`;
           new Notice(`ObPlugin 更新失败：${message}`, 8000);
@@ -633,7 +631,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.runtimeProgressText = result.detail;
           new Notice(`${label} 安装完成：${result.detail}`, 5000);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           this.runtimeProgressText = controller.signal.aborted
             ? "已取消安装"
             : `安装失败：${message}`;
@@ -668,7 +666,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
           this.runtimeProgressText = message;
           new Notice(message, 5000);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           this.runtimeProgressText = `测试失败：${message}`;
           new Notice(`ACP 测试失败：${message}`, 12000);
         } finally {
@@ -688,28 +686,16 @@ export class ObPluginSettingTab extends PluginSettingTab {
         new Notice("已卸载运行时", 3000);
       },
 
-      async installClaude(this: SettingsState): Promise<void> {
-        await this.startInstall("claude-code");
+      async installRuntime(this: SettingsState, id: string): Promise<void> {
+        await this.startInstall(id);
       },
 
-      async installDsh(this: SettingsState): Promise<void> {
-        await this.startInstall("deepseek-harness");
+      async testRuntime(this: SettingsState, id: string): Promise<void> {
+        await this.runTest(id);
       },
 
-      async testClaude(this: SettingsState): Promise<void> {
-        await this.runTest("claude-code");
-      },
-
-      async testDsh(this: SettingsState): Promise<void> {
-        await this.runTest("deepseek-harness");
-      },
-
-      uninstallClaude(this: SettingsState): void {
-        this.removeRuntime("claude-code");
-      },
-
-      uninstallDsh(this: SettingsState): void {
-        this.removeRuntime("deepseek-harness");
+      uninstallRuntime(this: SettingsState, id: string): void {
+        this.removeRuntime(id);
       },
 
       /** 在系统文件管理器中定位安装目录 */
@@ -717,17 +703,13 @@ export class ObPluginSettingTab extends PluginSettingTab {
         try {
           await openRuntimeDirectory(id);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           new Notice(`无法打开安装目录：${message}`, 8000);
         }
       },
 
-      openClaudeFolder(this: SettingsState): void {
-        void this.openFolder("claude-code");
-      },
-
-      openDshFolder(this: SettingsState): void {
-        void this.openFolder("deepseek-harness");
+      openRuntimeFolder(this: SettingsState, id: string): void {
+        void this.openFolder(id);
       },
 
       cancelRuntime(): void {

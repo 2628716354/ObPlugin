@@ -4,6 +4,7 @@
  */
 import { diffLines, diffStat } from "../llm/diff";
 import type { IngestPage } from "../logic/ingest";
+import { formatDateTime } from "../../../core/time";
 
 export interface IngestChange {
   path: string;
@@ -40,9 +41,8 @@ export function changeOf(path: string, before: string, after: string): IngestCha
   return { path, before, after, added: stat.added, removed: stat.removed };
 }
 
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+// 统一实现放在 core/errors.ts，这里保留同名导出，避免改动大量既有 import
+export { errorMessage } from "../../../core/errors";
 
 /** 页面列表转路径 → 内容快照 */
 export function snapshotOf(pages: { path: string; content: string }[]): Record<string, string> {
@@ -70,11 +70,7 @@ export function makeIngestId(): string {
  * 会话可能跨天、跨机器同步，只显示时分容易误读时间顺序，所以一律带年月日。
  */
 export function formatMessageTime(at: number): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return formatDateTime(at);
 }
 
 /** 用户中断斜杠指令（lint / ingest / explore）时抛出的哨兵错误 */

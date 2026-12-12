@@ -2,6 +2,7 @@
  * Wiki 路径工具：统一 Vault 相对路径、校验页面归属、生成文件名。
  * 纯函数，Vault 读写由调用方负责。
  */
+import { formatMonth } from "../../../core/time";
 
 /** wiki 根目录下的固定子目录 */
 export const WIKI_DIRS = {
@@ -110,8 +111,7 @@ export function titleFromPath(path: string): string {
 
 /** 处理完的素材归档路径：`<root>/legacy/YYYY-MM/<原文件名>` */
 export function legacyArchivePath(root: string, sourcePath: string, at: number): string {
-  const date = new Date(at);
-  const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const month = formatMonth(at);
   const base = normalizeVaultPath(sourcePath).split("/").pop() || "untitled.md";
   return joinVaultPath(root, WIKI_DIRS.legacy, month, base);
 }

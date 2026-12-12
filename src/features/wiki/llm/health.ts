@@ -4,6 +4,7 @@
  */
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import { createProvider } from "./provider";
+import { errorMessage } from "../../../core/errors";
 
 export interface ConnectionResult {
   ok: boolean;
@@ -39,7 +40,7 @@ export async function testConnection(
     // 某些网关只返回结束事件、不返回正文，能正常结束也算连通
     return { ok: true, message: `连接成功：${model}` };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     return {
       ok: false,
       // AbortSignal.timeout 到期后 signal.aborted 为 true；错误名是 TimeoutError

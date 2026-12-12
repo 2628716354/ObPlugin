@@ -4,6 +4,7 @@
  */
 import { requestUrl } from "obsidian";
 import { GITEE_REPO, GITHUB_REPO, RELEASE_API } from "../config";
+import { errorMessage } from "../errors";
 
 /** 加时间戳尽量绕过 CDN 缓存（实测 jsDelivr 对 @main 仍可能返回旧文件，故检查逻辑改为多源取最大值） */
 function cacheBuster(): string {
@@ -114,7 +115,7 @@ export async function fetchLatestVersion(): Promise<string> {
       const version = result.value.trim();
       if (version) versions.push(version);
     } else {
-      const raw = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      const raw = errorMessage(result.reason);
       errors.push(/rate limit/i.test(raw) ? "接口限流" : raw);
     }
   }

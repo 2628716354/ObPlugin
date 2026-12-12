@@ -17,6 +17,7 @@ import {
   type SlashCommandPrefs,
   type WikiCommandName,
 } from "../logic/slash";
+import { errorMessage } from "../../../core/errors";
 
 interface CommandRow {
   name: WikiCommandName;
@@ -168,7 +169,7 @@ export class SlashCommandModal extends Modal {
       this.onSaved();
     } catch (error) {
       console.error("[obplugin] 保存斜杠命令设置失败", error);
-      new Notice(`保存斜杠命令设置失败：${error instanceof Error ? error.message : String(error)}`, 6000);
+      new Notice(`保存斜杠命令设置失败：${errorMessage(error)}`, 6000);
     }
   }
 }

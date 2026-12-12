@@ -11,6 +11,7 @@
  */
 import { App, TFile, normalizePath } from "obsidian";
 import { readImageMeta, type ImageMeta } from "./meta";
+import { errorMessage } from "../../../core/errors";
 
 export interface ResolvedImage {
   file: TFile;
@@ -67,7 +68,7 @@ export class ImageResolver {
       }
       return { image: { file, bytes, meta } };
     } catch (error) {
-      return { error: `读取图片失败：${error instanceof Error ? error.message : String(error)}` };
+      return { error: `读取图片失败：${errorMessage(error)}` };
     }
   }
 

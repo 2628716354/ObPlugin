@@ -25,6 +25,7 @@ import { exportFeature } from "./features/export";
 import { wikiFeature } from "./features/wiki";
 import { styleSettingsFeature } from "./features/style-settings";
 import { vaultSwitchFeature } from "./features/vault-switch";
+import { errorMessage } from "./core/errors";
 
 export default class ObPluginPlugin extends Plugin {
   // 用 normalizeSettings(null) 生成初始值，避免与 DEFAULT_SETTINGS 共享嵌套对象引用
@@ -198,7 +199,7 @@ export default class ObPluginPlugin extends Plugin {
       if (!silent) new Notice(`已是最新版本（${currentVersion}）`);
       return { state: "latest", latest };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       if (!silent) new Notice(`检查更新失败：${message}`, 8000);
       return { state: "error", message };
     } finally {

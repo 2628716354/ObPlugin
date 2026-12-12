@@ -7,6 +7,7 @@ import yaml from "js-yaml";
 import { detectIndent } from "./indent";
 import { validateSetting } from "./validate";
 import type { StyleSection, StyleSetting, ValidationWarning } from "./types";
+import { errorMessage } from "../../../core/errors";
 
 /** 供测试/外部一次性匹配使用；内部扫描一律新建正则，避免共享 lastIndex */
 export const settingRegExp = /\/\*!?\s*@settings[\r\n]+?([\s\S]+?)\*\//g;
@@ -78,7 +79,7 @@ export function parseStyleSheet(
       sections.push(parsed.section);
       for (const warning of parsed.warnings) warnings.push({ name, warning });
     } catch (error) {
-      errors.push({ name, error: error instanceof Error ? error.message : String(error) });
+      errors.push({ name, error: errorMessage(error) });
     }
   }
   return { sections, warnings, errors };

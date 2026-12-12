@@ -9,6 +9,7 @@ import { App, ButtonComponent, Modal, Notice, TextAreaComponent } from "obsidian
 import { parseSchemeValues, type StyleScheme } from "../core/schemes";
 import type { SettingValues } from "../core/types";
 import { addPasteButton } from "../../../core/ui/clipboard";
+import { errorMessage } from "../../../core/errors";
 
 export interface SchemeEditHost {
   updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
@@ -68,7 +69,7 @@ export class SchemeEditModal extends Modal {
           values = parseSchemeValues(json.inputEl.value);
         } catch (cause) {
           error.addClass("active");
-          error.setText(cause instanceof Error ? cause.message : String(cause));
+          error.setText(errorMessage(cause));
           return;
         }
         error.removeClass("active");
