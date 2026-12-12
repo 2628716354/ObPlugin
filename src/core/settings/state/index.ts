@@ -1,0 +1,55 @@
+/**
+ * 把各分片拼成 Alpine 组件状态。
+ *
+ * 这里只放**跨分片的装配**（初始化监听、拖拽排序、首次刷新运行时），
+ * 具体字段与动作按卡片分在 `update` / `export` / `llm` / `runtime` / `features`。
+ */
+import { SortableList } from "../../ui/sortable-list";
+import { createExportState, type ExportState } from "./export";
+import { createFeatureState, type FeatureState } from "./features";
+import { createLlmState, type LlmState } from "./llm";
+import { createRuntimeState, type RuntimeState } from "./runtime";
+import { createUpdateState, type UpdateState } from "./update";
+import type { AlpineScope, SettingsContext } from "./types";
+
+/** 设置面板的完整 Alpine 状态（模板里 `x-data="obpluginSettings"`） */
+export type SettingsState = AlpineScope &
+  UpdateState &
+  ExportState &
+  LlmState &
+  RuntimeState &
+  FeatureState & {
+    init(): void;
+  };
+
+export function createSettingsState(ctx: SettingsContext): SettingsState {
+  const plugin = ctx.plugin;
+
+  return {
+    ...createUpdateState(ctx),
+    ...createExportState(ctx),
+    ...createLlmState(ctx),
+    ...createRuntimeState(ctx),
+    ...createFeatureState(ctx),
+
+    init(this: SettingsState): void {
+      // x-model 改动后写回插件设置
+      this.$watch?.("autoCheck", (value: boolean) => {
+        plugin.settings.autoCheckUpdates = value;
+        void plugin.saveSettings();
+      });
+      // x-ref / x-for 在这一帧才就绪；事件委托在容器上，之后行怎么重建都不用重绑
+      this.$nextTick?.(() => {
+        const list = this.$refs?.featureList;
+        if (!list) return;
+        new SortableList(list, {
+          handleSelector: ".obplugin-feature-drag",
+          onReorder: (keys) => this.onFeatureReorder(keys),
+        });
+      });
+      this.refreshRuntimes();
+    },
+  };
+}
+
+export type { AlpineScope, SettingsContext } from "./types";

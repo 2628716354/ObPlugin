@@ -97,7 +97,8 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/ui/sortable-list.ts` | 通用拖拽排序组件：Pointer Events + transform 预览、键盘 ↑/↓ 排序、`data-sort-key` 行 + `onReorder` 回调；**监听器委托到 `document` 捕获阶段**（`capture:true`，不在手柄上逐个绑、也不用 MutationObserver，行重建无需补绑），`pointerdown` 用 `closest(handleSelector)` 认手柄、`ignoreSelector` 先排除；拖动期间只要指针在文档里就一直跟手，`setPointerCapture` 失败不能卡住 `drag`，新的 `pointerdown` 会重置没收到 `pointerup` 的陈旧状态；斜杠命令弹窗与齿轮功能菜单共用 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`（当前 20）、迁移与深合并、`normalizeDisabledFeatures` / `isFeatureEnabled` / `capabilities` 规整、`llm.slashCommands` 规整 |
 | `src/core/settings/template.ts` | 面板模板壳：hero（名称 + 功能齿轮浮层）+ `buildTemplate()` 拼接各 feature 卡片并绑定启用状态 |
-| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab`（功能清单、卡片显隐、齿轮浮层透明背板 + `window` 捕获关闭、卡片标题齿轮 `openCapabilities` 与 `refreshCapabilityTips`「命令 N · 图标 M（隐藏 K）」） |
+| `src/core/settings/tab.ts` | `ObPluginSettingTab` 面板壳：拼模板、齿轮浮层透明背板 + `window` 捕获关闭、卡片标题齿轮的 `refreshCapabilityTips`「命令 N · 图标 M（隐藏 K）」；Alpine 状态由 `settings/state/` 拼装 |
+| `src/core/settings/state/` | Alpine 状态分片（一卡片一文件）：`types`（`SettingsContext` / `AlpineScope`）、`update`（版本检查与自更新）、`export`（目录与同名处理）、`llm`（服务商 / 密钥 / 采样 / 高级设置 / 斜杠命令摘要 / Wiki 根目录与标签）、`runtime`（ACP 运行时安装测试卸载与进度）、`features`（功能清单 / 启停 / 拖拽排序 / 齿轮弹窗 / 样式与仓库切换入口）；`index.ts` 用展开拼成 `SettingsState` 并放跨分片的 `init()`（autoCheck 监听、`SortableList` 绑定、首次刷新运行时） |
 | `src/core/settings/feature-card.ts` | 功能卡片统一标题区 `featureCardHeader({featureId,title,desc,help})`：标题 + 齿轮一行，卡片级说明挂在描述行最前面的 `?` 上（四个功能卡片都走这里，标题行结构一致、高度自然对齐） |
 | `src/core/settings/capability-modal.ts` | 卡片标题齿轮的二级弹窗：按功能列出命令 / 功能区图标，隐藏、改名、换图标立即生效，可一键恢复默认；`capabilityGear(featureId)` 生成齿轮按钮 HTML（齿轮的悬浮提示在 `tab.ts` 里按实际注册数改写）。行首 ⓘ 只放该行独有的命令 / 图标 id，通用规则写在顶部 |
 | `src/core/icons.ts` | 图标清单纯逻辑（可单测）：`normalizeIconChoices` 按去掉 `lucide-` 的展示名去重、`filterIconChoices` 空格分词全部命中的过滤 + 240 条上限、`displayIconName` |
@@ -175,7 +176,7 @@ npm run release -- --no-bump               # 重发当前版本（补传附件�
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
 | `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
-| `src/core/settings/tab.ts` | Alpine state 与 `ObPluginSettingTab` |
+| `src/core/settings/tab.ts` | `ObPluginSettingTab` 面板壳（模板、浮层关闭、齿轮提示），状态见 `settings/state/` |
 | `src/core/settings/index.ts` | re-export 设置模块，统一对外入口 |
 | `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
