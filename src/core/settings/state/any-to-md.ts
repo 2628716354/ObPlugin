@@ -155,7 +155,9 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
           const models = doclingModelsStatus(plugin.app, plugin.manifest, converter);
           target.modelsReady = models.ready;
           target.statusText = `${current.detail} · ${
-            models.ready ? "含 PDF 模型" : "无 PDF 模型（扫描件不可用）"
+            models.ready
+              ? "含 PDF 模型"
+              : "无 PDF 模型（PDF 只读文字层，表格/代码顺序可能错乱）"
           }`;
         }
       }
