@@ -7,9 +7,9 @@
  *
  * 交互约定：
  * - 文件列表选中文件后 Ctrl+C / Ctrl+X → 记进内部剪贴板，并尽力写系统剪贴板（跨应用）
- * - 选中文件夹后 Ctrl+V → 把内部或系统剪贴板里的文件搬进来
- * - 拖拽：文件列表里的文件一律走系统拖拽（才能拖出 Obsidian）；
- *   落点在窗口内时自己处理 —— 编辑器插入链接、文件夹移动，落在窗口外即导出
+ * - 选中（点过）文件夹后 Ctrl+V → 把内部或系统剪贴板里的文件搬进来
+ * - 拖拽：**直接拖保持 Obsidian 原生行为**（移动文件、拖进编辑器插链接）；
+ *   只有按住 Ctrl / Cmd 拖才转成系统级拖拽，用于拖出窗口交给其它程序
  *
  * 仅桌面端生效；移动端只保留功能卡片，不注册任何监听。
  */
@@ -19,7 +19,12 @@ import { getNodeRequire } from "../../core/node";
 import { installDragOut, absoluteVaultPath } from "./drag-out";
 import { readClipboardFilePaths, writeClipboardFilePaths } from "./os-clipboard";
 import { isPathWithin, normalizeVaultPath, samePath } from "./paths";
-import { explorerSelectionPath, isExplorerFocused, resolveTargetFolder } from "./selection";
+import {
+  currentExplorerPath,
+  isExplorerFocused,
+  noteExplorerPointer,
+  resolveTargetFolder,
+} from "./selection";
 import { fileOpsSettingsCard } from "./settings-card";
 import { transferIntoVault, type TransferSource } from "./transfer";
 
@@ -59,17 +64,17 @@ function register(plugin: FeatureHost): FeatureRegistration {
   let clipboard: InternalClipboard | null = null;
   let lastPasteAt = 0;
 
-  /** 是否处于「文件列表上下文」：焦点在列表里，或列表里有选中项 */
+  /** 是否处于「文件列表上下文」：焦点在列表里，或列表里有选中项 / 刚点过条目 */
   const inExplorerContext = (): boolean => {
     if (isTextTarget(document.activeElement)) return false;
     if (hasTextSelection()) return false;
-    return isExplorerFocused() || explorerSelectionPath() !== null;
+    return isExplorerFocused() || currentExplorerPath() !== null;
   };
 
   /* ---------------- Ctrl+C / Ctrl+X：写剪贴板 ---------------- */
 
   const copySelection = (move: boolean): boolean => {
-    const path = explorerSelectionPath();
+    const path = currentExplorerPath();
     if (!path) {
       new Notice("请先在文件列表里选中文件或文件夹");
       return false;
@@ -147,6 +152,11 @@ function register(plugin: FeatureHost): FeatureRegistration {
 
   /* ---------------- 事件绑定 ---------------- */
 
+  /** capture 阶段先记下点的是哪个条目：Obsidian 点文件夹不一定加 is-active */
+  const onPointerDown = (event: MouseEvent): void => {
+    noteExplorerPointer(event.target);
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.isComposing) return;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
@@ -196,11 +206,13 @@ function register(plugin: FeatureHost): FeatureRegistration {
   ];
 
   const removeDragOut = installDragOut(plugin.app);
+  document.addEventListener("mousedown", onPointerDown, true);
   document.addEventListener("keydown", onKeyDown, true);
   document.addEventListener("paste", onPaste, true);
 
   return {
     dispose: () => {
+      document.removeEventListener("mousedown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("paste", onPaste, true);
       removeDragOut();
