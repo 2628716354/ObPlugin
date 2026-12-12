@@ -1156,6 +1156,15 @@
   }
 }
 
+/* 点浮层外任意位置即收拾：透明背板铺满视口，层级压在浮层之下 */
+.obplugin-runtime-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: block;
+  background: transparent;
+}
+
 .obplugin-runtime-more-menu {
   position: absolute;
   top: calc(100% + 6px);

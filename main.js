@@ -655,6 +655,9 @@ ${c}`)}catch(l){console.warn("[obplugin] \u8BFB\u53D6\u9644\u52A0\u7B14\u8BB0\u5
           x-on:click.outside="closeRuntimeMore"
           x-on:keydown.escape.window="closeRuntimeMore"
           x-on:blur.window="closeRuntimeMore">
+          <!-- \u900F\u660E\u80CC\u677F\uFF1A\u53EA\u8981\u6709\u5B83\uFF0C\u70B9\u5230\u6D6E\u5C42\u5916\uFF08\u5305\u62EC\u522B\u7684\u5361\u7247\u3001\u7A7A\u767D\u5904\uFF09\u4E00\u5B9A\u843D\u5728\u80CC\u677F\u4E0A\u76F4\u63A5\u6536\u8D77\uFF0C
+               \u4E0D\u4F9D\u8D56 pointerdown \u6355\u83B7\u662F\u5426\u88AB\u5BBF\u4E3B\u62E6\u6389 -->
+          <span class="obplugin-runtime-more-backdrop" x-on:click="closeRuntimeMore"></span>
           <summary class="obplugin-icon-btn obplugin-runtime-more-toggle">
             ${Ze.expand}
             <span class="obplugin-sr-only">\u66F4\u591A\u64CD\u4F5C</span>

@@ -181,6 +181,9 @@ export function runtimeRow(options: RuntimeRowOptions): string {
           x-on:click.outside="closeRuntimeMore"
           x-on:keydown.escape.window="closeRuntimeMore"
           x-on:blur.window="closeRuntimeMore">
+          <!-- 透明背板：只要有它，点到浮层外（包括别的卡片、空白处）一定落在背板上直接收起，
+               不依赖 pointerdown 捕获是否被宿主拦掉 -->
+          <span class="obplugin-runtime-more-backdrop" x-on:click="closeRuntimeMore"></span>
           <summary class="obplugin-icon-btn obplugin-runtime-more-toggle">
             ${RUNTIME_ICONS.expand}
             <span class="obplugin-sr-only">更多操作</span>
