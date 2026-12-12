@@ -1,4 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   CONVERTERS,
   DOCLING_EXTENSIONS,
@@ -9,7 +13,9 @@ import {
   doclingAssetName,
   doclingDownloadUrl,
   doclingExecutableName,
+  looksLikeDoclingMemoryCrash,
   normalizeConverterId,
+  pdfPageCount,
   pickExecutable,
   supportsPath,
 } from "../src/features/any-to-md/converters";
@@ -172,5 +178,42 @@ describe("生成文件标记（决定能否原地覆盖）", () => {
     expect(isAnyToMdOutput("# 标题\n\n<!-- anytomd · 源文件：a.pdf -->")).toBe(false);
     // 前面有 BOM / 空行也能认
     expect(isAnyToMdOutput(`${anyToMdMarker("a.pdf")}\n\n正文`)).toBe(true);
+  });
+});
+
+describe("docling 内存崩溃与分页兜底", () => {
+  it("认得出 ONNX 的 bad allocation（要触发分页重试）", () => {
+    expect(
+      looksLikeDoclingMemoryCrash(
+        "",
+        "thread 'main' panicked at ...: memory allocation of 3392730 bytes failed",
+      ),
+    ).toBe(true);
+    expect(looksLikeDoclingMemoryCrash("", "ONNX Runtime ExecuteKernel failed")).toBe(true);
+    // 普通错误不能误判成内存崩溃，否则会白跑一遍分页
+    expect(looksLikeDoclingMemoryCrash("", "Error: unsupported file format")).toBe(false);
+  });
+
+  it("能从 PDF 里读出页数（用于分页兜底）", () => {
+    const file = join(tmpdir(), `obplugin-pages-${Date.now()}.pdf`);
+    writeFileSync(file, "%PDF-1.7\n1 0 obj << /Type /Pages /Kids [2 0 R] /Count 14 >> endobj\n");
+    const original = (globalThis as { require?: unknown }).require;
+    vi.stubGlobal("require", createRequire(import.meta.url));
+    try {
+      expect(pdfPageCount(file)).toBe(14);
+    } finally {
+      unlinkSync(file);
+      if (original === undefined) vi.unstubAllGlobals();
+    }
+  });
+
+  it("读不到页数时返回 null（调用方给明确报错）", () => {
+    const original = (globalThis as { require?: unknown }).require;
+    vi.stubGlobal("require", createRequire(import.meta.url));
+    try {
+      expect(pdfPageCount(join(tmpdir(), "not-exists.pdf"))).toBeNull();
+    } finally {
+      if (original === undefined) vi.unstubAllGlobals();
+    }
   });
 });

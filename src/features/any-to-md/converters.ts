@@ -335,17 +335,32 @@ async function runAnydoc(inputAbsPath: string, runtime: InstalledRuntime): Promi
 async function runDocling(inputAbsPath: string, runtime: InstalledRuntime): Promise<string> {
   // PDF 的排版分析要 ONNX 模型（layout_heron 等，几百 MB，不随插件下载）：
   // 没有模型时退回「只用 PDF 自带文字层」，数字版 PDF 照样能转，扫描件才需要模型
-  const args = [inputAbsPath];
-  if (/\.pdf$/i.test(inputAbsPath) && !hasDoclingLayoutModel(runtime)) {
-    args.push("--text-layer-only");
+  const baseArgs: string[] = [];
+  const isPdf = /\.pdf$/i.test(inputAbsPath);
+  const withModel = isPdf && hasDoclingLayoutModel(runtime);
+  if (isPdf && !withModel) baseArgs.push("--text-layer-only");
+  // strict：更干净的 Markdown；compact-tables：表格不补空格对齐，避免整行被撑爆
+  baseArgs.push("--strict", "--compact-tables");
+
+  const run = (extra: string[]): Promise<ProcessResult> =>
+    runProcess(
+      doclingExecutable(runtime),
+      [inputAbsPath, ...extra, ...baseArgs],
+      DOCLING_TIMEOUT_MS,
+      doclingWorkingDir(runtime),
+    );
+
+  let result = await run([]);
+
+  // ONNX 版面分析偶尔会因内存被掐死（bad allocation / 0xC0000409）：
+  // 先原样重试一次；还崩就退化成按页批处理，把内存峰值摊小
+  if (result.code !== 0 && withModel && looksLikeDoclingMemoryCrash(result.stdout, result.stderr)) {
+    result = await run([]);
+    if (result.code !== 0 && looksLikeDoclingMemoryCrash(result.stdout, result.stderr)) {
+      return runDoclingByPages(inputAbsPath, runtime, run);
+    }
   }
 
-  const result = await runProcess(
-    doclingExecutable(runtime),
-    args,
-    DOCLING_TIMEOUT_MS,
-    doclingWorkingDir(runtime),
-  );
   if (result.code !== 0) {
     // stderr 不能吞：退出码之外把尾部原因一并给用户，否则只能看到「失败了」
     const detail = tail(result.stderr) || tail(result.stdout);
@@ -359,6 +374,83 @@ async function runDocling(inputAbsPath: string, runtime: InstalledRuntime): Prom
     );
   }
   return result.stdout;
+}
+
+/**
+ * 内存崩掉的判据（ONNX Runtime 的报错原样出现在 stderr 里）。
+ * Windows 上进程还可能是 3221226505（0xC0000409）这种「异常退出」。
+ */
+export function looksLikeDoclingMemoryCrash(stdout: string, stderr: string): boolean {
+  const detail = `${stdout}\n${stderr}`;
+  return /bad allocation|memory allocation of .* failed|onnxruntime::|ReorderOutput|ExecuteKernel/i.test(
+    detail,
+  );
+}
+
+/** 每批转换多少页：4 页在实测里几秒跑完，内存峰值也低 */
+const DOCLING_PAGES_PER_BATCH = 4;
+
+/** 分页兜底：按 `--pages A-B` 一批批转，某批还崩就退回逐页；拼起来顺序天然是对的 */
+async function runDoclingByPages(
+  inputAbsPath: string,
+  runtime: InstalledRuntime,
+  run: (extra: string[]) => Promise<ProcessResult>,
+): Promise<string> {
+  const pages = pdfPageCount(inputAbsPath);
+  if (!pages || pages < 2) {
+    throw new Error(
+      "docling.rs 版面分析内存不足，且无法读出 PDF 页数。可在设置里关掉 PDF 模型（退回文字层），或换更小的文件重试",
+    );
+  }
+
+  const parts: string[] = [];
+  const failure: string[] = [];
+
+  for (let start = 1; start <= pages; start += DOCLING_PAGES_PER_BATCH) {
+    const end = Math.min(start + DOCLING_PAGES_PER_BATCH - 1, pages);
+    const batch = await run(["--pages", `${start}-${end}`]);
+    if (batch.code === 0 && batch.stdout.trim()) {
+      parts.push(batch.stdout.trim());
+      continue;
+    }
+
+    // 这一批还是崩：逐页跑，单页都跑不了才真正失败
+    for (let page = start; page <= end; page += 1) {
+      const single = await run(["--pages", `${page}-${page}`]);
+      if (single.code !== 0 || !single.stdout.trim()) {
+        failure.push(tail(single.stderr) || tail(single.stdout) || `第 ${page} 页转换失败`);
+        break;
+      }
+      parts.push(single.stdout.trim());
+    }
+    if (failure.length > 0) break;
+  }
+
+  if (failure.length > 0) {
+    throw new Error(
+      `docling.rs 版面分析内存不足（分页重试仍失败）：${failure[0]}。可在设置里关掉 PDF 模型（退回文字层）后重试`,
+    );
+  }
+  if (parts.length === 0) {
+    throw new Error("docling.rs 没有返回任何内容（分页重试后仍为空）");
+  }
+  return parts.join("\n\n");
+}
+
+/** PDF 页数：读 trailer 附近的 `/Count`，读不到就数 `/Type /Page` 出现次数 */
+export function pdfPageCount(path: string): number | null {
+  const require = getNodeRequire();
+  if (!require) return null;
+  try {
+    const fs = require("fs") as { readFileSync(path: string, encoding: string): string };
+    const text = fs.readFileSync(path, "latin1");
+    const declared = text.match(/\/Type\s*\/Pages\b[\s\S]{0,300}?\/Count\s+(\d+)/);
+    if (declared) return Number.parseInt(declared[1], 10) || null;
+    const loose = text.match(/\/Type\s*\/Page[^s]/g);
+    return loose ? loose.length : null;
+  } catch {
+    return null;
+  }
 }
 
 /** 安装目录里有没有版面模型（决定 PDF 走不走 text-layer-only） */
