@@ -9,6 +9,7 @@ import { Notice } from "obsidian";
 import { converterById, converterList, normalizeConverterId } from "../../../features/any-to-md/converters";
 import {
   checkConverterUpdate as checkUpdate,
+  converterInstallDir,
   converterStatus,
   installConverter as installRuntime,
   openConverterDirectory as openDirectory,
@@ -16,6 +17,7 @@ import {
   uninstallConverter as removeConverter,
 } from "../../../features/any-to-md/runtime";
 import { errorMessage } from "../../errors";
+import { confirmAction } from "../../ui/confirm-modal";
 import type { SettingsContext } from "./types";
 
 /** 一个转换器在卡片上的状态字段 */
@@ -51,6 +53,8 @@ export interface AnyToMdState {
   /** 自检：anydoc 试转一段 CSV、docling 跑 --version */
   testConverterRuntime(id: string): Promise<void>;
   uninstallConverter(id: string): void;
+  /** 二次确认之后的真正删除 */
+  removeConverterNow(id: string): void;
 }
 
 /** 取某个转换器对应的状态字段（Alpine 里两类行共用同一套动作） */
@@ -246,12 +250,24 @@ export function createAnyToMdState(ctx: SettingsContext): AnyToMdState {
       }
     },
 
-    /** 删除整个安装目录 */
+    /** 删除整个安装目录（先二次确认） */
     uninstallConverter(this: AnyToMdState, id: string): void {
       const converter = converterById(id);
       const target = rowOf(this, id);
       if (target.busy) return;
 
+      confirmAction(plugin.app, {
+        title: `移除 ${converter.name} 转换器`,
+        message: `将删除整个运行时目录，之后需要重新下载才能再转换。\n目录：${converterInstallDir(plugin.app, plugin.manifest, converter) ?? "未知"}`,
+        cta: "移除",
+        onConfirm: () => this.removeConverterNow(id),
+      });
+    },
+
+    /** 确认之后真正删除 */
+    removeConverterNow(this: AnyToMdState, id: string): void {
+      const converter = converterById(id);
+      const target = rowOf(this, id);
       target.busy = true;
       void removeConverter(plugin.app, plugin.manifest, converter.id)
         .then(() => {

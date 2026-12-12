@@ -12,6 +12,7 @@ import {
   uninstallRuntime,
 } from "../../../features/wiki/runtime/runtime";
 import { errorMessage } from "../../errors";
+import { confirmAction } from "../../ui/confirm-modal";
 import type { SettingsContext } from "./types";
 
 export interface RuntimeState {
@@ -41,6 +42,8 @@ export interface RuntimeState {
   /** 检查是否有新版本：有新版直接走安装流程升级 */
   checkRuntimeUpdate(id: string): Promise<void>;
   uninstallRuntime(id: string): void;
+  /** 二次确认之后的真正卸载 */
+  removeRuntimeNow(id: string): void;
   openRuntimeFolder(id: string): void;
   openFolder(id: string): Promise<void>;
   cancelRuntime(): void;
@@ -194,10 +197,22 @@ export function createRuntimeState(ctx: SettingsContext): RuntimeState {
       }
     },
 
-    /** 卸载指定运行时 */
+    /** 卸载指定运行时（先二次确认） */
     removeRuntime(this: RuntimeState, id: string): void {
       if (this.runtimeBusy) return;
       if (getRuntimeStatus(id).state !== "installed") return;
+
+      const name = getRuntimeDefinition(id)?.name ?? id;
+      confirmAction(plugin.app, {
+        title: `卸载 ${name} 运行时`,
+        message: `将删除整个运行时目录，之后需要重新下载才能再次使用。\n已装版本：${getRuntimeStatus(id).version || "未知"}`,
+        cta: "卸载",
+        onConfirm: () => this.removeRuntimeNow(id),
+      });
+    },
+
+    /** 二次确认之后的真正卸载 */
+    removeRuntimeNow(this: RuntimeState, id: string): void {
       uninstallRuntime(id);
       this.runtimeProgressVisible = false;
       this.runtimeProgressText = "";
