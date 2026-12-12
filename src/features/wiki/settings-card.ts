@@ -51,6 +51,7 @@ const RUNTIMES: RuntimeRow[] = [
 function runtimeRow(runtime: RuntimeRow): string {
   const managed = runtime.managed ?? runtime.installed;
   return runtimeCardRow({
+    id: `acp-${runtime.id}`,
     title: runtime.name,
     help: runtime.help,
     radio: {
@@ -229,6 +230,7 @@ ${settingRow({
     <div x-show="acpEnabled">
 ${RUNTIMES.map(runtimeRow).join("\n")}
 ${runtimeCardRow({
+  id: "acp-soon",
   title: "Codex CLI · Gemini CLI · Qwen Code",
   help: "CLI 传输层已就绪，后续版本开放安装",
   statusText: "即将支持",

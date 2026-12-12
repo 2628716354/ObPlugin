@@ -32,6 +32,7 @@ function converterRow(converter: Converter): string {
         })
       : "";
   return runtimeRow({
+    id: `any-to-md-${converter.id}`,
     title: `${converter.name} 转换器`,
     help: converter.desc,
     radio: {

@@ -108,6 +108,8 @@ export function runtimeMoreButton(options: RuntimeMoreButton): string {
 }
 
 export interface RuntimeRowOptions {
+  /** 行 id：用于生成浮层的唯一 popover id（同一卡片内不可重复） */
+  id: string;
   title: string;
   /** 行说明：正常行收进名称后的 `?`（data-tip）；置灰行仍平铺在名称下方 */
   help?: string;
@@ -173,19 +175,31 @@ export function runtimeRow(options: RuntimeRowOptions): string {
           <span class="obplugin-row-title">${options.title}</span>
         </div>`;
   const primary = options.primary ? `\n        ${options.primary}` : "";
-  // 折叠用原生 <details>：无需响应式字段，浮层绝对定位不占行高；
-  // 额外挂 `.obplugin-feature-menu-wrap` 复用设置面板里「点别处 / Esc 收起浮层」的统一处理
+  /**
+   * 折叠用原生 Popover API（Chromium 114+）：浏览器自己做「点外部任意位置 / Esc 就关」的
+   * light dismiss，不依赖我们自己挂事件——之前用 <details> 加监听，在宿主里始终收不到点击。
+   * 定位用 CSS anchor positioning（Chromium 125+，Obsidian 1.7+ 满足），浮层贴按钮右下方。
+   */
+  const anchor = `obplugin-more-${options.id}`;
   const more = options.more
     ? `
-        <details class="obplugin-runtime-more">
-          <summary class="obplugin-icon-btn obplugin-runtime-more-toggle">
-            ${RUNTIME_ICONS.expand}
-            <span class="obplugin-sr-only">更多操作</span>
-          </summary>
-          <div class="obplugin-runtime-more-menu">
-            ${options.more}
-          </div>
-        </details>`
+        <button
+          type="button"
+          class="obplugin-icon-btn obplugin-runtime-more-toggle"
+          popovertarget="${escapeAttr(anchor)}"
+          style="anchor-name:--${escapeAttr(anchor)}"
+        >
+          ${RUNTIME_ICONS.expand}
+          <span class="obplugin-sr-only">更多操作</span>
+        </button>
+        <div
+          popover
+          id="${escapeAttr(anchor)}"
+          class="obplugin-runtime-more-menu"
+          style="position-anchor:--${escapeAttr(anchor)}"
+        >
+          ${options.more}
+        </div>`
     : "";
 
   return `

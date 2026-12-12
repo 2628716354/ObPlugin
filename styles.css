@@ -1122,32 +1122,14 @@
   transform: translateY(1px);
 }
 
-/* 运行时行的展开面板（原生 <details>）：浮在行下方，绝对定位不占行高 */
-.obplugin-runtime-more {
-  position: relative;
-  display: inline-flex;
-}
-
-.obplugin-runtime-more > summary {
-  list-style: none;
-}
-
-.obplugin-runtime-more > summary::-webkit-details-marker {
-  display: none;
-}
-
+/* 运行时行的展开面板：按钮 + 原生 popover 浮层（浏览器负责点外部 / Esc 收起） */
 .obplugin-runtime-more-toggle svg {
   transition: transform 120ms ease;
 }
 
-.obplugin-runtime-more[open] > .obplugin-runtime-more-toggle {
-  color: var(--text-normal);
-  background-color: var(--background-modifier-hover);
-  border-color: var(--background-modifier-border);
-}
-
-.obplugin-runtime-more[open] > .obplugin-runtime-more-toggle svg {
-  transform: rotate(180deg);
+.obplugin-runtime-more-toggle:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1156,11 +1138,13 @@
   }
 }
 
-.obplugin-runtime-more-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 10;
+/* 浮层用原生 popover：定位交给 CSS anchor positioning，贴在按钮右下方 */
+.obplugin-runtime-more-menu[popover] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  position-area: bottom span-left;
+  margin-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;

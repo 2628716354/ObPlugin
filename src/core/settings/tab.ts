@@ -22,12 +22,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
   /** 窗口失焦（切到其它应用）时收起浮层 */
   private blurHandler: (() => void) | null = null;
   private clickHandler: ((event: Event) => void) | null = null;
-  /** 运行时动作浮层的 pointerdown / Esc / 失焦监听 */
-  private runtimeMoreHandlers: {
-    pointer: (event: Event) => void;
-    escape: (event: Event) => void;
-    blur: () => void;
-  } | null = null;
 
   constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
     super(app, plugin);
@@ -73,31 +67,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
 
     const closeOnBlur = (): void => closeAll();
 
-    // 运行时行的动作浮层也走同一套「点别处 / Esc / 失焦就收起」，
-    // 但它用原生 <details>，不受 `.obplugin-feature-menu-wrap` 那套选择器管，
-    // 这里单独挂一个指针监听（放在 tab 里而不是 Alpine 状态里，确保 display 时一定装上）
-    const closeRuntimeMore = (event?: Event): void => {
-      const target = (event?.target as Node | null) ?? null;
-      document
-        .querySelectorAll<HTMLDetailsElement>("details.obplugin-runtime-more[open]")
-        .forEach((menu) => {
-          if (!target || !menu.contains(target)) menu.open = false;
-        });
-    };
-    const onRuntimePointerDown = (event: Event): void => closeRuntimeMore(event);
-    const onRuntimeEscape = (event: Event): void => {
-      if ((event as KeyboardEvent).key === "Escape") closeRuntimeMore();
-    };
-    const onRuntimeBlur = (): void => closeRuntimeMore();
-
-    window.addEventListener("pointerdown", onRuntimePointerDown, true);
-    window.addEventListener("keydown", onRuntimeEscape, true);
-    window.addEventListener("blur", onRuntimeBlur);
-    this.runtimeMoreHandlers = {
-      pointer: onRuntimePointerDown,
-      escape: onRuntimeEscape,
-      blur: onRuntimeBlur,
-    };
+    // 运行时行的动作浮层改用原生 popover，浏览器自带「点外部 / Esc 收起」，这里不再挂监听
 
     // 兜底：浮层自带透明背板，点击背板直接收起，不依赖事件传播顺序
     const onClick = (event: Event): void => {
@@ -143,12 +113,6 @@ export class ObPluginSettingTab extends PluginSettingTab {
   }
 
   hide(): void {
-    if (this.runtimeMoreHandlers) {
-      window.removeEventListener("pointerdown", this.runtimeMoreHandlers.pointer, true);
-      window.removeEventListener("keydown", this.runtimeMoreHandlers.escape, true);
-      window.removeEventListener("blur", this.runtimeMoreHandlers.blur);
-      this.runtimeMoreHandlers = null;
-    }
     if (this.outsideHandler) {
       window.removeEventListener("pointerdown", this.outsideHandler, true);
       this.outsideHandler = null;
