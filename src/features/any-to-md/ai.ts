@@ -33,6 +33,8 @@ export interface ScorePromptInput {
   fileName: string;
   converterName: string;
   markdown: string;
+  /** 上一次回复解析不出分数时的第二次请求：把格式要求说得更死 */
+  retry?: boolean;
 }
 
 /** 整篇转换结果是否在修复预算内（太长的不修，改成提示用户） */
@@ -79,7 +81,7 @@ export function buildScorePrompt(input: ScorePromptInput): string {
 
 只有在没有任何硬性缺陷、标题层级 / 段落 / 代码块 / 表格都完整时，才给 7~10 分（10 分 = 可以直接当素材）。
 
-只输出一行 JSON，不要输出其它内容：
+${input.retry ? "上一次的回复无法解析。这次**只输出一行 JSON**，不要解释、不要 Markdown 代码块、不要换行：" : "只输出一行 JSON，不要输出其它内容："}
 {"score": 4, "reason": "一句话说明最严重的问题"}
 
 待评估的 Markdown：
@@ -92,7 +94,8 @@ export interface RewritePromptInput {
   fileName: string;
   converterName: string;
   markdown: string;
-  score: number;
+  /** AI 打分；结构有硬伤时没打分，这里缺省 */
+  score?: number;
   reason: string;
   /** 分段修复时的段序号与总段数（从 1 开始）；不分段时都不传 */
   part?: number;
@@ -125,7 +128,12 @@ ${input.previousIssues.map((issue) => `- ${issue}`).join("\n")}
 `
       : "";
 
-  return `你是 Markdown 排版修复专家。文件「${input.fileName}」由「${input.converterName}」自动转换，质检得分 ${input.score}/10，主要问题：${input.reason || "结构混乱"}
+  const diagnosis =
+    input.score === undefined
+      ? `本地结构校验发现这些问题：${input.reason || "结构混乱"}`
+      : `质检得分 ${input.score}/10，主要问题：${input.reason || "结构混乱"}`;
+
+  return `你是 Markdown 排版修复专家。文件「${input.fileName}」由「${input.converterName}」自动转换，${diagnosis}
 
 请在不改变原意、不新增任何信息的前提下，把下面这${range}内容修成规范的 Markdown：
 - 把被硬换行拆碎的正文合并成自然段落（中文段落之间不要空行就行，不要人为分行）

@@ -1,12 +1,21 @@
 /**
- * 转换流水线：按设置里勾选的顺序逐个转换 → 每个结果让 AI 打分 → 达标就用、
- * 不达标换下一个转换器 → 全都不达标时把**得分最高的半成品**交给 AI 修复。
+ * 转换流水线：按设置里勾选的顺序逐个转换 → **先用本地结构校验判好坏** → 需要时
+ * 才花 token 让 AI 打分 / 修复得分最高的那一份。
+ *
+ * 为什么把本地校验放在打分前面：实测 PDF 转出来的稿子经常"整篇没标题、代码全拍平"，
+ * 这是本地规则一秒钟就能确定的硬伤，不必先问模型；之前打分回复一旦解析失败，
+ * 整条修复链就被跳过，用户看到的就是"经手了但还是一坨"。
+ *
+ * 现在的判断顺序：
+ * 1. 结构干净 → 才让 AI 复核语义（可关），过关即用；
+ * 2. 结构有问题 → 不打分，直接换下一个转换器，全部试完仍不干净就交给 AI 修复；
+ * 3. 关掉 AI → 用第一个成功的转换结果（保持旧行为，不烧 token）。
  *
  * 这里只做编排：转换、打分、改写都由调用方注入，方便单测（不需要 obsidian / 网络）。
- * 打分关掉时行为退化成「用第一个成功的转换结果」，一次模型请求都不发。
  */
 import { errorMessage } from "../../core/errors";
 import type { MarkdownScore } from "./ai";
+import { inspectMarkdown, issueSummary, type QualityIssue } from "./quality";
 
 /** 一个候选转换器（id + 显示名，名字用于进度文案） */
 export interface PipelineConverter {
@@ -17,7 +26,7 @@ export interface PipelineConverter {
 export interface PipelineConfig {
   /** 依次尝试的转换器（顺序即设置面板里的勾选顺序） */
   converters: PipelineConverter[];
-  /** 是否启用 AI 打分 */
+  /** 是否启用 AI 打分与修复 */
   aiEnabled: boolean;
   /** 达标分数线（1~10） */
   threshold: number;
@@ -32,27 +41,31 @@ export interface PipelineScoreInput {
 export interface PipelineRewriteInput {
   converterId: string;
   markdown: string;
-  score: number;
+  /** 结构有问题时没有打分，这里缺省 */
+  score?: number;
+  /** 扣分理由；没打分时是本地校验的问题清单 */
   reason: string;
 }
 
 export interface PipelineDeps {
   /** 跑一个转换器，返回 Markdown；失败抛错 */
   convert(converterId: string): Promise<string>;
-  /** AI 打分；返回 null 表示打分不可用（没配密钥 / 请求失败） */
+  /** AI 打分；结构已干净时才调用，返回 null 表示打分不可用 */
   score(input: PipelineScoreInput): Promise<MarkdownScore | null>;
-  /** AI 修复半成品；返回 null 表示没拿到可用结果 */
+  /** AI 修复；返回 null 表示没拿到可用结果 */
   rewrite(input: PipelineRewriteInput): Promise<string | null>;
   /** 进度文案回调（同一条 Notice 不断更新） */
   onProgress?: (text: string) => void;
 }
 
-/** 单次尝试的记录：失败带原因，成功可能带分数 */
+/** 单次尝试的记录：失败带原因，成功带本地问题数与可能的分数 */
 export interface PipelineAttempt {
   converterId: string;
   ok: boolean;
   error?: string;
-  /** AI 得分；未打分（关掉或不可用）时缺省 */
+  /** 本地结构校验判出的问题数（0 = 结构干净） */
+  issues?: number;
+  /** AI 得分；未打分（关掉 / 不可用 / 结构不干净）时缺省 */
   score?: number;
 }
 
@@ -71,12 +84,20 @@ export interface PipelineOutcome {
   message?: string;
 }
 
-/** 得分最高的那一份：全都不达标时拿它去做 AI 修复 */
-interface BestCandidate {
+/** 参与比较的候选：问题数优先，其次 AI 分数 */
+interface Candidate {
   converterId: string;
   markdown: string;
-  score: number;
-  reason: string;
+  issues: QualityIssue[];
+  score: MarkdownScore | null;
+}
+
+/** 问题少的更好；问题数相同时看有没有 AI 分数（有分数的更可信） */
+function shouldReplace(current: Candidate, next: Candidate): boolean {
+  if (next.issues.length !== current.issues.length) {
+    return next.issues.length < current.issues.length;
+  }
+  return (next.score?.score ?? -1) > (current.score?.score ?? -1);
 }
 
 export async function runPipeline(
@@ -84,8 +105,17 @@ export async function runPipeline(
   deps: PipelineDeps,
 ): Promise<PipelineOutcome> {
   const attempts: PipelineAttempt[] = [];
-  let best: BestCandidate | null = null;
+  let best: Candidate | null = null;
   let scored = false;
+
+  const converted = (markdown: string, converterId: string, rewritten: boolean): PipelineOutcome => ({
+    status: "converted",
+    markdown,
+    converterId,
+    rewritten,
+    scored,
+    attempts: [...attempts],
+  });
 
   for (const converter of config.converters) {
     deps.onProgress?.(`正在用 ${converter.name} 转换…`);
@@ -102,62 +132,46 @@ export async function runPipeline(
       continue;
     }
 
-    // 关掉 AI 打分：第一个成功的转换结果就是最终结果，不烧 token
+    const issues = inspectMarkdown(markdown);
+
+    // 关掉 AI：第一个成功的转换结果就是最终结果
     if (!config.aiEnabled) {
-      attempts.push({ converterId: converter.id, ok: true });
-      return {
-        status: "converted",
-        markdown,
-        converterId: converter.id,
-        rewritten: false,
-        scored: false,
-        attempts,
-      };
+      attempts.push({ converterId: converter.id, ok: true, issues: issues.length });
+      return converted(markdown, converter.id, false);
     }
 
-    deps.onProgress?.(`${converter.name} 转换完成，正在让 AI 打分…`);
-    const score = await deps.score({
+    // 结构已干净才值得花 token 复核语义；结构有硬伤时打分没有意义（必然要修）
+    let score: MarkdownScore | null = null;
+    if (issues.length === 0) {
+      deps.onProgress?.(`${converter.name} 结构完好，正在让 AI 复核…`);
+      score = await deps.score({
+        converterId: converter.id,
+        markdown,
+        threshold: config.threshold,
+      });
+      if (score) scored = true;
+    }
+
+    const candidate: Candidate = { converterId: converter.id, markdown, issues, score };
+    attempts.push({
       converterId: converter.id,
-      markdown,
-      threshold: config.threshold,
+      ok: true,
+      issues: issues.length,
+      score: score?.score,
     });
-    if (!score) {
-      // 打分不可用（没配密钥 / 请求失败）：后面的转换器也打不了分，直接用这一份
-      attempts.push({ converterId: converter.id, ok: true });
-      return {
-        status: "converted",
-        markdown,
-        converterId: converter.id,
-        rewritten: false,
-        scored: false,
-        attempts,
-      };
+    if (!best || shouldReplace(best, candidate)) best = candidate;
+
+    if (issues.length === 0 && (!score || score.score >= config.threshold)) {
+      return converted(markdown, converter.id, false);
     }
 
-    scored = true;
-    attempts.push({ converterId: converter.id, ok: true, score: score.score });
-    if (!best || score.score > best.score) {
-      best = {
-        converterId: converter.id,
-        markdown,
-        score: score.score,
-        reason: score.reason,
-      };
+    if (issues.length > 0) {
+      deps.onProgress?.(`${converter.name} 有 ${issues.length} 处结构问题，换下一个转换器…`);
+    } else {
+      deps.onProgress?.(
+        `${converter.name} 得分 ${score?.score ?? 0}/10，低于 ${config.threshold} 分，换下一个转换器…`,
+      );
     }
-
-    if (score.score >= config.threshold) {
-      return {
-        status: "converted",
-        markdown,
-        converterId: converter.id,
-        rewritten: false,
-        scored: true,
-        attempts,
-      };
-    }
-    deps.onProgress?.(
-      `${converter.name} 得分 ${score.score}/10，低于 ${config.threshold} 分，换下一个转换器…`,
-    );
   }
 
   if (!best) {
@@ -167,7 +181,7 @@ export async function runPipeline(
       converterId: "",
       rewritten: false,
       scored,
-      attempts,
+      attempts: [...attempts],
       message:
         attempts
           .filter((attempt) => !attempt.ok)
@@ -176,32 +190,25 @@ export async function runPipeline(
     };
   }
 
-  // 所有转换器都没达标：让 AI 修得分最高的那一份
-  deps.onProgress?.(`最高得分 ${best.score}/10，正在让 AI 修复…`);
+  // 需要修复：结构有问题直接修；结构干净但分数不够也修
+  if (best.issues.length > 0) {
+    deps.onProgress?.(
+      `最好的一份仍有 ${best.issues.length} 处结构问题，正在让 AI 修复…`,
+    );
+  } else {
+    deps.onProgress?.(`最高得分 ${best.score?.score ?? 0}/10，正在让 AI 修复…`);
+  }
+
   const fixed = await deps.rewrite({
     converterId: best.converterId,
     markdown: best.markdown,
-    score: best.score,
-    reason: best.reason,
+    score: best.score?.score,
+    reason: best.issues.length > 0 ? issueSummary(best.issues) : (best.score?.reason ?? ""),
   });
   if (fixed && fixed.trim()) {
-    return {
-      status: "converted",
-      markdown: fixed,
-      converterId: best.converterId,
-      rewritten: true,
-      scored: true,
-      attempts,
-    };
+    return converted(fixed, best.converterId, true);
   }
 
   deps.onProgress?.("AI 修复没有返回可用结果，保留原始转换结果");
-  return {
-    status: "converted",
-    markdown: best.markdown,
-    converterId: best.converterId,
-    rewritten: false,
-    scored: true,
-    attempts,
-  };
+  return converted(best.markdown, best.converterId, false);
 }

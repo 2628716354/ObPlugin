@@ -66,9 +66,10 @@ function splitFences(text: string): { outside: string[]; fences: number } {
 
 /**
  * 扫一段 Markdown 的结构缺陷。
+ * 既能扫整篇（流水线用来判断"要不要修"），也能扫分段（修复后校验单段）。
  * 围栏数量为奇数时说明这段从半截代码开始（分段切的），此时不做代码判定，避免误报。
  */
-export function inspectChunk(text: string): QualityIssue[] {
+export function inspectMarkdown(text: string): QualityIssue[] {
   const issues: QualityIssue[] = [];
   if (!text.trim()) return issues;
 

@@ -32,7 +32,7 @@ import {
 } from "./convert";
 import { converterById, selectedConverters, supportsPath } from "./converters";
 import { runPipeline, type PipelineConverter } from "./pipeline";
-import { inspectChunk, issueLines, issueSummary, type QualityIssue } from "./quality";
+import { inspectMarkdown, issueLines, issueSummary, type QualityIssue } from "./quality";
 import { converterStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
@@ -46,26 +46,33 @@ async function scoreMarkdown(
   file: TFile,
   input: { converterId: string; markdown: string },
 ): Promise<MarkdownScore | null> {
-  const result = await completeText(
-    plugin.settings.llm,
-    buildScorePrompt({
-      fileName: file.name,
-      converterName: converterById(input.converterId).name,
-      markdown: input.markdown,
-    }),
-    { temperature: 0, maxTokens: 256, timeoutMs: 60_000 },
-  );
-  if (!result.ok) {
-    new Notice(`AnyToMd：AI 打分不可用（${result.message}），直接使用该转换结果`, 8000);
-    return null;
-  }
+  const ask = async (retry: boolean) =>
+    completeText(
+      plugin.settings.llm,
+      buildScorePrompt({
+        fileName: file.name,
+        converterName: converterById(input.converterId).name,
+        markdown: input.markdown,
+        retry,
+      }),
+      // 推理类模型会先花 token 思考，256 太小会把 JSON 截没；解析失败再要一次纯格式回复
+      { temperature: 0, maxTokens: 1024, timeoutMs: 90_000 },
+    );
 
-  const score = parseScore(result.text);
-  if (!score) {
-    new Notice("AnyToMd：AI 打分结果无法解析，直接使用该转换结果", 6000);
+  const first = await ask(false);
+  if (!first.ok) {
+    new Notice(`AnyToMd：AI 打分不可用（${first.message}），直接使用该转换结果`, 8000);
     return null;
   }
-  return score;
+  const score = parseScore(first.text);
+  if (score) return score;
+
+  const second = await ask(true);
+  const retried = second.ok ? parseScore(second.text) : null;
+  if (retried) return retried;
+
+  new Notice("AnyToMd：AI 打分结果无法解析，直接使用该转换结果", 6000);
+  return null;
 }
 
 /**
@@ -75,7 +82,7 @@ async function scoreMarkdown(
 async function rewriteMarkdown(
   plugin: FeatureHost,
   file: TFile,
-  input: { converterId: string; markdown: string; score: number; reason: string },
+  input: { converterId: string; markdown: string; score?: number; reason: string },
   onProgress: (text: string) => void,
 ): Promise<string | null> {
   if (!rewriteWithinBudget(input.markdown)) {
@@ -122,13 +129,13 @@ async function rewriteMarkdown(
 
     const first = await repair(chunks[index], part);
     let text = first.text;
-    let issues = text ? inspectChunk(text) : [];
+    let issues = text ? inspectMarkdown(text) : [];
 
     // 本地结构校验没通过（代码还拍平 / 页码还在 / 段落还是碎的）：带着问题清单重试一次
     if (text && issues.length > 0) {
       onProgress(`${label}有 ${issues.length} 处没修干净，正在重试…`);
       const second = await repair(chunks[index], part, issueLines(issues));
-      const secondIssues = second.text ? inspectChunk(second.text) : [];
+      const secondIssues = second.text ? inspectMarkdown(second.text) : [];
       if (second.text && secondIssues.length < issues.length) {
         text = second.text;
         issues = secondIssues;
