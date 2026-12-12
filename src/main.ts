@@ -6,6 +6,7 @@
  * - features/wiki：LLM 对话、ACP 代理与 Wiki 维护
  * - features/style-settings：兼容 CSS @settings 的外观参数面板
  * - features/file-ops：系统剪贴板文件 ↔ Vault、Vault 文件拖出窗口
+ * - features/any-to-md：Word / PPT / Excel / PDF 等转 Markdown（右键菜单，原生模块按需下载）
  * - features/vault-switch：桌面端仓库原地切换（隐藏/唤回窗口）
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
@@ -27,6 +28,7 @@ import { wikiFeature } from "./features/wiki";
 import { styleSettingsFeature } from "./features/style-settings";
 import { vaultSwitchFeature } from "./features/vault-switch";
 import { fileOpsFeature } from "./features/file-ops";
+import { anyToMdFeature } from "./features/any-to-md";
 import { errorMessage } from "./core/errors";
 
 export default class ObPluginPlugin extends Plugin {
@@ -38,6 +40,7 @@ export default class ObPluginPlugin extends Plugin {
     wikiFeature,
     styleSettingsFeature,
     fileOpsFeature,
+    anyToMdFeature,
     vaultSwitchFeature,
   ];
   /** 已注册功能的清理句柄，停用时撤销命令、图标与面板 */

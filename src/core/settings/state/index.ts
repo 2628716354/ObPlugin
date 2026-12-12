@@ -5,6 +5,7 @@
  * 具体字段与动作按卡片分在 `update` / `export` / `llm` / `runtime` / `features`。
  */
 import { SortableList } from "../../ui/sortable-list";
+import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
 import { createExportState, type ExportState } from "./export";
 import { createFeatureState, type FeatureState } from "./features";
 import { createLlmState, type LlmState } from "./llm";
@@ -18,6 +19,7 @@ export type SettingsState = AlpineScope &
   ExportState &
   LlmState &
   RuntimeState &
+  AnyToMdState &
   FeatureState & {
     init(): void;
   };
@@ -30,6 +32,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createExportState(ctx),
     ...createLlmState(ctx),
     ...createRuntimeState(ctx),
+    ...createAnyToMdState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {
@@ -48,6 +51,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
         });
       });
       this.refreshRuntimes();
+      this.refreshAnyDoc();
     },
   };
 }

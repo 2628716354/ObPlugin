@@ -1,0 +1,256 @@
+/**
+ * AnyToMd 转换器运行时的安装 / 卸载（仅桌面端）。
+ *
+ * 转换器是一个 8MB 左右的单文件 N-API 模块，直接从 firecrawl/anydoc 的 GitHub Release
+ * 下到插件目录 `bin/anydoc/` 下即可使用：不需要 npm、不需要子进程，也不写进 data.json。
+ * 下载走 ACP 运行时同一套分块下载器（带进度、重定向、超时），这里只负责定位目录、
+ * 查版本、落盘与清 require 缓存。
+ */
+import { requestUrl, type App, type PluginManifest } from "obsidian";
+import { getNodeRequire } from "../../core/node";
+import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
+import {
+  ANYDOC_FALLBACK_VERSION,
+  anydocAssetName,
+  anydocDownloadUrl,
+  anydocReleaseApi,
+  anydocVersionFromTag,
+} from "./platform";
+
+/** 运行时状态：已安装 / 未安装 / 当前平台不支持 */
+export type AnyDocState = "installed" | "missing" | "unsupported";
+
+export interface AnyDocStatus {
+  state: AnyDocState;
+  /** 已安装的版本号（未安装或不支持时为空串） */
+  version: string;
+  /** 可直接显示的文案：未安装 / 已安装 v0.2.5 / 当前平台不支持 */
+  detail: string;
+}
+
+export interface AnyDocInstallOptions {
+  onProgress?: (progress: DownloadProgress) => void;
+  signal?: AbortSignal;
+}
+
+/** 需要 `resolve` / `cache` 的 require（`getNodeRequire()` 的返回值类型里没有这两个成员） */
+type NodeRequireWithCache = ((id: string) => any) & {
+  resolve(id: string): string;
+  cache: Record<string, unknown>;
+};
+
+/** 当前平台对应的资产名；不支持时返回 null */
+function targetAsset(): string | null {
+  return anydocAssetName(process.platform, process.arch);
+}
+
+/** Vault 在磁盘上的绝对路径（移动端 / 非文件系统适配器返回空串） */
+function vaultBasePath(app: App): string {
+  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
+  return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
+}
+
+/** 用 / 拼接并去掉多余的重复分隔符（Windows 下 Node 也认 /） */
+function joinPath(...parts: string[]): string {
+  return parts
+    .map((part) => part.replace(/[\\/]+$/, ""))
+    .filter((part) => part.length > 0)
+    .join("/");
+}
+
+/** 插件目录下的安装目录：`<vault>/.obsidian/plugins/<id>/bin/anydoc` */
+export function anydocInstallDir(app: App, manifest: PluginManifest): string | null {
+  const base = vaultBasePath(app);
+  const configDir = app.vault.configDir || ".obsidian";
+  if (!base || !configDir) return null;
+  return joinPath(base, configDir, "plugins", manifest.id, "bin", "anydoc");
+}
+
+/**
+ * 安装文件名带上版本：Windows 会锁住已加载的 .node，覆盖同名文件必然失败，
+ * 所以升级就换一个新文件名（`anydoc.win32-x64-msvc-v0.2.5.node`）。
+ */
+function nodeFileName(asset: string, version: string): string {
+  return asset.replace(/\.node$/i, `-v${version}.node`);
+}
+
+function exists(require: (id: string) => any, path: string): boolean {
+  try {
+    return Boolean((require("fs") as { existsSync(path: string): boolean }).existsSync(path));
+  } catch {
+    return false;
+  }
+}
+
+/** 目录里现存的 .node（升级残留也能用来兜底） */
+function firstNodeFile(dir: string, require: (id: string) => any): string | null {
+  try {
+    const fs = require("fs") as { readdirSync(path: string): string[] };
+    const name = fs.readdirSync(dir).find((entry) => entry.toLowerCase().endsWith(".node"));
+    return name ? joinPath(dir, name) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 已安装的 .node 绝对路径；未安装时返回「将要安装的位置」，不支持平台返回 null */
+export function anydocNodePath(app: App, manifest: PluginManifest): string | null {
+  const asset = targetAsset();
+  const dir = anydocInstallDir(app, manifest);
+  const require = getNodeRequire();
+  if (!asset || !dir || !require) return null;
+
+  const version = readVersion(dir, require);
+  if (version) {
+    const candidate = joinPath(dir, nodeFileName(asset, version));
+    if (exists(require, candidate)) return candidate;
+  }
+  // 版本标记丢了（或被手工删过）但文件还在：直接用现存的 .node
+  const found = firstNodeFile(dir, require);
+  if (found) return found;
+  return joinPath(dir, nodeFileName(asset, version || ANYDOC_FALLBACK_VERSION));
+}
+
+function unsupportedStatus(): AnyDocStatus {
+  return {
+    state: "unsupported",
+    version: "",
+    detail: "当前平台不支持（仅桌面端 Windows x64 / macOS / Linux）",
+  };
+}
+
+/** 当前转换器状态；不抛错，移动端直接是「不支持」 */
+export function anydocStatus(app: App, manifest: PluginManifest): AnyDocStatus {
+  const asset = targetAsset();
+  const dir = anydocInstallDir(app, manifest);
+  if (!asset || !dir || !getNodeRequire()) return unsupportedStatus();
+
+  try {
+    const require = getNodeRequire();
+    if (!require) return unsupportedStatus();
+
+    // 「已安装」以 version.txt 为准：卸载时删不掉被占用的 .node，只能删这个标记
+    const version = readVersion(dir, require);
+    if (!version) return { state: "missing", version: "", detail: "未安装" };
+
+    const expected = joinPath(dir, nodeFileName(asset, version));
+    if (!exists(require, expected) && !firstNodeFile(dir, require)) {
+      return { state: "missing", version: "", detail: "未安装" };
+    }
+
+    return { state: "installed", version, detail: `已安装 v${version}` };
+  } catch {
+    return { state: "missing", version: "", detail: "未安装" };
+  }
+}
+
+/** 读同目录 version.txt；读不到返回空串（同时作为「是否已安装」的标记） */
+function readVersion(dir: string, require: (id: string) => any): string {
+  try {
+    const fs = require("fs") as { readFileSync(path: string, encoding: string): string };
+    return fs.readFileSync(joinPath(dir, "version.txt"), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+/** 最新版本号：接口不可达时用兜底常量，不因为查不到版本就装不了 */
+async function latestVersion(): Promise<string> {
+  try {
+    const response = await requestUrl({
+      url: anydocReleaseApi(),
+      headers: { Accept: "application/vnd.github+json" },
+    });
+    const tag = (response.json as { tag_name?: unknown } | null | undefined)?.tag_name;
+    return anydocVersionFromTag(tag) || ANYDOC_FALLBACK_VERSION;
+  } catch {
+    return ANYDOC_FALLBACK_VERSION;
+  }
+}
+
+/**
+ * 下载并安装转换器。
+ * 先下到同目录的临时文件，成功后再替换正式文件，避免中途失败留下半截 .node。
+ */
+export async function installAnyDoc(
+  app: App,
+  manifest: PluginManifest,
+  options: AnyDocInstallOptions = {},
+): Promise<AnyDocStatus> {
+  const asset = targetAsset();
+  if (!asset) throw new Error(unsupportedStatus().detail);
+
+  const require = getNodeRequire() as NodeRequireWithCache | null;
+  if (!require) throw new Error("仅桌面端支持下载转换器");
+
+  const dir = anydocInstallDir(app, manifest);
+  if (!dir) throw new Error("无法定位插件目录，未能安装转换器");
+
+  const fs = require("fs") as {
+    readdirSync(path: string): string[];
+    promises: {
+      mkdir(path: string, options: { recursive: boolean }): Promise<unknown>;
+      rename(from: string, to: string): Promise<void>;
+      rm(path: string, options: { force?: boolean; recursive?: boolean }): Promise<void>;
+      writeFile(path: string, data: string, encoding: string): Promise<void>;
+    };
+  };
+  await fs.promises.mkdir(dir, { recursive: true });
+
+  const version = await latestVersion();
+  const fileName = nodeFileName(asset, version);
+  const target = joinPath(dir, fileName);
+  const temp = `${target}.download`;
+  await downloadFromMirrors([anydocDownloadUrl(version, asset)], temp, {
+    onProgress: options.onProgress,
+    signal: options.signal,
+  });
+  await fs.promises.rename(temp, target);
+  await fs.promises.writeFile(joinPath(dir, "version.txt"), version, "utf8");
+
+  // 旧版本残留：Windows 上正被占用的删不掉，留着下次安装或重启后再清
+  try {
+    for (const entry of fs.readdirSync(dir)) {
+      if (entry === fileName || !entry.toLowerCase().endsWith(".node")) continue;
+      await fs.promises.rm(joinPath(dir, entry), { force: true }).catch(() => undefined);
+    }
+  } catch {
+    /* 目录读不到不影响本次安装 */
+  }
+
+  // 重装后必须丢掉旧模块，否则下次转换还在用上一次加载进内存的那份
+  clearRequireCache(require, target);
+  return anydocStatus(app, manifest);
+}
+
+/** 移除整个安装目录（含 .node 与 version.txt） */
+export async function uninstallAnyDoc(app: App, manifest: PluginManifest): Promise<void> {
+  const require = getNodeRequire() as NodeRequireWithCache | null;
+  if (!require) return;
+
+  const dir = anydocInstallDir(app, manifest);
+  if (!dir) return;
+
+  const nodePath = anydocNodePath(app, manifest);
+  if (nodePath) clearRequireCache(require, nodePath);
+
+  const fs = require("fs") as {
+    promises: { rm(path: string, options: { recursive?: boolean; force?: boolean }): Promise<void> };
+  };
+  try {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  } catch {
+    // Windows 上已加载的 .node 删不掉：先删版本标记，让状态回到「未安装」，
+    // 残留文件由下一次安装或重启后清理
+    await fs.promises.rm(joinPath(dir, "version.txt"), { force: true }).catch(() => undefined);
+  }
+}
+
+/** 清掉 Node 对该文件的 require 缓存（文件不存在时 resolve 会抛错，忽略即可） */
+function clearRequireCache(require: NodeRequireWithCache, file: string): void {
+  try {
+    delete require.cache[require.resolve(file)];
+  } catch {
+    /* 尚未安装或 resolve 失败：没有缓存可清 */
+  }
+}
