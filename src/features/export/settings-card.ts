@@ -7,7 +7,7 @@ export function exportSettingsCard(): string {
   <div class="obplugin-card">${featureCardHeader({
     featureId: "export",
     title: "导出设置",
-    desc: "当前包含「导出当前笔记为 DOCX / PDF / EPUB」",
+    desc: "命令「导出当前笔记…」里可选 PDF / DOCX / EPUB 与导出范围",
   })}
 ${settingRow({
   title: "默认导出目录",

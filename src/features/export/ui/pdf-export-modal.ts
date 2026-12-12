@@ -40,6 +40,15 @@ const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
   { value: "folder", label: "文件夹内全部笔记" },
 ];
 
+/** 导出格式：三种格式共用一个出口，切格式后下方参数随之变化 */
+export type ExportFormat = "pdf" | "docx" | "epub";
+
+const FORMAT_ITEMS: Array<{ value: ExportFormat; label: string }> = [
+  { value: "pdf", label: "PDF" },
+  { value: "docx", label: "DOCX（Word）" },
+  { value: "epub", label: "EPUB（电子书）" },
+];
+
 export interface PdfExportModalOptions {
   /** 当前笔记正文 */
   markdown: string;
@@ -51,13 +60,16 @@ export interface PdfExportModalOptions {
   onSettingsChange: (settings: PdfSettings) => void;
   /** 收集合并章节（切换到合并范围时才调用） */
   collectMerged: () => Promise<{ chapters: PdfChapter[]; missing: MissingImageReport[] }>;
-  /** 点「导出」时按范围触发对应流程 */
-  onExport: (scope: PdfExportScope) => void;
+  /** 点「导出」时按所选格式与范围触发对应流程 */
+  onExport: (choice: { format: ExportFormat; scope: PdfExportScope }) => void;
 }
 
 export class PdfExportModal extends Modal {
   private settings: PdfSettings;
   private exportScope: PdfExportScope = "single";
+  private format: ExportFormat = "pdf";
+  /** 右侧参数栏容器（切格式时整块重画） */
+  private sideEl: HTMLElement | null = null;
   /** 预览内容容器（Shadow DOM 内） */
   private page: HTMLDivElement | null = null;
   /** 侧栏底部的状态行（章节数 / 缺图提示） */
@@ -74,7 +86,7 @@ export class PdfExportModal extends Modal {
   async onOpen(): Promise<void> {
     const { contentEl, modalEl } = this;
     modalEl.addClass("obplugin-pdf-export-modal");
-    this.titleEl.setText("导出 PDF");
+    this.titleEl.setText("导出");
     contentEl.empty();
 
     // 左右两栏：内容容器必须是 modal-content 的子节点，
@@ -92,7 +104,6 @@ export class PdfExportModal extends Modal {
     };
     document.addEventListener("click", this.documentClick);
 
-    this.mountResetButton();
     enhanceTooltips(modalEl);
 
     // 先让弹窗画出首帧，再解析/渲染正文：大笔记的 mdast 解析与图片转 base64 都是同步活，
@@ -118,10 +129,18 @@ export class PdfExportModal extends Modal {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "obplugin-icon-btn";
+    // 不进 Tab 序列：弹窗打开时会自动聚焦第一个可聚焦元素，这个图标一进来就带着焦点框「亮着」；
+    // 鼠标点击不受 tabindex 影响，功能照常
+    button.tabIndex = -1;
     button.setAttribute("data-tip", "恢复默认排版参数");
     button.innerHTML = RESET_ICON;
     button.addEventListener("click", () => this.resetHandler?.());
     this.resetSlot.appendChild(button);
+
+    // 双保险：某些版本会在 onOpen 之后才安排焦点，确保它不会停留在图标上
+    window.setTimeout(() => {
+      if (document.activeElement === button) button.blur();
+    }, 0);
   }
 
   /* ============================ 左侧预览 ============================ */
@@ -153,7 +172,7 @@ export class PdfExportModal extends Modal {
   private async renderPreview(): Promise<void> {
     if (!this.page) return;
 
-    if (this.exportScope === "merged") {
+    if (this.format === "pdf" && this.exportScope === "merged") {
       this.page.textContent = "正在收集链接到的笔记…";
       try {
         const { chapters, missing } = await this.options.collectMerged();
@@ -172,11 +191,18 @@ export class PdfExportModal extends Modal {
       const resolver = new ImageResolver(this.app, this.options.filePath);
       const { blocks, missing } = await renderBlocks(tree, resolver);
       this.page.innerHTML = blocks.join("\n") || "<p>（空笔记）</p>";
-      this.setHint(this.exportScope === "folder" ? "文件夹：预览仅显示当前笔记" : "当前笔记", missing.length);
+      this.setHint(this.describePreview(), missing.length);
     } catch (error) {
       console.error("[obplugin] 生成 PDF 预览失败", error);
       this.page.textContent = `预览失败：${errorMessage(error)}`;
     }
+  }
+
+  /** 状态行文案：说明当前预览对应哪种格式 / 范围 */
+  private describePreview(): string {
+    if (this.format === "docx") return "DOCX 近似预览（Word 排版以导出结果为准）";
+    if (this.format === "epub") return "EPUB 近似预览（阅读器排版以导出结果为准）";
+    return this.exportScope === "folder" ? "文件夹：预览仅显示当前笔记" : "当前笔记";
   }
 
   /** 侧栏提示：显示当前范围概况与未嵌入图片数 */
@@ -189,11 +215,67 @@ export class PdfExportModal extends Modal {
   /* ============================ 右侧参数 ============================ */
 
   private buildControls(side: HTMLElement): void {
-    // 顶部标题行：「恢复默认」优先挂到弹窗标题栏右上角，拿不到标题栏时落在这一行的右侧
-    const head = side.createDiv("obplugin-pdf-export-side-head");
-    head.createSpan({ cls: "obplugin-pdf-export-side-title", text: "排版参数" });
-    this.resetSlot = head.createDiv("obplugin-pdf-export-reset-slot");
+    this.sideEl = side;
+    this.renderSections();
+  }
 
+  /**
+   * 按当前格式重建右侧参数：切格式时整块重画，
+   * 避免上一个格式的控件（页面尺寸、页脚等）残留在这里。
+   */
+  private renderSections(): void {
+    const side = this.sideEl;
+    if (!side) return;
+
+    side.empty();
+    // 旧控件已丢弃，下拉句柄与重置回调一起重置，避免指向游离节点
+    this.dropdownLabels.length = 0;
+    this.dropdowns.length = 0;
+    this.resetSlot = null;
+    this.resetHandler = null;
+
+    const head = side.createDiv("obplugin-pdf-export-side-head");
+    head.createSpan({
+      cls: "obplugin-pdf-export-side-title",
+      text: this.format === "pdf" ? "排版参数" : "导出选项",
+    });
+    if (this.format === "pdf") {
+      this.resetSlot = head.createDiv("obplugin-pdf-export-reset-slot");
+      this.mountResetButton();
+    }
+
+    // 导出格式：PDF / DOCX / EPUB 共用同一个出口，切格式后下方参数随格式变化
+    side.createDiv({ cls: "obplugin-pdf-export-label", text: "导出格式" });
+    this.selectDropdown(
+      side,
+      FORMAT_ITEMS.map((item) => item.label),
+      () => FORMAT_ITEMS.find((item) => item.value === this.format)?.label ?? "",
+      (index) => {
+        this.format = FORMAT_ITEMS[index].value;
+        this.renderSections();
+        void this.renderPreview();
+      },
+    );
+
+    if (this.format === "pdf") this.buildPdfSections(side);
+    else this.buildTextFormatSections(side);
+
+    this.hint = side.createDiv("obplugin-pdf-export-hint");
+
+    const actions = side.createDiv("obplugin-pdf-export-actions");
+    const exportButton = actions.createEl("button", {
+      cls: "obplugin-btn mod-cta",
+      text: "导出",
+    });
+    exportButton.addEventListener("click", () => {
+      const choice = { format: this.format, scope: this.exportScope };
+      this.close();
+      this.options.onExport(choice);
+    });
+  }
+
+  /** PDF 的全部参数 */
+  private buildPdfSections(side: HTMLElement): void {
     // 导出范围
     side.createDiv({ cls: "obplugin-pdf-export-label", text: "导出范围" });
     this.selectDropdown(
@@ -264,8 +346,6 @@ export class PdfExportModal extends Modal {
     });
     help.setAttribute("data-tip", "参数改动立即保存，下次打开沿用；单篇笔记也可在 front matter 里覆盖");
 
-    this.hint = side.createDiv("obplugin-pdf-export-hint");
-
     // 恢复默认：清空全部排版参数，并同步输入框与下拉显示
     this.resetHandler = () => {
       this.patch({ ...DEFAULT_PDF_SETTINGS });
@@ -275,17 +355,21 @@ export class PdfExportModal extends Modal {
       backgroundInput.checked = this.settings.printBackground;
       this.refreshDropdownLabels();
     };
+  }
 
-    const actions = side.createDiv("obplugin-pdf-export-actions");
-    // 「恢复默认」是图标按钮，挂在标题栏右上角（见 mountResetButton），这里只留导出按钮
-    const exportButton = actions.createEl("button", {
-      cls: "obplugin-btn mod-cta",
-      text: "导出",
-    });
-    exportButton.addEventListener("click", () => {
-      const scope = this.exportScope;
-      this.close();
-      this.options.onExport(scope);
+  /** DOCX / EPUB：没有排版参数，只说明各自的打包行为 */
+  private buildTextFormatSections(side: HTMLElement): void {
+    if (this.format === "epub") {
+      side.createEl("div", {
+        cls: "obplugin-pdf-export-help",
+        text: "EPUB 会递归收录 [[笔记]] / ![[笔记]] / [文字](笔记.md) 链接到的子笔记，合并成一本书：图片内嵌、标题生成全书目录。",
+      });
+      return;
+    }
+
+    side.createEl("div", {
+      cls: "obplugin-pdf-export-help",
+      text: "DOCX 使用 Word 原生编号列表与内嵌图片，没有纸张 / 页边距这类排版参数。",
     });
   }
 

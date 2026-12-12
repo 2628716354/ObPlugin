@@ -29,7 +29,11 @@ type RenderOutput = {
   missing: { linkpath: string; reason: string }[];
 };
 
-/** 注册导出命令（已有命令 ID 保持不变，避免用户快捷键失效） */
+/**
+ * 注册导出命令：只有**一条**「导出当前笔记…」。
+ * 导出格式（PDF / DOCX / EPUB）、PDF 的排版参数与导出范围都在弹窗里选，
+ * 不再为每种格式各开一条命令（避免命令面板里出现多条重复入口）。
+ */
 function register(plugin: FeatureHost): FeatureRegistration {
   const openFile = (): TFile | null => {
     const file = plugin.app.workspace.getActiveFile();
@@ -39,34 +43,12 @@ function register(plugin: FeatureHost): FeatureRegistration {
 
   const commands = [
     plugin.addCommand({
-      id: "export-current-note-as-docx",
-      name: "导出当前笔记为内嵌图片DOCX",
+      id: "export-current-note",
+      name: "导出当前笔记…",
       checkCallback: (checking: boolean) => {
         const file = openFile();
         if (!file) return false;
-        if (!checking) void exportNote(plugin, file);
-        return true;
-      },
-    }),
-
-    plugin.addCommand({
-      id: "export-current-note-as-pdf",
-      name: "导出当前笔记为 PDF",
-      checkCallback: (checking: boolean) => {
-        const file = openFile();
-        if (!file) return false;
-        if (!checking) openPdfExportDialog(plugin, file);
-        return true;
-      },
-    }),
-
-    plugin.addCommand({
-      id: "export-current-note-as-epub",
-      name: "导出当前笔记为 EPUB",
-      checkCallback: (checking: boolean) => {
-        const file = openFile();
-        if (!file) return false;
-        if (!checking) void exportNoteAsEpub(plugin, file);
+        if (!checking) openExportDialog(plugin, file);
         return true;
       },
     }),
@@ -121,8 +103,8 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): void {
   });
 }
 
-/** 打开 PDF 导出弹窗：预览 + 全部排版参数 + 导出范围（单篇 / 合并 / 文件夹） */
-function openPdfExportDialog(plugin: FeatureHost, file: TFile): void {
+/** 打开导出弹窗：预览 + 格式（PDF / DOCX / EPUB）+ PDF 排版参数与导出范围 */
+function openExportDialog(plugin: FeatureHost, file: TFile): void {
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
 
   void (async () => {
@@ -137,14 +119,16 @@ function openPdfExportDialog(plugin: FeatureHost, file: TFile): void {
           void plugin.saveSettings();
         },
         collectMerged: () => collectMergedChapters(plugin.app, file),
-        onExport: (scope) => {
-          if (scope === "merged") void exportMergedPdf(plugin, file);
+        onExport: ({ format, scope }) => {
+          if (format === "docx") void exportNote(plugin, file);
+          else if (format === "epub") void exportNoteAsEpub(plugin, file);
+          else if (scope === "merged") void exportMergedPdf(plugin, file);
           else if (scope === "folder") batchExportFolder(plugin);
           else void exportNoteAsPdf(plugin, file);
         },
       }).open();
     } catch (error) {
-      console.error("[obplugin] 打开 PDF 导出弹窗失败", error);
+      console.error("[obplugin] 打开导出弹窗失败", error);
       new Notice(`打开导出弹窗失败：${errorMessage(error)}`, 8000);
     }
   })();
