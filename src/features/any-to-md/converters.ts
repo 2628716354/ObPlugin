@@ -332,22 +332,44 @@ async function runAnydoc(inputAbsPath: string, runtime: InstalledRuntime): Promi
 
 /** docling：`docling-rs <文件>` 把 Markdown 打到 stdout */
 async function runDocling(inputAbsPath: string, runtime: InstalledRuntime): Promise<string> {
+  // PDF 的排版分析要 ONNX 模型（layout_heron 等，几百 MB，不随插件下载）：
+  // 没有模型时退回「只用 PDF 自带文字层」，数字版 PDF 照样能转，扫描件才需要模型
+  const args = [inputAbsPath];
+  if (/\.pdf$/i.test(inputAbsPath) && !hasDoclingLayoutModel(runtime)) {
+    args.push("--text-layer-only");
+  }
+
   const result = await runProcess(
     doclingExecutable(runtime),
-    [inputAbsPath],
+    args,
     DOCLING_TIMEOUT_MS,
     doclingWorkingDir(runtime),
   );
   if (result.code !== 0) {
     // stderr 不能吞：退出码之外把尾部原因一并给用户，否则只能看到「失败了」
     const detail = tail(result.stderr) || tail(result.stdout);
+    const missingModels = /model not found|needs the ONNX models|layout_heron/i.test(detail);
     throw new Error(
-      detail
-        ? `docling.rs 退出码 ${result.code}：${detail}`
-        : `docling.rs 退出码 ${result.code}`,
+      missingModels
+        ? `docling.rs 缺少 PDF 模型（扫描件才需要）：把 models-v1 发布包解压到 ${doclingWorkingDir(runtime)}/.models/ 后重试`
+        : detail
+          ? `docling.rs 退出码 ${result.code}：${detail}`
+          : `docling.rs 退出码 ${result.code}`,
     );
   }
   return result.stdout;
+}
+
+/** 安装目录里有没有版面模型（决定 PDF 走不走 text-layer-only） */
+function hasDoclingLayoutModel(runtime: InstalledRuntime): boolean {
+  const require = getNodeRequire();
+  if (!require) return false;
+  const fs = require("fs") as { existsSync(path: string): boolean };
+  const dir = doclingWorkingDir(runtime);
+  return (
+    fs.existsSync(`${dir}/.models/layout_heron.onnx`) ||
+    fs.existsSync(`${dir}\\.models\\layout_heron.onnx`)
+  );
 }
 
 /** anydoc 自检：用一小段 CSV 试转一次，确认这个 .node 真的能用 */

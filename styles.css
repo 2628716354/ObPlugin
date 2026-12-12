@@ -1097,7 +1097,7 @@
 }
 
 .obplugin-icon-btn--danger:hover {
-  color: var(--text-on-accent);
+  color: var(--text-on-accent) !important;
   background-color: var(--text-error);
   border-color: var(--text-error);
 }

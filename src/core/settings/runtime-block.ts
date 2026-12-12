@@ -46,8 +46,11 @@ export function runtimeIconButton(options: RuntimeIconButton): string {
     ? `\n          x-bind:disabled="${escapeAttr(options.disabled)}"`
     : "";
   const cls = options.danger ? "obplugin-icon-btn obplugin-icon-btn--danger" : "obplugin-icon-btn";
+  // 颜色直接写在元素上：插件样式表由 Obsidian 缓存，改 styles.css 后不重载插件不生效，
+  // 危险动作不该依赖这份缓存
+  const style = options.danger ? `\n          style="color: var(--text-error)"` : "";
   return `<button
-          class="${cls}"
+          class="${cls}"${style}
           type="button"
           data-tip="${escapeAttr(options.tip)}"${show}${disabled}
           x-on:click="${escapeAttr(options.onClick)}"
