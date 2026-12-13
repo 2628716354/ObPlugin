@@ -59,6 +59,9 @@ export class FloatingTocPanel {
   private scrollTarget: HTMLElement | null = null;
   private rafId = 0;
   private reserveRaf = 0;
+  /** 跳转后的静默窗口：编辑器还在滚动，期间不改高亮，等落定后再同步一次 */
+  private suppressSyncUntil = 0;
+  private syncTimer = 0;
   private searchOpen = false;
   /** 工具栏「折叠全部」图标当前是否处于全折叠态，避免每次重绘都重设 SVG */
   private collapseIconAll = false;
@@ -246,6 +249,8 @@ export class FloatingTocPanel {
     this.rafId = 0;
     if (this.reserveRaf && win) win.cancelAnimationFrame(this.reserveRaf);
     this.reserveRaf = 0;
+    if (this.syncTimer && win) win.clearTimeout(this.syncTimer);
+    this.syncTimer = 0;
     this.list.removeEventListener("click", this.onListClick);
     this.searchInput.removeEventListener("input", this.onSearchInput);
     this.searchInput.removeEventListener("keydown", this.onSearchKeydown);
@@ -468,7 +473,9 @@ export class FloatingTocPanel {
   };
 
   private syncActive(): void {
+    // 刚点完目录：编辑器还在滚动，这期间的 getScroll() 是旧位置，先别改高亮
     if (this.destroyed || this.outline.length === 0) return;
+    if (Date.now() < this.suppressSyncUntil) return;
     let line = 0;
     try {
       line = Number(this.view.currentMode.getScroll() ?? 0);
@@ -476,11 +483,8 @@ export class FloatingTocPanel {
       return;
     }
     if (!Number.isFinite(line)) return;
-    let index = this.previewActiveIndex() ?? activeIndexAt(this.outline, line);
-    // 实时预览 / 源码：getScroll() 在 callout 这类嵌套块里也可能只报外层起始行，
-    // 视口顶部已经露出内部标题时，按「行号附近 + 级别 + 文字」再校正一次
-    const corrected = this.editViewActiveIndex(index);
-    if (corrected !== null) index = corrected;
+    // +1 行容差：跳转后标题贴着视口顶部时，getScroll() 往往仍停在上一行
+    const index = this.previewActiveIndex() ?? activeIndexAt(this.outline, line + 1);
     this.setActive(Math.max(0, index));
   }
 
@@ -527,38 +531,9 @@ export class FloatingTocPanel {
   }
 
   /**
-   * 实时预览 / 源码模式的兜底校正：只看视口顶部的标题行，
-   * 在 `getScroll()` 给出的下标附近按「级别 + 文字」匹配，匹配不到就不动。
+   * 实时预览 / 源码不在这里处理：`getScroll()` 给出的行号配合 `line + 1` 容差已足够，
+   * 额外的 DOM 匹配在跳转瞬间反而会抓到还没滚走的相邻父级标题。
    */
-  private editViewActiveIndex(lineIndex: number): number | null {
-    if (this.view.getMode() !== "source") return null;
-    const scroller = this.findScrollContainer();
-    if (!scroller) return null;
-    const top = scroller.getBoundingClientRect().top + 48;
-    const lines = Array.from(scroller.querySelectorAll<HTMLElement>(".cm-line")).filter((line) =>
-      /HyperMD-header-[1-6]/.test(line.className),
-    );
-    if (lines.length === 0) return null;
-    let current: HTMLElement | null = null;
-    for (const line of lines) {
-      const rect = line.getBoundingClientRect();
-      if (rect.height === 0) continue;
-      if (rect.top > top) break;
-      current = line;
-    }
-    if (!current) return null;
-    const level = Number(/\bHyperMD-header-(\d)/.exec(current.className)?.[1] ?? 0);
-    const text = normalizeHeadingText(current.textContent ?? "");
-    if (level < 1 || !text) return null;
-    const start = Math.max(0, lineIndex - 2);
-    // 往前留 30 行：callout 这类嵌套块的起始行可能离内部标题很远
-    const end = Math.min(this.outline.length - 1, lineIndex + 30);
-    for (let i = start; i <= end; i++) {
-      const heading = this.outline[i];
-      if (heading.level === level && normalizeHeadingText(heading.text) === text) return i;
-    }
-    return null;
-  }
 
   private setActive(index: number): void {
     const highlightParent = this.host.settings.floatingToc?.highlightParent !== false;
@@ -635,7 +610,17 @@ export class FloatingTocPanel {
       console.warn("[obplugin] 悬浮大纲跳转失败", error);
       return;
     }
+    // 静默一小段时间：applyScroll 会触发滚动事件，此刻的 getScroll() 可能还是旧位置，
+    // 若立刻同步会把刚点亮的高亮改回上一项（表现为第一次点没反应、再点一次才对）
+    this.suppressSyncUntil = Date.now() + 320;
     this.setActive(index);
+    const win = this.root.ownerDocument.defaultView;
+    if (!win) return;
+    if (this.syncTimer) win.clearTimeout(this.syncTimer);
+    this.syncTimer = win.setTimeout(() => {
+      this.syncTimer = 0;
+      this.syncActive();
+    }, 340);
   }
 
   /* ------------------------------------------------------------ 搜索 */
@@ -707,19 +692,4 @@ export class FloatingTocPanel {
     this.applySearchMarks();
     this.applyCollapsed();
   }
-}
-
-/**
- * 标题文字归一化：去掉行首 `#`、结尾 `#`、强调符号、双向链接与 Markdown 链接语法，
- * 让编辑器里的原始行和 metadataCache 里的标题能对上（编辑器 DOM 会保留未渲染的标记）。
- */
-function normalizeHeadingText(text: string): string {
-  return text
-    .replace(/^\s*#{1,6}\s*/, "")
-    .replace(/\s*#+\s*$/, "")
-    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_~`]/g, "")
-    .replace(/\u200b/g, "")
-    .trim();
 }
