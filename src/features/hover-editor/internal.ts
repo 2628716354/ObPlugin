@@ -50,9 +50,13 @@ export function createDetachedSplit(
   const internal = split as unknown as {
     getRoot?: () => unknown;
     getContainer?: () => unknown;
+    allowSingleChild?: boolean;
   };
   internal.getRoot = () => workspace.rootSplit;
   internal.getContainer = () => workspace.rootSplit;
+  // 关掉「只剩一个子项就自动塌缩」：否则从多栏窗口里摘走一栏时，
+  // Obsidian 会把剩下的子项顶替掉整层 split，后续插入的新 split 就挂到了已脱离的节点上
+  internal.allowSingleChild = true;
   return split;
 }
 

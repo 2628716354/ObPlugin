@@ -510,6 +510,15 @@ export class HoverWindow {
       this.adoptLeaf(drag.leaf, target, zone);
     };
     // 拖到所有悬浮窗之外：按原生方式停靠回主区域（主界面不会出现预览阴影）
+    const documentOver = (event: DragEvent): void => {
+      const drag = HoverWindow.dragging;
+      if (!drag || drag.from !== this || this.closed) return;
+      const target = event.target as Element | null;
+      if (target?.closest(".obplugin-hover-window")) return;
+      // 必须 preventDefault，浏览器才会允许在悬浮窗外松手并派发 drop
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    };
     const documentDrop = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
       if (!drag || drag.from !== this || this.closed) return;
@@ -523,11 +532,13 @@ export class HoverWindow {
     this.el.addEventListener("dragover", over, true);
     this.el.addEventListener("dragleave", leave, true);
     this.el.addEventListener("drop", drop, true);
+    this.doc.addEventListener("dragover", documentOver, true);
     this.doc.addEventListener("drop", documentDrop, true);
     this.disposers.push(() => {
       this.el.removeEventListener("dragover", over, true);
       this.el.removeEventListener("dragleave", leave, true);
       this.el.removeEventListener("drop", drop, true);
+      this.doc.removeEventListener("dragover", documentOver, true);
       this.doc.removeEventListener("drop", documentDrop, true);
     });
   }
