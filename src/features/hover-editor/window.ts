@@ -56,6 +56,7 @@ export class HoverWindow {
   private readonly body: HTMLElement;
   private readonly titleText: HTMLElement;
   private readonly pinButton: HTMLElement;
+  private readonly navbarButton: HTMLElement;
   private readonly targetEl?: HTMLElement;
   private readonly onClose: (window: HoverWindow) => void;
   private readonly onRaise: (window: HoverWindow) => void;
@@ -68,6 +69,11 @@ export class HoverWindow {
   private closed = false;
   private pointerInside = false;
   private closeTimer = 0;
+  /** 是否显示原生文档头（返回 / 前进、面包屑与「更多」菜单） */
+  private navbarVisible = false;
+  /** 正在拖拽缩放时用来收尾的清理函数 */
+  private resizeCleanup: (() => void) | null = null;
+  private resizing = false;
 
   constructor(
     host: FeatureHost,
@@ -111,8 +117,12 @@ export class HoverWindow {
     });
     if (this.pinned) this.pinButton.classList.add("is-active");
 
+    // 与原版一致：显示原生文档头，窗内就出现返回 / 前进、面包屑和「更多」菜单
+    this.navbarButton = this.createButton("sidebar-open", "显示 / 隐藏文档头", () =>
+      this.toggleViewHeader(),
+    );
     actions.append(
-      // 与原版一致：停靠后 leaf 直接变成工作区里的普通标签页，保留滚动位置与编辑状态
+      this.navbarButton,
       this.createButton("popup-open", "停靠到工作区（变成原生标签页）", () => this.dockToWorkspace()),
       this.createButton("x", "关闭", () => void this.close()),
     );
@@ -123,6 +133,7 @@ export class HoverWindow {
     this.body.className = "obplugin-hover-body";
 
     this.el.append(title, this.body);
+    this.createResizeHandles();
     this.doc.body.append(this.el);
     this.position(options);
 
@@ -244,6 +255,17 @@ export class HoverWindow {
     return value;
   }
 
+  /**
+   * 显示 / 隐藏原生文档头。显示后窗内就有 Obsidian 自带的返回 / 前进、
+   * 面包屑与「更多」菜单，用起来与真实文档窗口一致（原版同款 `show-navbar`）。
+   */
+  toggleViewHeader(value = !this.navbarVisible): boolean {
+    this.navbarVisible = value;
+    this.el.classList.toggle("show-navbar", value);
+    this.navbarButton?.classList.toggle("is-active", value);
+    return value;
+  }
+
   /** 已打开同一文件时把窗口提到最前 */
   reveal(): void {
     this.clearCloseTimer();
@@ -256,6 +278,7 @@ export class HoverWindow {
     if (this.closed) return;
     this.closed = true;
     this.clearCloseTimer();
+    this.resizeCleanup?.();
     for (const dispose of this.disposers.splice(0)) dispose();
 
     const workspace = this.host.app.workspace;
@@ -316,6 +339,97 @@ export class HoverWindow {
     this.el.style.top = `${placement.top}px`;
   }
 
+  /**
+   * 八个方向的缩放手柄。CSS 的 `resize: both` 只能拖右下角，且在 Obsidian 里
+   * 常被窗格样式盖掉，所以这里自己画四边 + 四角，全部用 pointer 事件驱动。
+   */
+  private createResizeHandles(): void {
+    const directions = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+    for (const direction of directions) {
+      const handle = this.doc.createElement("div");
+      handle.className = `obplugin-hover-resize is-${direction}`;
+      handle.addEventListener("pointerdown", (event) => this.startResize(event, direction));
+      this.el.append(handle);
+    }
+  }
+
+  private startResize(event: PointerEvent, direction: string): void {
+    if (event.button !== 0 || this.closed) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.clearCloseTimer();
+    this.resizeCleanup?.();
+
+    const rect = this.el.getBoundingClientRect();
+    const start = {
+      x: event.clientX,
+      y: event.clientY,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    const minWidth = 320;
+    const minHeight = 220;
+    const maxWidth = Math.max(minWidth, this.win.innerWidth - 16);
+    const maxHeight = Math.max(minHeight, this.win.innerHeight - 16);
+    const clamp = (value: number, min: number, max: number): number =>
+      Math.min(Math.max(value, min), max);
+
+    const move = (moveEvent: PointerEvent): void => {
+      const dx = moveEvent.clientX - start.x;
+      const dy = moveEvent.clientY - start.y;
+      let { left, top, width, height } = start;
+
+      if (direction.includes("e")) {
+        width = clamp(start.width + dx, minWidth, Math.min(maxWidth, this.win.innerWidth - 8 - left));
+      }
+      if (direction.includes("s")) {
+        height = clamp(
+          start.height + dy,
+          minHeight,
+          Math.min(maxHeight, this.win.innerHeight - 8 - top),
+        );
+      }
+      if (direction.includes("w")) {
+        // 右边固定，左边跟着走：先算宽度上限，再反推 left
+        width = clamp(start.width - dx, minWidth, Math.min(maxWidth, start.left + start.width - 8));
+        left = start.left + start.width - width;
+      }
+      if (direction.includes("n")) {
+        height = clamp(
+          start.height - dy,
+          minHeight,
+          Math.min(maxHeight, start.top + start.height - 8),
+        );
+        top = start.top + start.height - height;
+      }
+
+      this.el.style.width = `${Math.round(width)}px`;
+      this.el.style.height = `${Math.round(height)}px`;
+      this.el.style.left = `${Math.round(left)}px`;
+      this.el.style.top = `${Math.round(top)}px`;
+    };
+
+    const finish = (): void => {
+      this.doc.removeEventListener("pointermove", move, true);
+      this.doc.removeEventListener("pointerup", finish, true);
+      this.doc.removeEventListener("pointercancel", finish, true);
+      this.el.classList.remove("is-resizing");
+      this.resizing = false;
+      this.resizeCleanup = null;
+      // 拖到窗口外侧松手时，仍按正常的「指针已离开」规则收尾
+      if (!this.pointerInside) this.scheduleClose();
+    };
+
+    this.resizeCleanup = finish;
+    this.resizing = true;
+    this.el.classList.add("is-resizing");
+    this.doc.addEventListener("pointermove", move, true);
+    this.doc.addEventListener("pointerup", finish, true);
+    this.doc.addEventListener("pointercancel", finish, true);
+  }
+
   private createButton(icon: string, label: string, onClick: () => void): HTMLElement {
     const button = this.doc.createElement("button");
     button.type = "button";
@@ -353,7 +467,7 @@ export class HoverWindow {
   }
 
   private scheduleClose(): void {
-    if (this.closed || this.pinned) return;
+    if (this.closed || this.pinned || this.resizing) return;
     if (this.el.contains(this.doc.activeElement)) return;
     this.clearCloseTimer();
     this.closeTimer = this.win.setTimeout(() => {
@@ -387,6 +501,7 @@ export class HoverWindow {
     this.split = null;
     this.closed = true;
     this.clearCloseTimer();
+    this.resizeCleanup?.();
     for (const dispose of this.disposers.splice(0)) dispose();
     splitContainerEl(split).remove();
     this.el.remove();

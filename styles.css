@@ -4747,8 +4747,6 @@ body.tp-resizing {
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
   overflow: hidden;
-  /* 右下角可拖拽缩放；尺寸写在内联 style 上，浏览器会同步更新 */
-  resize: both;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
   background: var(--background-primary);
@@ -4878,8 +4876,89 @@ body.tp-resizing {
   height: 100%;
 }
 
-/* 悬浮窗自带标题栏：隐藏页签表头与文档内的大标题，留出更多编辑空间 */
+/* 悬浮窗自带标题栏：默认隐藏页签表头与文档内的大标题，留出更多编辑空间 */
 .obplugin-hover-body .view-header,
 .obplugin-hover-body .inline-title {
   display: none !important;
+}
+
+/* 点标题栏「显示文档头」后露出原生 view-header（返回 / 前进、面包屑、更多菜单） */
+.obplugin-hover-window.show-navbar .obplugin-hover-body .view-header {
+  display: flex !important;
+}
+
+/* 八方向缩放手柄：四边各一条细带，四角稍大，全部叠在窗口内缘，避免被 overflow 裁掉 */
+.obplugin-hover-window .obplugin-hover-resize {
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-n,
+.obplugin-hover-window .obplugin-hover-resize.is-s {
+  right: 12px;
+  left: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-n {
+  top: 0;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-s {
+  bottom: 0;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-e,
+.obplugin-hover-window .obplugin-hover-resize.is-w {
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-e {
+  right: 0;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-w {
+  left: 0;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-ne,
+.obplugin-hover-window .obplugin-hover-resize.is-nw,
+.obplugin-hover-window .obplugin-hover-resize.is-se,
+.obplugin-hover-window .obplugin-hover-resize.is-sw {
+  width: 14px;
+  height: 14px;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.obplugin-hover-window .obplugin-hover-resize.is-se {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+/* 拖动缩放期间不要选中正文文字 */
+.obplugin-hover-window.is-resizing {
+  user-select: none;
 }

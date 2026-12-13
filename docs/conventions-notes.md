@@ -134,7 +134,9 @@
 - **打开文件用 `leaf.openFile(file, {active:false, state:{mode}, eState})`**：`WorkspaceLeaf` 没有公开的 `openLinkText`；标题 / 块引用链接先用 `parseLinktext` 取 `subpath`、再用 `resolveSubpath(cache, subpath)` 算出 `line/startLoc/endLoc` 放进 `eState`，否则只会打开文件顶部。
 - **关闭顺序**：先撤监听、恢复 `previousActiveLeaf`（仅当 activeLeaf 是窗内 leaf），再 `leaf.detach()`，最后移除 split 与窗口 DOM。`detach` 会触发 `view.close()` 正常保存；窗口自己移除 DOM 不会保存，必须走 detach。
 - **Esc 只在焦点位于窗内时接管**：全局捕获 Esc 会抢走命令面板 / 弹窗的关闭键；未钉住的窗口本来就会在指针离开后自动关闭，钉住的窗口可用标题栏按钮或命令关闭。
-- **窗口是 `position: fixed` + `resize: both`**：`styles.css` 必须给 `.obplugin-hover-window` 设 `overflow: hidden`（否则缩放柄不出现）并限制 `max-width/height: calc(100vw/100vh - 16px)`；窗内 `.workspace-split` / `.workspace-leaf` / `.view-content` 全部 `height:100%`，并隐藏 `.view-header` 与 `.inline-title`，否则会出现双层标题和空白滚动区。
+- **不要用 CSS `resize: both` 做悬浮窗缩放**：它只给右下角一个原生柄，在 Obsidian 里还经常被 `.workspace-leaf-content` / 主题样式盖掉，表现为「四个方向都拉不动」。本实现改成 8 个绝对定位的 `.obplugin-hover-resize` 手柄（四边 6px 细带 + 四角 14px），pointerdown 时记录窗口矩形，pointermove 按方向改 `left/top/width/height` 并夹在视口内，监听挂 `document` 捕获阶段、pointerup 收尾；拖动期间加 `.is-resizing` 并让 `scheduleClose()` 跳过，避免指针移出窗口时窗口被自动关掉。
+- **文档头默认隐藏，按需显示**：`.obplugin-hover-body .view-header` 默认 `display:none`，点标题栏「显示文档头」给窗口加 `show-navbar` 才 `display:flex`（原版同名 class）；`.inline-title` 始终隐藏，否则会和悬浮窗自己的标题栏重复。
+- **窗口是 `position: fixed`**：`styles.css` 给 `.obplugin-hover-window` 设 `overflow: hidden` 并限制 `max-width/height: calc(100vw/100vh - 16px)`；窗内 `.workspace-split` / `.workspace-leaf` / `.view-content` 全部 `height:100%`，否则会出现空白滚动区。
 - **停靠回工作区要「挪 leaf」而不是「重新打开文件」**：先 `fromSplit.removeChild(leaf)`（游离 split 的 `parent` 为 null，`removeChild` 会跳过替换父级、不会抛错），再对第一个工作区标签组 `tabs.insertChild(-1, leaf)`，最后把 `workspace.activeLeaf` 置空再 `setActiveLeaf(leaf, false, true)`。`setActiveLeaf` 内部会对 tabs 调 `selectTabIndex`，内容 DOM 这时才挂进 tabs，所以激活不能省。用 `getLeaf("tab").openFile` 另开一个 leaf 会丢滚动位置与撤销历史。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
