@@ -130,6 +130,32 @@ export function attachItem(
   (parent as unknown as WorkspaceParentLike).insertChild(index, item as WorkspaceLeaf);
 }
 
+/**
+ * 用 newItem 原位替换 parent 里的 oldItem。
+ *
+ * 不能写成「先 removeChild(old) 再 insertChild(new)」：当 oldItem 是某层 split 的
+ * **最后一个**子项时，`WorkspaceSplit.removeChild` 的 `a.length === 0` 分支会把整层
+ * split 从父级摘掉（这个分支不看 `allowSingleChild`）。之后新建的 split 就插进了已脱离
+ * 的节点，窗口会变成一片空白。`replaceChild` 内部只做数组替换 + DOM 换位，不会塌缩。
+ */
+export function replaceItem(
+  parent: WorkspaceSplit,
+  index: number,
+  oldItem: WorkspaceLeaf,
+  newItem: WorkspaceSplit | WorkspaceLeaf,
+): void {
+  const internal = parent as unknown as {
+    replaceChild?: (index: number, child: WorkspaceLeaf) => void;
+  };
+  if (internal.replaceChild) {
+    internal.replaceChild(index, newItem as WorkspaceLeaf);
+    return;
+  }
+  // 兜底：没有 replaceChild 的老版本，先插入新节点再摘旧节点（此时父级至少有两个子项，不会塌缩）
+  attachItem(parent, index, newItem);
+  detachItem(oldItem);
+}
+
 type WorkspaceInternals = {
   activeLeaf: WorkspaceLeaf | null;
   iterateLeaves(

@@ -30,6 +30,7 @@ import {
   detachItem,
   dockLeafToWorkspace,
   leafParentOf,
+  replaceItem,
   splitContainerEl,
 } from "./internal";
 
@@ -649,10 +650,12 @@ export class HoverWindow {
     const draggedFirst = zone === "left" || zone === "top";
 
     detachItem(dragged);
-    detachItem(target);
+    // 目标 leaf 不直接 removeChild：它是某层 split 的最后一个子项时，
+    // Obsidian 会把整层 split 从父级摘掉，新 split 就插进了已脱离的节点。
+    // 用 replaceChild 原位换成新 split，再往里补两个 leaf。
+    replaceItem(parent, typeof index === "number" && index >= 0 ? index : 0, target, nested);
     attachItem(nested, 0, draggedFirst ? dragged : target);
     attachItem(nested, 1, draggedFirst ? target : dragged);
-    attachItem(parent, typeof index === "number" && index >= 0 ? index : 0, nested);
 
     if (!this.extraLeaves.includes(dragged)) this.extraLeaves.push(dragged);
     // drop 阶段不要动拖拽源手柄，等 dragend 结束后再换绑

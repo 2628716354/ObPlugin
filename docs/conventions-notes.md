@@ -151,6 +151,7 @@
 - **空窗兜底**：`HoverWindow.pruneIfEmpty()` 发现 split 里没有任何 `.workspace-leaf` DOM 时只拆外壳（不 detach 任何视图）；管理监听 `layout-change` 并在 50ms 后对所有窗口跑一遍，覆盖任何漏掉收尾的路径，保证屏幕上不会残留只有一个标题栏的窗口。
 - **拖出成新窗要继承文档头显隐**：`show-navbar` 是窗口级状态，新建窗口默认隐藏文档头；`tearOut` 通过 `onTearOut(leaf, x, y, showNavbar)` 把源窗口的 `navbarVisible` 传下去，否则用户会觉得「拖出来后文档头还要再点一次」。
 - **游离 split 必须 `allowSingleChild = true`**：Obsidian 的 `WorkspaceSplit.removeChild` 在「摘完后只剩一个子项」时会把剩下那项顶替掉整层 split（`parent.replaceChild`）。窗口内嵌套分栏时，这会让刚插入的新 split 挂到已脱离的节点上，表现成「拖进去后只剩一个内容」。`createDetachedSplit` 里统一把这个开关关掉。
+- **但 `a.length === 0` 分支不看这个开关**：摘掉某层 split 的**最后一个**子项时，它会被直接从父级移除（`n.removeChild(this)`）。因此并栏时不能「先 remove 目标 leaf 再插新 split」，必须用 `replaceItem()`（内部 `replaceChild`：只换数组项与 DOM 位置，不塌缩），再把两个 leaf 补进新 split；否则目标窗口会整片空白并被空窗兜底关掉。
 - **拖拽时不要调 `workspace.onDragLeaf`**：它会把 leaf 交给 Obsidian 的拖拽管理器，在主界面画出整块分栏预览阴影（用户明确不想要）。`dragstart` 里只设置 `application/x-obplugin-hover-leaf` 自定义类型并 `stopPropagation()`：CodeMirror 不会插入文本、Obsidian 也不会出现原生投放区，只有我们自己的悬浮窗边缘会高亮。进入主区域统一走标题栏「停靠到工作区」。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
