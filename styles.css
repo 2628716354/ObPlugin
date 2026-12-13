@@ -3982,6 +3982,7 @@ body.tp-resizing {
 
 .obplugin-toc {
   --obplugin-toc-width: 18rem;
+  --obplugin-toc-font-size: 0.7rem;
   --obplugin-toc-bar-width: 20px;
   --obplugin-toc-indent: 0px;
   position: absolute;
@@ -3996,9 +3997,10 @@ body.tp-resizing {
   padding: 0;
   overflow: visible;
   color: var(--text-muted);
-  font-size: 0.7rem;
+  font-size: var(--obplugin-toc-font-size, 0.7rem);
   line-height: 1.5;
   background: transparent;
+  outline: none;
 }
 
 .obplugin-toc[data-position="left"] {
@@ -4014,8 +4016,10 @@ body.tp-resizing {
   display: none !important;
 }
 
-/* 展开：宽度按内容自适应，最宽到设置里的「面板宽度」 */
-.obplugin-toc:hover,
+/* 展开：宽度按内容自适应，最宽到设置里的「面板宽度」。
+   悬停态由 JS 维护 `.is-hover`（离开后延迟 180ms 才收起），不用 :hover ——
+   从面板移到工具栏、或指针短暂划出时不会闪断。 */
+.obplugin-toc.is-hover,
 .obplugin-toc.is-pinned,
 .obplugin-toc.is-searching {
   width: max-content;
@@ -4029,7 +4033,7 @@ body.tp-resizing {
   border: none;
 }
 
-.obplugin-toc:hover:not(.is-pinned),
+.obplugin-toc.is-hover:not(.is-pinned),
 .obplugin-toc.is-searching:not(.is-pinned) {
   border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
@@ -4049,7 +4053,7 @@ body.tp-resizing {
   color: var(--text-muted);
 }
 
-.obplugin-toc:hover .obplugin-toc-toolbar,
+.obplugin-toc.is-hover .obplugin-toc-toolbar,
 .obplugin-toc.is-pinned .obplugin-toc-toolbar,
 .obplugin-toc.is-searching .obplugin-toc-toolbar {
   display: flex;
@@ -4170,7 +4174,7 @@ body.tp-resizing {
   width: 13px;
 }
 
-.obplugin-toc:is(:hover, .is-pinned, .is-searching) .obplugin-toc-mark {
+.obplugin-toc:is(.is-hover, .is-pinned, .is-searching) .obplugin-toc-mark {
   display: none;
 }
 
@@ -4189,7 +4193,7 @@ body.tp-resizing {
   border-radius: 3px;
 }
 
-.obplugin-toc:is(:hover, .is-pinned, .is-searching) .obplugin-toc-caret {
+.obplugin-toc:is(.is-hover, .is-pinned, .is-searching) .obplugin-toc-caret {
   display: inline-flex;
 }
 
@@ -4232,7 +4236,7 @@ body.tp-resizing {
   transition: opacity 100ms ease;
 }
 
-.obplugin-toc:is(:hover, .is-pinned, .is-searching) .obplugin-toc-text {
+.obplugin-toc:is(.is-hover, .is-pinned, .is-searching) .obplugin-toc-text {
   opacity: 1;
   pointer-events: auto;
 }
@@ -4251,7 +4255,7 @@ body.tp-resizing {
   border-radius: 3px;
 }
 
-.obplugin-toc:is(:hover, .is-pinned, .is-searching) .obplugin-toc-badge {
+.obplugin-toc:is(.is-hover, .is-pinned, .is-searching) .obplugin-toc-badge {
   display: inline-block;
 }
 
@@ -4260,7 +4264,7 @@ body.tp-resizing {
   font-weight: 500;
 }
 
-.obplugin-toc:not(:is(:hover, .is-pinned, .is-searching)) .obplugin-toc-item.is-parent .obplugin-toc-mark {
+.obplugin-toc:not(:is(.is-hover, .is-pinned, .is-searching)) .obplugin-toc-item.is-parent .obplugin-toc-mark {
   opacity: 0.9;
   background: var(--text-muted);
 }
@@ -4274,7 +4278,7 @@ body.tp-resizing {
   color: var(--color-accent);
 }
 
-.obplugin-toc:not(:is(:hover, .is-pinned, .is-searching)) .obplugin-toc-item.is-active .obplugin-toc-mark {
+.obplugin-toc:not(:is(.is-hover, .is-pinned, .is-searching)) .obplugin-toc-item.is-active .obplugin-toc-mark {
   width: 14px;
   opacity: 1;
   background: var(--color-accent);
@@ -4320,28 +4324,111 @@ body.tp-resizing {
   color: var(--text-faint);
 }
 
-/* 触屏没有 hover：保持指示条，固定后才展开，避免一碰就盖住正文 */
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) {
-  width: var(--obplugin-toc-bar-width);
-  padding: 0;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
+/* 触屏没有 hover：panel.ts 只在 `(hover: hover)` 的设备上加 `.is-hover`，
+   所以这里不再需要额外的 :hover 抵消规则，固定后才展开 */
 
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) .obplugin-toc-text {
-  opacity: 0;
+/* 缩进竖线：子级标题左侧一条浅线，长目录里能一眼看出层级 */
+.obplugin-toc.has-guides:is(.is-hover, .is-pinned, .is-searching)
+  .obplugin-toc-item:not([data-level="1"])::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(15px + var(--obplugin-toc-indent));
+  border-left: 1px solid var(--background-modifier-border);
   pointer-events: none;
 }
 
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) .obplugin-toc-toolbar,
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) .obplugin-toc-caret,
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) .obplugin-toc-badge {
-  display: none;
+/* 显示完整标题：长标题换行，不省略 */
+.obplugin-toc.is-wrapped .obplugin-toc-item {
+  align-items: flex-start;
+  white-space: normal;
 }
 
-.is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) .obplugin-toc-mark {
-  display: block;
+.obplugin-toc.is-wrapped .obplugin-toc-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* 换行时箭头对齐第一行，而不是整块文字的中点 */
+.obplugin-toc.is-wrapped .obplugin-toc-caret {
+  top: 0.75rem;
+}
+
+/* 按标题样式显示：颜色 / 字重取主题里各级标题的变量，字号按面板比例缩小 */
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="1"] .obplugin-toc-text {
+  color: var(--h1-color, var(--text-normal));
+  font-weight: var(--h1-weight, 700);
+  font-size: 0.86rem;
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="2"] .obplugin-toc-text {
+  color: var(--h2-color, var(--text-normal));
+  font-weight: var(--h2-weight, 600);
+  font-size: 0.8rem;
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="3"] .obplugin-toc-text {
+  color: var(--h3-color, var(--text-normal));
+  font-weight: var(--h3-weight, 600);
+  font-size: 0.76rem;
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="4"] .obplugin-toc-text {
+  color: var(--h4-color, var(--text-normal));
+  font-weight: var(--h4-weight, 600);
+  font-size: 0.73rem;
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="5"] .obplugin-toc-text {
+  color: var(--h5-color, var(--text-normal));
+  font-weight: var(--h5-weight, 600);
+  font-size: 0.71rem;
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item[data-level="6"] .obplugin-toc-text {
+  color: var(--h6-color, var(--text-muted));
+  font-weight: var(--h6-weight, 600);
+  font-size: 0.69rem;
+}
+
+/* 状态色仍然压过标题主题色：当前项 / 上级 / 搜索命中要一眼可辨 */
+.obplugin-toc.is-themed .obplugin-toc-item.is-parent .obplugin-toc-text {
+  color: var(--text-normal);
+}
+
+.obplugin-toc.is-themed .obplugin-toc-item.is-active .obplugin-toc-text,
+.obplugin-toc.is-themed .obplugin-toc-item.is-match .obplugin-toc-text {
+  color: var(--color-accent);
+}
+
+/* 搜索命中的字：只染色不加粗，避免整行换行宽度跳动 */
+.obplugin-toc-hit {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--text-selection);
+  color: inherit;
+}
+
+/* 标题里的链接：保留文字外观，悬停才提示可点 */
+.obplugin-toc-link {
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.obplugin-toc-link:hover {
+  color: var(--link-color, var(--text-accent));
+}
+
+.obplugin-toc-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {

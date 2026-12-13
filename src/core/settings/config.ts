@@ -33,9 +33,11 @@ import {
 } from "../../features/any-to-md/converters";
 import { normalizeDeleteOption, type DeleteOption } from "../../features/clean-images/core";
 import {
+  normalizeFontSize,
   normalizeMaxLevel,
   normalizePosition,
   normalizeWidth,
+  TOC_DEFAULT_FONT,
   TOC_DEFAULT_WIDTH,
   type TocPosition,
 } from "../../features/floating-toc/core";
@@ -49,7 +51,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 29;
+export const SETTINGS_SCHEMA_VERSION = 30;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -160,7 +162,7 @@ export interface ObPluginSettings {
   floatingToc: FloatingTocModuleSettings;
 }
 
-/** 悬浮大纲的外观与默认行为（schema 28） */
+/** 悬浮大纲的外观与默认行为（schema 28；30 起加入阅读体验相关的五项） */
 export interface FloatingTocModuleSettings {
   /** 面板默认停在窗格左侧还是右侧 */
   position: TocPosition;
@@ -172,6 +174,16 @@ export interface FloatingTocModuleSettings {
   maxLevel: number;
   /** 跟随滚动时是否同时强调当前标题的上级标题 */
   highlightParent: boolean;
+  /** 标题文字的大小（rem），0.6~1.0 */
+  fontSize: number;
+  /** 按各级标题的主题颜色 / 字重 / 字号渲染目录行 */
+  headingStyle: boolean;
+  /** 子级标题左侧画缩进竖线 */
+  indentGuides: boolean;
+  /** 完整显示长标题（换行），默认单行省略 */
+  wrapTitles: boolean;
+  /** 只展开当前标题所在的分支，其它层级自动收起 */
+  currentPathOnly: boolean;
 }
 
 /** 清理未引用附件的删除去向与排除规则（schema 27） */
@@ -254,6 +266,11 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     width: TOC_DEFAULT_WIDTH,
     maxLevel: 6,
     highlightParent: true,
+    fontSize: TOC_DEFAULT_FONT,
+    headingStyle: false,
+    indentGuides: false,
+    wrapTitles: false,
+    currentPathOnly: false,
   },
   exportModule: {
     folder: "",
@@ -553,6 +570,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
 /**
  * 悬浮大纲：缺字段回落到默认值（schema 28 新增，老 data.json 无需显式迁移）。
  * schema 29 起默认固定展开，升级时没单独设置过 `pinned` 的老数据直接呈现完整目录。
+ * schema 30 新增字号 / 标题样式 / 缩进竖线 / 完整换行 / 只展开当前分支，全部按默认值补上。
  */
 function floatingTocSettings(
   value: unknown,
@@ -567,6 +585,11 @@ function floatingTocSettings(
     width: normalizeWidth(data.width),
     maxLevel: normalizeMaxLevel(data.maxLevel),
     highlightParent: bool(data.highlightParent, defaults.highlightParent),
+    fontSize: normalizeFontSize(data.fontSize),
+    headingStyle: bool(data.headingStyle, defaults.headingStyle),
+    indentGuides: bool(data.indentGuides, defaults.indentGuides),
+    wrapTitles: bool(data.wrapTitles, defaults.wrapTitles),
+    currentPathOnly: bool(data.currentPathOnly, defaults.currentPathOnly),
   };
 }
 

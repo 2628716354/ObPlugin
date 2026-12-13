@@ -60,9 +60,9 @@
 
 - **`getScroll()` 是近似行号，绝对不要加行容差**：曾为解决「标题贴顶读到上一行」加 `line + 1`，结果两个相邻标题（`### A` 下一行就是 `#### B`）时高亮会直接跳到 B，表现为「光标在 A、大纲选中 B」。严格按返回行号做二分即可；贴顶偏差交给跳转静默窗处理。
 - **点目录跳转后必须短暂静默**：`applyScroll()` 会触发 scroll，事件里读到的仍是旧滚动位置，会立刻把刚点亮的项改回上一项（表现为第一次点击只跳转、高亮不动，再点一次才对）。跳转后设 320ms 静默窗，期间 `syncActive()` 直接返回；**不要**再加延迟重算去「校准」，它会在滚动位置有偏差时把刚点亮的项改回去。
-- **阅读视图按 DOM 标题位置判断**：`getScroll()` 在 callout / 引用这类嵌套块里只报外层块起始行，内层标题滚到顶部仍停在父级。预览全文已渲染，可直接量 `h1~h6` 的 `top`，但要排除 `.inline-title`、`.markdown-embed` 里的标题，跳过尺寸为 0 的隐藏标题（折叠 callout），阈值放宽到 ~48px（标题上方的 margin 会先滚出视口）；与大纲按「级别 + 顺序」对齐，不要要求数量完全相等，否则一个嵌入笔记就会退回行号模式。
+- **阅读视图按 DOM 标题位置判断，但必须先把数量对齐**：`getScroll()` 在 callout / 引用这类嵌套块里只报外层块起始行，内层标题滚到顶部仍停在父级。预览全文已渲染，可直接量 `h1~h6` 的 `top`，但要排除 `.inline-title`、`.markdown-embed` 里的标题，跳过尺寸为 0 的隐藏标题（折叠 callout），阈值放宽到 ~48px（标题上方的 margin 会先滚出视口）；与大纲按「级别 + 顺序」对齐。**阅读视图会虚拟化**：滚出视野的章节可能根本不在 DOM 里（gogoga-outline 实测），此时渲染数少于大纲，按下标映射会整体错位，所以现在要求「过滤后渲染标题数 === 大纲条数」才走 DOM，否则退回 `getScroll()` 行号。嵌入笔记的标题已由 `.markdown-embed` 排除，不会成为退回行号模式的理由（2026-12-13 修正了早先「不要要求数量相等」的做法）。
 - **折叠项不能 `display:none`**：面板宽度是 `max-content`，隐藏项用 `display:none` 会让「展开 / 收起全部」时面板宽度和悬停底色范围跳变。改用 `visibility:hidden + height:0 + overflow:hidden + pointer-events:none`，不占高度但仍参与宽度计算。
-- **工具栏不能悬在面板上方留空隙**：工具栏绝对定位在列表上方时，底边必须与面板顶边贴齐，否则指针从列表往上移会经过空隙、丢失 `:hover`，面板（未固定时）会在点图标前就收起。
+- **工具栏不能悬在面板上方留空隙**：工具栏绝对定位在列表上方时，底边必须与面板顶边贴齐；未固定时的展开态现在由 JS 维护 `.is-hover`（离开 180ms 才摘），指针跨工具栏 / 面板或短暂划出边界都不会闪断，**不要改回 CSS `:hover`**（`:hover` 在指针离开的同一帧就失效，来不及走宽限）。
 - **折叠箭头要跟着层级缩进**：箭头 `left` 用 `calc(2px + var(--obplugin-toc-indent))`，与文字使用同一级别缩进，否则展开后所有箭头挤在一列，看不出父子关系。
 
 ## 悬浮大纲：面板让位与外观复刻（2026-12-13）
@@ -71,5 +71,16 @@
 - **展开宽度用 `max-content` 时，`min-width` 必须大于工具栏总宽**：原插件 min 6rem 是因为它的工具栏是窗口级 `position: fixed`；我们的工具栏在面板内，6rem 会让图标溢出面板底色，最后用 9rem。
 - **复刻第三方插件外观先读它的 CSS 再动手**：这次反复返工基本都是凭感觉调数值。原插件固定态 `background: transparent`（不画卡片）、`top: 100px / bottom: 40px`（相对整个 leaf，含标题栏；换算到 `.view-content` 是 60px）、字号 0.7rem / 行高 1.5rem / 左右 1rem、工具栏图标 12px + `hover { transform: scale(1.2) }`。照着数值抄一遍，再只调它依赖宿主布局的部分。
 - **改设置默认值要带 schema 分支**：把「启动时固定」默认改成 true 时，`normalizeSettings` 里用 `version < 29 ? true : bool(...)` 让老 `data.json` 也采用新默认，否则老用户永远停留在旧值（默认值只影响从未保存过该字段的新装用户）。
+
+## 悬浮大纲：吸收 gogoga-outline 的阅读体验（2026-12-13）
+
+- **标题分段用「占位符掩码」解析链接**：`parseHeadingSegments()` 先把 `[[目标|别名]]` / `[文字](url)` 换成私用区字符占位，再对整串跑原有的行内标记清理（`**粗**`、`==高亮==`、注释、行内代码），最后按占位符拆回「文字 / 链接」分段。这样 `**[[笔记]]**` 这类嵌套写法不会把链接弄坏；`cleanHeadingText()` 退化成「分段的文字拼接」，原有测试全部保留。**不要把链接清理顺序改回「先删链接再清标记」**：那样别名里的强调标记会残留，也没法知道哪段文字是链接。
+- **链接与跳转分派**：点 `.obplugin-toc-link` 走 `workspace.openLinkText(href, sourcePath, newLeaf)`（Ctrl / Cmd / 中键新标签页），外部 `http(s)://` 交给 `window.open`；点行的其它位置仍是跳标题。链接只做显示与点击，不做悬停预览卡片（成本高、宿主样式不可控）。
+- **搜索高亮必须和链接分段同时渲染**：搜索词变化时重画每行文字（`fillText` 统一处理「链接段 / 命中字 / 普通文本」），不能只给 `.obplugin-toc-text` 设 color。命中的字包一层 `.obplugin-toc-hit`（背景用 `--text-selection`），整行仍由 `.is-match` / `.is-match-current` 控制强调色。
+- **直接打字进搜索 + ←/→ 折叠**：root 设 `tabIndex=-1`、每行设 `tabIndex=-1`，点击任意行都会让面板获得焦点；root 的 keydown 在排除输入框 / 组合键 / 输入法后，把单字符打进搜索框（`openSearch(seed)`），←/→ 调 `collapseFocused` / `expandFocused`。**要按 `tagName` / `isContentEditable` 判断输入框，不要 `instanceof HTMLInputElement`**：弹窗窗口里的节点属于另一个 window，`instanceof` 全部为 false。
+- **`instanceof Element` 在弹窗里不成立**：面板的点击委托改成 `typeof target.closest === "function"` 再 `closest()`。这是 popout 窗口里点击目录完全不响应的根因（v1.58.x 就带着这个隐患，2026-12-13 顺手修掉）。
+- **「只展开当前标题」用折叠集合而不是隐藏路径**：`collapseExceptPath(outline, activeIndex)` 返回「所有不在当前祖先链上的可折叠项」，路径上的祖先保持展开，所以当前项与它的同级标题仍可见、其它分支只剩一级。**不要改成只显示路径项**：那样手动 ←/→ 展开会被完全吃掉，且「同级对比」的信息全丢。滚动触发 `syncActive` 后再比较集合并应用，集合相同就别动 DOM。
+- **按标题样式显示只读宿主变量**：颜色 / 字重取 `--h1-color` / `--h1-weight`（缺省回退 `--text-normal` / 700），字号写死一档递减小值（0.86→0.69rem）。**不要用 `calc(0.5rem * var(--h1-size))`**：`--hN-size` 带 `em` 单位，长度乘长度在 CSS 里非法；也不要直接用 `--hN-size`，H1 的 1.8em 会把目录撑爆。主题色规则要放在 `.is-active` / `.is-match` / `.is-parent` 之后，并补更高优先级的状态色覆盖，否则当前项不再是强调色。
+- **悬停宽限必须由 JS 维护 `.is-hover`**：CSS `:hover` 在指针离开的同一帧就失效，赶不上 180ms 宽限；`panel.ts` 在 `mouseenter` 加类、`mouseleave` 起 180ms 定时器（进入即取消），并只在 `(hover: hover)` 设备上启用（触屏点一下不该展开整块面板）。改成 JS 后原来的 `.is-mobile ... :hover` 抵消规则全部删掉，否则永远匹配不到。`pointerenter`/`pointerleave` 也行，但要用 `matchMedia` 守卫，别在移动端假装有 hover。
 
 

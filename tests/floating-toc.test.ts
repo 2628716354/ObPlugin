@@ -3,15 +3,21 @@ import {
   activeIndexAt,
   buildOutline,
   cleanHeadingText,
+  collapseExceptPath,
   collapsibleIndices,
   hasChildrenAt,
   hiddenFlags,
+  normalizeFontSize,
   normalizeMaxLevel,
   normalizePosition,
   normalizeWidth,
   parentIndexAt,
+  parseHeadingSegments,
+  pathIndices,
   searchIndices,
+  splitHighlight,
   subtreeEnd,
+  TOC_DEFAULT_FONT,
   TOC_DEFAULT_WIDTH,
   type TocHeading,
 } from "../src/features/floating-toc/core";
@@ -22,6 +28,7 @@ function outlineOf(entries: Array<[number, number]>, texts: string[] = []): TocH
     level,
     line,
     text: texts[index] ?? `H${level}-${index}`,
+    segments: [{ text: texts[index] ?? `H${level}-${index}` }],
   }));
 }
 
@@ -91,8 +98,8 @@ describe("大纲构建", () => {
   it("按级别过滤并保留行号与清理后的文本", () => {
     const outline = buildOutline(headings, 2);
     expect(outline).toEqual([
-      { level: 1, line: 0, text: "一级" },
-      { level: 2, line: 4, text: "二级" },
+      { level: 1, line: 0, text: "一级", segments: [{ text: "一级" }] },
+      { level: 2, line: 4, text: "二级", segments: [{ text: "二级" }] },
     ]);
   });
 
@@ -109,7 +116,9 @@ describe("大纲构建", () => {
       ],
       6,
     );
-    expect(outline).toEqual([{ level: 1, line: 2, text: "正常" }]);
+    expect(outline).toEqual([
+      { level: 1, line: 2, text: "正常", segments: [{ text: "正常" }] },
+    ]);
     expect(buildOutline(null)).toEqual([]);
   });
 });
@@ -208,5 +217,87 @@ describe("面板内搜索", () => {
   it("空查询返回空结果", () => {
     expect(searchIndices(outline, "")).toEqual([]);
     expect(searchIndices(outline, "   ")).toEqual([]);
+  });
+});
+
+describe("标题分段与链接", () => {
+  it("把双链 / Markdown 链接切成可点击分段", () => {
+    expect(parseHeadingSegments("前置 [[笔记]] 后置")).toEqual([
+      { text: "前置 " },
+      { text: "笔记", href: "笔记" },
+      { text: " 后置" },
+    ]);
+    expect(parseHeadingSegments("[[路径/笔记|别名]]")).toEqual([
+      { text: "别名", href: "路径/笔记" },
+    ]);
+    expect(parseHeadingSegments("[官网](https://example.com)")).toEqual([
+      { text: "官网", href: "https://example.com" },
+    ]);
+  });
+
+  it("纯标题、强调与井号链接", () => {
+    expect(parseHeadingSegments("**粗体**标题")).toEqual([{ text: "粗体标题" }]);
+    expect(parseHeadingSegments("[[#小节]]")).toEqual([{ text: "小节", href: "#小节" }]);
+  });
+
+  it("嵌入笔记与图片整段丢掉，只剩它们时回退原文", () => {
+    expect(parseHeadingSegments("![图](img.png)标题")).toEqual([{ text: "标题" }]);
+    expect(parseHeadingSegments("![[嵌入]]")).toEqual([{ text: "![[嵌入]]" }]);
+    expect(parseHeadingSegments("")).toEqual([]);
+  });
+});
+
+describe("搜索命中高亮", () => {
+  it("忽略大小写切出命中区间", () => {
+    expect(splitHighlight("安装与配置", "安装")).toEqual([
+      { text: "安装", hit: true },
+      { text: "与配置", hit: false },
+    ]);
+    expect(splitHighlight("API 与 api", "api")).toEqual([
+      { text: "API", hit: true },
+      { text: " 与 ", hit: false },
+      { text: "api", hit: true },
+    ]);
+  });
+
+  it("多个关键词的命中区间合并，不重复切段", () => {
+    expect(splitHighlight("安装依赖", "安装 依赖")).toEqual([{ text: "安装依赖", hit: true }]);
+    expect(splitHighlight("安装依赖", "装配")).toEqual([{ text: "安装依赖", hit: false }]);
+    expect(splitHighlight("", "安装")).toEqual([]);
+    expect(splitHighlight("标题", "  ")).toEqual([{ text: "标题", hit: false }]);
+  });
+});
+
+describe("只展开当前标题", () => {
+  const outline = outlineOf([
+    [1, 0],
+    [2, 5],
+    [3, 8],
+    [2, 12],
+    [1, 20],
+  ]);
+
+  it("路径是从根到自身的下标链", () => {
+    expect(pathIndices(outline, 2)).toEqual([0, 1, 2]);
+    // H1 没有上级，路径只有自己
+    expect(pathIndices(outline, 4)).toEqual([4]);
+    expect(pathIndices(outline, -1)).toEqual([]);
+  });
+
+  it("折叠集合只保留当前分支展开", () => {
+    // 当前在第一章的 H3 时，祖先 [0][1] 都在路径上，没有可折叠项
+    expect([...collapseExceptPath(outline, 2)]).toEqual([]);
+    // 当前在第二章 [4] 时，前一章的分支 [0][1] 自动收起
+    expect([...collapseExceptPath(outline, 4)].sort()).toEqual([0, 1]);
+  });
+});
+
+describe("字号规整", () => {
+  it("夹在 0.6~1.0 rem 并保留一位小数", () => {
+    expect(normalizeFontSize(0.8)).toBe(0.8);
+    expect(normalizeFontSize("0.74")).toBe(0.7);
+    expect(normalizeFontSize(0.1)).toBe(0.6);
+    expect(normalizeFontSize(9)).toBe(1);
+    expect(normalizeFontSize("abc")).toBe(TOC_DEFAULT_FONT);
   });
 });
