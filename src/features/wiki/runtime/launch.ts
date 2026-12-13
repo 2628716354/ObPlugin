@@ -8,7 +8,8 @@ import type { AcpLaunchConfig } from "../llm/acp/launch";
 import type { AcpClientHost } from "../llm/acp/types";
 import { buildRuntimeEnv } from "./agent";
 import { getRuntimeStatus } from "./detect";
-import { dshBinJs, nodeApi } from "./node";
+import { dshBinJs } from "./node";
+import { nodeApi } from "../../../core/node-api";
 
 /** 由运行时 + 当前模型配置生成启动参数；runtimeId 可覆盖全局选择 */
 export function buildAgentLaunch(llm: LLMModuleSettings, runtimeId?: string): AcpLaunchConfig {

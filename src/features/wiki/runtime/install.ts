@@ -21,10 +21,9 @@ import {
   dshRoot,
   extractArchive,
   isMusl,
-  nodeApi,
   removeQuietly,
-  type NodeApi,
 } from "./node";
+import { nodeApi, type NodeApi } from "../../../core/node-api";
 
 export interface InstallCallbacks {
   /** 阶段文案或 npm 输出 */

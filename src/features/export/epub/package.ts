@@ -11,7 +11,7 @@
  *   OEBPS/images/img-N-M.ext
  */
 import { strToU8, zipSync, type Zippable } from "fflate";
-import { escapeHtml } from "../render/types";
+import { escapeHtml } from "../../../core/escape";
 
 export interface EpubHeadingEntry {
   depth: number;

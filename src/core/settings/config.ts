@@ -27,6 +27,7 @@ import {
   type StyleScheme,
 } from "../../features/style-settings/core/schemes";
 import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
+import { clampNumber } from "../number";
 import {
   normalizeConverterIds,
   type ConverterId,
@@ -378,19 +379,6 @@ function llmMode(value: unknown): LLMMode {
   return value === "acp" ? "acp" : "api";
 }
 
-/** 数值校验 + 夹紧到合法区间，round 用于 token 数这类整数字段 */
-function clampNumber(
-  value: unknown,
-  fallback: number,
-  min: number,
-  max: number,
-  round = false,
-): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  const normalized = round ? Math.round(value) : value;
-  return Math.min(max, Math.max(min, normalized));
-}
-
 function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
   const data = record(value);
   return {
@@ -408,7 +396,12 @@ function acpSettings(value: unknown): LLMAcpSettings {
     command: string(data.command, defaults.command),
     args: string(data.args, defaults.args),
     env: string(data.env, defaults.env),
-    timeoutMs: clampNumber(data.timeoutMs, defaults.timeoutMs, 1000, 600000, true),
+    timeoutMs: clampNumber(data.timeoutMs, {
+      fallback: defaults.timeoutMs,
+      min: 1000,
+      max: 600000,
+      round: true,
+    }),
   };
 }
 
@@ -417,7 +410,7 @@ function tagSettings(value: unknown): LLMTagSettings {
   const data = record(value);
   return {
     enabled: bool(data.enabled, defaults.enabled),
-    max: clampNumber(data.max, defaults.max, 1, 20, true),
+    max: clampNumber(data.max, { fallback: defaults.max, min: 1, max: 20, round: true }),
   };
 }
 
@@ -573,15 +566,23 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       provider,
       openai,
       anthropic,
-      temperature: clampNumber(llm.temperature, DEFAULT_SETTINGS.llm.temperature, 0, 2),
-      maxTokens: clampNumber(llm.maxTokens, DEFAULT_SETTINGS.llm.maxTokens, 1, 131072, true),
-      contextTokenBudget: clampNumber(
-        migratedContextBudget(data.schemaVersion, llm.contextTokenBudget),
-        DEFAULT_SETTINGS.llm.contextTokenBudget,
-        1000,
-        1000000,
-        true,
-      ),
+      temperature: clampNumber(llm.temperature, {
+        fallback: DEFAULT_SETTINGS.llm.temperature,
+        min: 0,
+        max: 2,
+      }),
+      maxTokens: clampNumber(llm.maxTokens, {
+        fallback: DEFAULT_SETTINGS.llm.maxTokens,
+        min: 1,
+        max: 131072,
+        round: true,
+      }),
+      contextTokenBudget: clampNumber(migratedContextBudget(data.schemaVersion, llm.contextTokenBudget), {
+        fallback: DEFAULT_SETTINGS.llm.contextTokenBudget,
+        min: 1000,
+        max: 1000000,
+        round: true,
+      }),
       systemPrompt: string(llm.systemPrompt, DEFAULT_SETTINGS.llm.systemPrompt),
       acp: acpSettings(llm.acp),
       tags: tagSettings(llm.tags),
@@ -675,13 +676,12 @@ function anyToMdSettings(value: unknown): AnyToMdModuleSettings {
         : [...DEFAULT_SETTINGS.anyToMd.converters],
     ai: {
       enabled: bool(ai.enabled, DEFAULT_SETTINGS.anyToMd.ai.enabled),
-      threshold: clampNumber(
-        ai.threshold,
-        DEFAULT_SETTINGS.anyToMd.ai.threshold,
-        1,
-        10,
-        true,
-      ),
+      threshold: clampNumber(ai.threshold, {
+        fallback: DEFAULT_SETTINGS.anyToMd.ai.threshold,
+        min: 1,
+        max: 10,
+        round: true,
+      }),
     },
   };
 }

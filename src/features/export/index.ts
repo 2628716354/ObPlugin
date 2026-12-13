@@ -8,6 +8,7 @@ import { Notice, TFile, TFolder } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { prepareSaveExport, resolvePathVariables, sanitizeFileName, writeSavePlan } from "../../core/save";
+import { startProgressNotice } from "../../core/ui/progress-notice";
 import type { SavePlan } from "../../core/save";
 import { parseMarkdown } from "./markdown/parse";
 import { degradeNoteEmbeds, expandNoteEmbeds } from "./markdown/note-embed";
@@ -281,12 +282,12 @@ async function runBatchExport(plugin: FeatureHost, folder: TFolder): Promise<voi
     return;
   }
 
-  const notice = new Notice(`正在批量导出 1/${files.length}：${files[0].basename}`, 0);
+  const progress = startProgressNotice(`正在批量导出 1/${files.length}：${files[0].basename}`);
   const failures: string[] = [];
   let done = 0;
 
   for (const [index, file] of files.entries()) {
-    notice.setMessage(`正在批量导出 ${index + 1}/${files.length}：${file.basename}`);
+    progress.update(`正在批量导出 ${index + 1}/${files.length}：${file.basename}`);
     try {
       const options: ExportOptions = {
         label: "PDF",
@@ -305,12 +306,11 @@ async function runBatchExport(plugin: FeatureHost, folder: TFolder): Promise<voi
     }
   }
 
-  notice.hide();
   if (failures.length === 0) {
-    new Notice(`批量导出完成：共 ${done} 篇 PDF`, 8000);
+    progress.finish(`批量导出完成：共 ${done} 篇 PDF`, 8000);
     return;
   }
-  new Notice(
+  progress.finish(
     `批量导出完成：成功 ${done} 篇，失败 ${failures.length} 篇\n${failures.slice(0, 3).join("\n")}`,
     15000,
   );
@@ -468,18 +468,18 @@ async function exportWithNotices(
     return false;
   }
 
-  const progress = new Notice(`正在导出 ${options.label}…`, 0);
+  const progress = startProgressNotice(`正在导出 ${options.label}…`);
   try {
     const result = await renderAndWrite(plugin, file, options, plan);
 
     const action = result.overwrote ? "已覆盖" : "已导出";
     if (result.missing > 0) {
-      new Notice(
+      progress.finish(
         `${action}：${result.path}\n其中 ${result.missing} 张图片未能嵌入，文中已标注【图片缺失】`,
         12000,
       );
     } else {
-      new Notice(`${action}：${result.path}`, 6000);
+      progress.finish(`${action}：${result.path}`, 6000);
     }
     return true;
   } catch (error) {
@@ -487,7 +487,7 @@ async function exportWithNotices(
     new Notice(`导出 ${options.label} 失败：${errorMessage(error)}`, 12000);
     return false;
   } finally {
-    progress.hide();
+    progress.finish();
   }
 }
 

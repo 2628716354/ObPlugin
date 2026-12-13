@@ -3,6 +3,7 @@
  *
  * 不依赖 obsidian / DOM，可直接单测；创建真实编辑器的部分在 window.ts。
  */
+import { clampNumber as clampNumberValue } from "../../core/number";
 
 /** 打开时的视图模式：source = 实时预览 / 源码（可编辑），preview = 阅读视图 */
 export const HOVER_MODES = ["source", "preview"] as const;
@@ -45,11 +46,9 @@ export function normalizeHoverOpenMode(value: unknown): HoverOpenMode {
   return isHoverOpenMode(value) ? value : "source";
 }
 
+/** 悬停窗尺寸 / 延时来自输入框：允许数字字符串，并统一取整 */
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
-  if (value === null || value === undefined || value === "") return fallback;
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(parsed)) return fallback;
-  return Math.min(max, Math.max(min, Math.round(parsed)));
+  return clampNumberValue(value, { min, max, fallback, round: true, coerceString: true });
 }
 
 export function normalizeHoverSettings(value: unknown): HoverEditorModuleSettings {

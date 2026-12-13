@@ -9,8 +9,8 @@ import {
   renameTag,
   renderTagIndex,
   setTags,
-  splitFrontmatter,
 } from "../src/features/wiki/logic/tags";
+import { splitFrontmatter } from "../src/core/frontmatter";
 
 describe("标签规范化", () => {
   it("统一小写、去 #、空格转 -、允许层级", () => {

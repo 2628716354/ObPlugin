@@ -5,6 +5,7 @@
  * 回收站固定是 Vault 根目录下的 `.trash`（Obsidian「移到 Obsidian 回收站」的落点），
  * 与系统回收站无关。
  */
+import { trimTrailingSlashes, unifySlashes } from "../../core/paths";
 
 /** Obsidian 本地回收站目录（Vault 根下，文件浏览器默认看不到） */
 export const TRASH_ROOT = ".trash";
@@ -14,9 +15,7 @@ export const TRASH_VIEW_TYPE = "obplugin-trash-explorer";
 
 /** 统一成 `/` 分隔，去掉末尾斜杠 */
 export function normalizeSlashes(path: string): string {
-  return String(path ?? "")
-    .replace(/\\/g, "/")
-    .replace(/\/+$/, "");
+  return trimTrailingSlashes(unifySlashes(path));
 }
 
 /** 路径最后一段；根路径返回空串 */

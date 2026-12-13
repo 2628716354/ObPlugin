@@ -6,6 +6,7 @@
 import { remark } from "remark";
 import remarkGfm from "remark-gfm";
 import type { Root } from "mdast";
+import { splitFrontmatter } from "../../../core/frontmatter";
 import { remarkWikiImages } from "./wiki-image";
 import { remarkWikiLinks } from "./wiki-link";
 
@@ -20,10 +21,7 @@ const processor = remark().use(remarkGfm).use(remarkWikiImages).use(remarkWikiLi
  * remark 不认识它：`---` 会变成分隔线、`title: xxx` 会变成一级标题，直接印进导出文件。
  */
 export function stripYamlFrontmatter(markdown: string): string {
-  const source = String(markdown ?? "").replace(/^\uFEFF/, "");
-  if (!/^---[ \t]*\r?\n/.test(source)) return markdown;
-  const match = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(source);
-  return match ? source.slice(match[0].length) : markdown;
+  return splitFrontmatter(String(markdown ?? "")).body;
 }
 
 /**

@@ -19,10 +19,9 @@ import {
   fileExists,
   findExecutable,
   isMusl,
-  nodeApi,
   readText,
-  type NodeApi,
 } from "./node";
+import { nodeApi, type NodeApi } from "../../../core/node-api";
 
 export type RuntimeState = "unsupported" | "not-installed" | "installed";
 export type RuntimeSource = "managed" | "official" | "path";

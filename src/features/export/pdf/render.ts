@@ -7,7 +7,7 @@
 import type { Root } from "mdast";
 import { imageDataUri } from "../render/image";
 import { createHtmlRenderer } from "../render/html";
-import { escapeHtml } from "../render/types";
+import { escapeHtml } from "../../../core/escape";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
 import type { ImageResolver } from "../images/resolve";
 import { buildPageCss, DEFAULT_PDF_SETTINGS, type PdfSettings } from "./options";

@@ -11,7 +11,7 @@ import { walkLinkedNotes } from "../notes";
 import { parseMarkdown } from "../markdown/parse";
 import { ImageResolver } from "../images/resolve";
 import { removeNoteEmbeds } from "../epub/links";
-import { escapeHtml } from "../render/types";
+import { escapeHtml } from "../../../core/escape";
 import type { MissingImageReport } from "../render/walk";
 import { buildHtmlDocument, renderBlocks } from "./render";
 import { printHtmlDocument } from "./export";

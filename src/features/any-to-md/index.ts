@@ -20,6 +20,7 @@ import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core
 import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
 import { errorMessage } from "../../core/errors";
+import { startProgressNotice } from "../../core/ui/progress-notice";
 import { resolveApiBackend } from "../wiki/llm/backend";
 import { completeText } from "../wiki/llm/complete";
 import {
@@ -463,27 +464,10 @@ interface StatusProgress {
  * 长文案会被 Notice 的宽度裁掉。
  */
 function startProgress(file: TFile): StatusProgress {
-  const started = Date.now();
-  let text = `AnyToMd · 转换 ${file.name}`;
-  const notice = new Notice(text, 0);
-
-  const paint = (): void => {
-    const seconds = Math.round((Date.now() - started) / 1000);
-    notice.setMessage(`${text} · ${seconds}s`);
-  };
-
-  const ticker = window.setInterval(paint, 1000);
-  paint();
-
+  const progress = startProgressNotice(`AnyToMd · 转换 ${file.name}`, { showElapsed: true });
   return {
-    stage: (next) => {
-      text = next;
-      paint();
-    },
-    finish: () => {
-      window.clearInterval(ticker);
-      notice.hide();
-    },
+    stage: (next) => progress.update(next),
+    finish: () => progress.finish(),
   };
 }
 

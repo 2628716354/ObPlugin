@@ -6,7 +6,8 @@
  * 顺序错了会直接提示「无法读取的内容」。
  */
 import { strToU8, zipSync } from "fflate";
-import { escapeXml, type NumberingBuilder } from "./numbering";
+import { escapeXml } from "../../../core/escape";
+import { type NumberingBuilder } from "./numbering";
 
 /* ============================ 文档模型 ============================ */
 

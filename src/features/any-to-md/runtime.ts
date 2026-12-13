@@ -20,7 +20,8 @@ import { getNodeRequire } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { versionUpdateState } from "../../core/settings/update";
 import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
-import { extractArchive, isSafeArchiveEntry, nodeApi } from "../wiki/runtime/node";
+import { extractArchive, isSafeArchiveEntry } from "../wiki/runtime/node";
+import { nodeApi } from "../../core/node-api";
 import {
   converterById,
   doclingArchiveFormat,

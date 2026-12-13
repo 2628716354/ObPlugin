@@ -6,7 +6,8 @@
  * 避免 `renderTable` / `wrapText` / 列表分派在 pdf 与 epub 各写一份。
  */
 import type { ResolvedInlineImage } from "./image";
-import { escapeHtml, type InlineFormat } from "./types";
+import { escapeHtml } from "../../../core/escape";
+import { type InlineFormat } from "./types";
 import type { Renderer, TableRowModel } from "./walk";
 import { cellPresentation, colWidthStyle, type TableViewModel } from "../../table-plus/core/style";
 import { exportBg, exportFg } from "../../table-plus/export-meta";

@@ -5,6 +5,7 @@
  * 全部渲染完再一次性输出 numbering.xml —— Word 的列表是「抽象定义 + 实例」两层：
  * `w:abstractNum` 放各级格式，`w:num` 把实例指向抽象定义，段落里只写 numId + ilvl。
  */
+import { escapeXml } from "../../../core/escape";
 import {
   BULLET_REFERENCE,
   DOCX_NUMBERING,
@@ -107,16 +108,6 @@ function levelXml(level: NumberingLevel): string {
   }
   parts.push("</w:lvl>");
   return parts.join("");
-}
-
-/** XML 文本转义（编号模板里的 % 与普通文字都走这里） */
-export function escapeXml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
 }
 
 /** 供 builder 之外的地方引用常量（保持导出面稳定） */

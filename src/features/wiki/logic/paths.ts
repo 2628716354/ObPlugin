@@ -3,6 +3,7 @@
  * 纯函数，Vault 读写由调用方负责。
  */
 import { formatMonth } from "../../../core/time";
+import { unifySlashes } from "../../../core/paths";
 
 /** wiki 根目录下的固定子目录 */
 export const WIKI_DIRS = {
@@ -21,8 +22,7 @@ export const WIKI_TODO_FILE = "todo.md";
 
 /** 统一斜杠、去掉首尾斜杠、折叠重复斜杠 */
 export function normalizeVaultPath(input: string): string {
-  return input
-    .replace(/\\/g, "/")
+  return unifySlashes(input)
     .split("/")
     .filter((segment) => segment !== "" && segment !== ".")
     .join("/");

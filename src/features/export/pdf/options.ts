@@ -8,6 +8,7 @@
  * - 页眉页脚用 `{title}` `{page}` `{total}` `{date}` 占位符，由这里替换成
  *   Chromium 认得的 span，避免用户直接面对 Electron 的模板规则
  */
+import { escapeHtml } from "../../../core/escape";
 
 /** 支持的纸张尺寸（与 Electron printToPDF 的 pageSize 取值一致） */
 export const PDF_PAGE_SIZES = ["A4", "A3", "A5", "Letter", "Legal"] as const;
@@ -213,15 +214,6 @@ const PLACEHOLDER: Record<string, string> = {
   date: '<span class="date"></span>',
 };
 
-/** 模板里的 HTML 属性转义，只用于我们自己填进去的标题 */
-function escapeTemplateText(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /**
  * 把用户模板（`第 {page} 页 / 共 {total} 页`）转成 Chromium 的页眉页脚 HTML。
  * 空模板返回空串 —— 打印层据此关闭 header/footer，不渲染空白条。
@@ -231,7 +223,7 @@ export function buildHeaderFooterTemplate(template: string, title: string): stri
   if (!trimmed) return "";
 
   const body = trimmed
-    .replace(/\{title\}/g, escapeTemplateText(title))
+    .replace(/\{title\}/g, escapeHtml(title))
     .replace(/\{(page|total|date)\}/g, (_all, key: string) => PLACEHOLDER[key]);
 
   return `<div style="${TEMPLATE_STYLE}">${body}</div>`;

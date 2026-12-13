@@ -7,18 +7,12 @@
  */
 import { normalizeVaultPath, titleFromPath } from "./paths";
 import { formatDateTime } from "../../../core/time";
+import { splitFrontmatter } from "../../../core/frontmatter";
 
 export interface TaggedPage {
   path: string;
   title?: string;
   tags?: string[];
-}
-
-export interface FrontmatterSplit {
-  /** frontmatter 内部文本；没有 frontmatter 时为 null */
-  frontmatter: string | null;
-  /** 去掉 frontmatter 后的正文 */
-  body: string;
 }
 
 export interface InvalidTag {
@@ -49,8 +43,7 @@ export interface CollectedTags {
   untagged: TaggedPage[];
 }
 
-/** frontmatter 块：开头 `---`，到下一行 `---` 结束（允许空块） */
-const FRONTMATTER_PATTERN = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n?---[ \t]*(?:\r?\n|$)/;
+/** 标签行允许的写法：`- tag` */
 const TAG_ITEM_PATTERN = /^\s*-\s+(.*)$/;
 const LEGAL_TAG_PATTERN = /^[\p{L}\p{N}_\-/]+$/u;
 const MAX_TAG_LENGTH = 64;
@@ -100,13 +93,6 @@ export function normalizeTags(raw: unknown, max = 5): string[] {
     if (result.length >= max) break;
   }
   return result;
-}
-
-/** 拆分 frontmatter 与正文 */
-export function splitFrontmatter(content: string): FrontmatterSplit {
-  const match = content.match(FRONTMATTER_PATTERN);
-  if (!match) return { frontmatter: null, body: content };
-  return { frontmatter: match[1], body: content.slice(match[0].length) };
 }
 
 /** frontmatter 属性里的 wiki 链接：会被 Obsidian 解析成关系图谱节点 */

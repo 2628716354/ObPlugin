@@ -127,6 +127,12 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 | `src/core/errors.ts` | 唯一的 `errorMessage()`（异常文案提取），别再内联 `error instanceof Error ? …` |
 | `src/core/time.ts` | 唯一的日期格式化：`formatDateTime` / `formatDate` / `formatMonth` / `formatCompactDate` / `formatStamp`（输出格式被文件名与测试断言依赖，改动前先看测试） |
 | `src/core/format.ts` | 唯一的体积文案 `formatFileSize(byte)`（1024 进制，B 取整、KB 以上一位小数，负数 / NaN 归零）；clean-images 与 trash-explorer 原来各写一份，v1.69.2 合并 |
+| `src/core/paths.ts` | 路径字符串归一化：`unifySlashes()`（`\` → `/`）与 `trimTrailingSlashes()`；只做纯字符串转换，大小写折叠 / `..` 折叠留给各功能自己的规则 |
+| `src/core/frontmatter.ts` | 唯一的 front matter 拆分 `splitFrontmatter(content)`（支持 BOM、`---` 行尾空白，未命中时 `body` 原样返回）；wiki 标签处理与导出「去 frontmatter」共用 |
+| `src/core/escape.ts` | 唯一的 HTML / XML 转义：`escapeHtml`（`& < > "`）与 `escapeXml`（多转 `'`）；`escapeAttr`（设置模板）另有实现，少转 `>` 是有意的 |
+| `src/core/number.ts` | 唯一的数值校验 + 夹紧 `clampNumber(value, {fallback, min, max, round, coerceString})`；设置面板数字字段统一走它 |
+| `src/core/node-api.ts` | 桌面端 Node 能力 `nodeApi()`（fs / os / path / child_process / process，移动端返回 null）与 `NodeApi` 类型；`getNodeRequire()` 仍是底层守卫，wiki 运行时与 AnyToMd 共用这里 |
+| `src/core/ui/progress-notice.ts` | 长任务进度提示 `startProgressNotice(text, {showElapsed})` → `{update, finish}`：右上角常驻 Notice，替代各处自己 `new Notice(text, 0)` + `setMessage` + `hide` |
 | `src/core/vault-fs.ts` | 逐级建目录：`folderChain` / `parentFolderChain`（纯函数）+ `ensureVaultFolder` / `ensureParentFolder`（含 `adapter.mkdir` 补齐） |
 | `src/core/settings/runtime-block.ts` | 「运行时管理」通用块（ACP 运行时与 AnyToMd 共用）：`runtimeSection`（分区标题 + 行列表 + 进度条）、`runtimeRow`（名称 / 说明 / 状态胶囊 / 可选单选 `radio` 或多选 `checkbox`（`x-model` 绑数组）/ 行内动作，`statusLiteral` 用于「即将支持」这类死文案）、`runtimeIconButton`、`runtimeMoreButton`（浮层里的「图标 + 文字」项）、`runtimeProgress` 与唯一的 `RUNTIME_ICONS`（`folder` / `test` / `trash` / `download` / `update` / `models` / `expand`）；只拼 DOM，不掺业务逻辑，新卡片要挂运行时就直接复用。行尾固定「打开所在位置 / 更新或下载 / 展开」，其余动作收进 `more`；`id` 必填（`more` 用它生成唯一 popover id，同一卡片内不能重复）。浮层走原生 Popover API（`popovertarget` + `popover`，点外部 / Esc 由浏览器收起）+ CSS anchor positioning 定位，**红线：不要给 `[popover]` 无条件写 `display`，否则会盖掉浏览器关闭态的 `display:none` 导致浮层常显**，只能用 `.obplugin-runtime-more-menu[popover]:popover-open` 打开 |
 | `src/core/settings/setting-row.ts` | 设置行模板 `settingRow({title,tip,control,inline,note})` 与 `escapeAttr`：四张卡片的字段行统一从这里生成，`tip` 用数组即自动逐行并加 `1. / 2. / 3.` 序号（`tipText` 是全插件唯一的编号入口，功能卡片的 `help` 也复用它） |

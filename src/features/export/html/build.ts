@@ -13,7 +13,7 @@ import { TFile, type App } from "obsidian";
 import type { Root } from "mdast";
 import { createHtmlRenderer } from "../render/html";
 import { imageDataUri } from "../render/image";
-import { escapeHtml } from "../render/types";
+import { escapeHtml } from "../../../core/escape";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
 import { buildHeadingAnchors, headingAnchorKey, type HeadingAnchorPlan } from "../render/anchors";
 import type { ImageResolver } from "../images/resolve";

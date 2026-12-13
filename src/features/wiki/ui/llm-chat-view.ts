@@ -13,6 +13,7 @@ import { ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { confirmAction } from "../../../core/ui/confirm-modal";
+import { startProgressNotice } from "../../../core/ui/progress-notice";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
 import {
@@ -925,7 +926,7 @@ export class LlmChatView extends ItemView {
 
     this.archiving = true;
     if (this.archiveButton) this.archiveButton.disabled = true;
-    const notice = new Notice("正在总结对话…", 0);
+    const notice = startProgressNotice("正在总结对话…");
     try {
       const backendId = this.currentBackendId();
       const summary = await this.summarizeSession(session);
@@ -959,7 +960,7 @@ export class LlmChatView extends ItemView {
     } catch (error) {
       new Notice(`归档失败：${errorMessage(error)}`, 10000);
     } finally {
-      notice.hide();
+      notice.finish();
       this.archiving = false;
       if (this.archiveButton) this.archiveButton.disabled = false;
     }

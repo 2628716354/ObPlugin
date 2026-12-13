@@ -2,6 +2,13 @@
  * 文件操作的纯逻辑：文件名拆分、重名避让、路径拼接、剪贴板格式解析。
  * 不依赖 obsidian 与 Electron，可单测。
  */
+import { trimTrailingSlashes, unifySlashes } from "../../core/paths";
+
+/** 比较用路径：统一斜杠、去尾斜杠，按需小写 */
+function comparePath(value: string, caseInsensitive: boolean): string {
+  const unified = trimTrailingSlashes(unifySlashes(value));
+  return caseInsensitive ? unified.toLowerCase() : unified;
+}
 
 /** 拆出主名与扩展名（无扩展名时 ext 为空串） */
 export function splitName(name: string): { base: string; ext: string } {
@@ -34,7 +41,7 @@ export function nextAvailableName(
 
 /** 去掉首尾斜杠，统一成 Vault 相对路径（空串表示根目录） */
 export function normalizeVaultPath(path: string): string {
-  return path.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  return unifySlashes(path).replace(/^\/+|\/+$/g, "");
 }
 
 /** Vault 路径里的目录部分（根目录返回空串） */
@@ -136,21 +143,13 @@ export function parseUriList(text: string): string[] {
 
 /** child 是否位于 parent 目录内（用于判断「是否已经在 Vault 里」） */
 export function isPathWithin(parent: string, child: string, caseInsensitive = false): boolean {
-  const norm = (value: string) => {
-    const unified = value.replace(/\\/g, "/").replace(/\/+$/, "");
-    return caseInsensitive ? unified.toLowerCase() : unified;
-  };
-  const base = norm(parent);
-  const target = norm(child);
+  const base = comparePath(parent, caseInsensitive);
+  const target = comparePath(child, caseInsensitive);
   if (!base) return false;
   return target === base || target.startsWith(`${base}/`);
 }
 
 /** 路径是否指向同一份文件（大小写按平台处理） */
 export function samePath(left: string, right: string, caseInsensitive = false): boolean {
-  const norm = (value: string) => {
-    const unified = value.replace(/\\/g, "/").replace(/\/+$/, "");
-    return caseInsensitive ? unified.toLowerCase() : unified;
-  };
-  return norm(left) === norm(right);
+  return comparePath(left, caseInsensitive) === comparePath(right, caseInsensitive);
 }

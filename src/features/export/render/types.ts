@@ -77,14 +77,6 @@ export function missingImageLabel(displayName: string): string {
   return `【图片缺失：${displayName}】`;
 }
 
-export function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /**
  * 把块级/行内 HTML 转成可见纯文本。
  * 笔记里写 `<div>`、`<details>`、`<br>` 很常见，直接跳过会让整块内容凭空消失，

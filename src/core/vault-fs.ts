@@ -6,10 +6,10 @@
  * 逐级建目录的循环，现在算法收敛到这里（`folderChain` 是纯函数，便于单测）。
  */
 import type { App } from "obsidian";
+import { unifySlashes } from "./paths";
 
 function normalizeDir(dir: string): string {
-  return dir
-    .replace(/\\/g, "/")
+  return unifySlashes(dir)
     .split("/")
     .filter((segment) => segment && segment !== ".")
     .join("/");
