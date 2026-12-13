@@ -469,51 +469,95 @@ export class FloatingTocPanel {
 
   private syncActive(): void {
     if (this.destroyed || this.outline.length === 0) return;
-    // 阅读视图优先按真实渲染位置判断：标题嵌在 callout / 引用里时，
-    // getScroll() 只返回外层块的起始行，内层标题滚到顶部后仍会停在父级
-    let index = this.previewActiveIndex();
-    if (index === null) {
-      let line = 0;
-      try {
-        line = Number(this.view.currentMode.getScroll() ?? 0);
-      } catch {
-        return;
-      }
-      index = activeIndexAt(this.outline, line);
+    let line = 0;
+    try {
+      line = Number(this.view.currentMode.getScroll() ?? 0);
+    } catch {
+      return;
     }
+    if (!Number.isFinite(line)) return;
+    let index = this.previewActiveIndex() ?? activeIndexAt(this.outline, line);
+    // 实时预览 / 源码：getScroll() 在 callout 这类嵌套块里也可能只报外层起始行，
+    // 视口顶部已经露出内部标题时，按「行号附近 + 级别 + 文字」再校正一次
+    const corrected = this.editViewActiveIndex(index);
+    if (corrected !== null) index = corrected;
     this.setActive(Math.max(0, index));
   }
 
   /**
-   * 阅读视图下按 DOM 里标题的实际位置找当前项（与大纲一一对应）。
-   * 预览里全文都已渲染，直接量每个标题的 top 比行号映射更准；
-   * 标题数量与大纲对不上（嵌入了别的笔记 / 有隐藏标题）时返回 null 走行号兜底。
+   * 阅读视图下按 DOM 里标题的实际位置找当前项。
+   * 预览里全文都已渲染，直接量每个标题的 top 比 getScroll() 的行号更准；
+   * 渲染结果与大纲按「级别 + 顺序」对齐，容忍嵌入笔记 / 隐藏标题造成的数量差。
    */
   private previewActiveIndex(): number | null {
     if (this.view.getMode() !== "preview") return null;
     const container = this.view.contentEl.querySelector<HTMLElement>(".markdown-preview-view");
     if (!container) return null;
-    const levelCap = this.outline.reduce((max, heading) => Math.max(max, heading.level), 1);
-    const headings = Array.from(
+    const elements = Array.from(
       container.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"),
     ).filter(
       (element) =>
-        !element.classList.contains("inline-title") &&
-        !element.closest(".markdown-embed") &&
-        Number(element.tagName.slice(1)) <= levelCap,
+        !element.classList.contains("inline-title") && !element.closest(".markdown-embed"),
     );
-    if (headings.length !== this.outline.length) return null;
+    if (elements.length === 0) return null;
 
-    const top = container.getBoundingClientRect().top + 8;
-    let found = -1;
-    for (let i = 0; i < headings.length; i++) {
-      const rect = headings[i].getBoundingClientRect();
+    const mapped: Array<{ element: HTMLElement; index: number }> = [];
+    let cursor = 0;
+    for (const element of elements) {
+      const level = Number(element.tagName.slice(1));
+      while (cursor < this.outline.length && this.outline[cursor].level !== level) cursor += 1;
+      if (cursor >= this.outline.length) break;
+      mapped.push({ element, index: cursor });
+      cursor += 1;
+    }
+    if (mapped.length === 0) return null;
+
+    // 阈值放宽到 48px：标题上方的外边距被滚出视口后，标题框离容器顶部还有一小段距离
+    const top = container.getBoundingClientRect().top + 48;
+    let found: number | null = null;
+    for (const entry of mapped) {
+      const rect = entry.element.getBoundingClientRect();
       // 折叠的 callout 里标题尺寸为 0，跳过，避免高亮到看不见的项
       if (rect.width === 0 && rect.height === 0) continue;
       if (rect.top > top) break;
-      found = i;
+      found = entry.index;
     }
-    return found;
+    // 视口里还没有标题时先高亮第一个，和原插件一致
+    return found ?? mapped[0].index;
+  }
+
+  /**
+   * 实时预览 / 源码模式的兜底校正：只看视口顶部的标题行，
+   * 在 `getScroll()` 给出的下标附近按「级别 + 文字」匹配，匹配不到就不动。
+   */
+  private editViewActiveIndex(lineIndex: number): number | null {
+    if (this.view.getMode() !== "source") return null;
+    const scroller = this.findScrollContainer();
+    if (!scroller) return null;
+    const top = scroller.getBoundingClientRect().top + 48;
+    const lines = Array.from(scroller.querySelectorAll<HTMLElement>(".cm-line")).filter((line) =>
+      /HyperMD-header-[1-6]/.test(line.className),
+    );
+    if (lines.length === 0) return null;
+    let current: HTMLElement | null = null;
+    for (const line of lines) {
+      const rect = line.getBoundingClientRect();
+      if (rect.height === 0) continue;
+      if (rect.top > top) break;
+      current = line;
+    }
+    if (!current) return null;
+    const level = Number(/\bHyperMD-header-(\d)/.exec(current.className)?.[1] ?? 0);
+    const text = normalizeHeadingText(current.textContent ?? "");
+    if (level < 1 || !text) return null;
+    const start = Math.max(0, lineIndex - 2);
+    // 往前留 30 行：callout 这类嵌套块的起始行可能离内部标题很远
+    const end = Math.min(this.outline.length - 1, lineIndex + 30);
+    for (let i = start; i <= end; i++) {
+      const heading = this.outline[i];
+      if (heading.level === level && normalizeHeadingText(heading.text) === text) return i;
+    }
+    return null;
   }
 
   private setActive(index: number): void {
@@ -663,4 +707,19 @@ export class FloatingTocPanel {
     this.applySearchMarks();
     this.applyCollapsed();
   }
+}
+
+/**
+ * 标题文字归一化：去掉行首 `#`、结尾 `#`、强调符号、双向链接与 Markdown 链接语法，
+ * 让编辑器里的原始行和 metadataCache 里的标题能对上（编辑器 DOM 会保留未渲染的标记）。
+ */
+function normalizeHeadingText(text: string): string {
+  return text
+    .replace(/^\s*#{1,6}\s*/, "")
+    .replace(/\s*#+\s*$/, "")
+    .replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_~`]/g, "")
+    .replace(/\u200b/g, "")
+    .trim();
 }
