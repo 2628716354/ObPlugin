@@ -166,17 +166,6 @@ export function dockLeafToWorkspace(
   return true;
 }
 
-/**
- * 启动原生标签拖拽：和 Obsidian 页签的 dragstart 一样把 leaf 交给工作区，
- * 拖动过程中会出现原生的拆分 / 停靠指示，松手后 leaf 直接进入目标分组。
- */
-export function startLeafDrag(workspace: Workspace, event: DragEvent, leaf: WorkspaceLeaf): void {
-  const ws = workspace as unknown as {
-    onDragLeaf?: (event: DragEvent, leaf: WorkspaceLeaf) => void;
-  };
-  ws.onDragLeaf?.(event, leaf);
-}
-
 /** leaf 当前挂在哪个父容器上（用于判断拖拽后是否已离开游离 split） */
 export function leafParentOf(leaf: WorkspaceLeaf): unknown {
   return (leaf as unknown as { parentSplit?: unknown }).parentSplit ?? null;

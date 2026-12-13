@@ -144,6 +144,7 @@
 - **悬浮窗 z-index 必须低于菜单层**：Obsidian 的层级是 modal 50 / menu 65 / tooltip 70 / dragged-item 80。之前每次点击都 `++zIndex`，点几次就超过 65，原生「更多」菜单会被悬浮窗盖住，看起来像「只有第一次能打开菜单」。现在按窗口顺序固定分配 41 起（最多 6 个窗口也只到 46），点击只调整顺序、不再无限自增。
 - **每次悬停都新开窗口，不做同文件去重**：去重会让「再次 Ctrl + 悬停同一链接」只闪一下旧窗。现在 `manager.open()` 不再查找已存在窗口；上限内允许同一笔记多开，便于左右对照。
 - **悬浮窗之间拖拽分栏**：`window.ts` 用静态 `HoverWindow.dragging` 记录拖拽源，目标窗口在 `el` 的**捕获阶段**监听 `dragover/drop`（否则会被 CodeMirror 当作文本拖入），按落点算 left/right/top/bottom 并高亮；`drop` 时在目标窗口的游离 split 下插一层新的 `createDetachedSplit(workspace, sideBySide ? "vertical" : "horizontal")`，把两个 leaf 依次 `attachItem` 进去，并把拖入的 leaf 记到 `extraLeaves`，关闭 / 停靠时一起处理。源窗口的 `dragend` 发现 `leaf.parentSplit` 已变就只拆外壳（**不要 detach**）。
+- **拖拽时不要调 `workspace.onDragLeaf`**：它会把 leaf 交给 Obsidian 的拖拽管理器，在主界面画出整块分栏预览阴影（用户明确不想要）。`dragstart` 里只设置 `application/x-obplugin-hover-leaf` 自定义类型并 `stopPropagation()`：CodeMirror 不会插入文本、Obsidian 也不会出现原生投放区，只有我们自己的悬浮窗边缘会高亮。进入主区域统一走标题栏「停靠到工作区」。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
 

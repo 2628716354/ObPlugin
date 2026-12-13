@@ -31,7 +31,6 @@ import {
   dockLeafToWorkspace,
   leafParentOf,
   splitContainerEl,
-  startLeafDrag,
 } from "./internal";
 
 export interface HoverWindowOptions {
@@ -529,12 +528,21 @@ export class HoverWindow {
     const handle = this.doc.createElement("div");
     handle.className = "clickable-icon view-header-icon obplugin-hover-drag";
     handle.draggable = true;
-    const view = leaf.view as unknown as { getIcon?: () => string };
+    const view = leaf.view as unknown as { getIcon?: () => string; getDisplayText?: () => string };
     setIcon(handle, view.getIcon?.() ?? "file");
-    attachTooltip(handle, "拖到工作区或另一个悬浮窗停靠");
+    attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠");
     handle.addEventListener("dragstart", (event) => {
       HoverWindow.dragging = { leaf, from: this };
-      startLeafDrag(this.host.app.workspace, event, leaf);
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        // 只写自定义类型：Obsidian 不会把它当标签拖拽，CodeMirror 也不会插入文本
+        event.dataTransfer.setData(
+          "application/x-obplugin-hover-leaf",
+          view.getDisplayText?.() ?? "hover-editor",
+        );
+      }
+      // 不调用 workspace.onDragLeaf：那会让主界面画出分栏预览阴影
+      event.stopPropagation();
     });
     handle.addEventListener("dragend", () => {
       HoverWindow.dragging = null;
