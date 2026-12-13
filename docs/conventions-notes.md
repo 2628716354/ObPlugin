@@ -89,4 +89,15 @@
 - **行距由 `.obplugin-settings-rows` 统一给 10px gap、行高 34px**：这个容器以前没有样式，行与行之间只靠文字行高撑着，看起来又挤又乱。新增卡片只要把 `settingRow(...)` 放进 `.obplugin-settings-rows` 就自动获得统一间距。
 - **不要再写 `style="width: 96px"`**：行内宽度会顶掉统一宽度，之前悬浮大纲 / Wiki / AnyToMd 三处输入框宽窄不一就是这么来的；需要特殊宽度时加独立类，而不是内联样式（2026-12-13 已全部清掉）。
 
+## 导出：吸收 bingryan/obsidian-markdown-export-plugin 的经验（2026-12-13）
+
+它做的是「Markdown 文本包（MD / HTML / TXT）+ 复制附件」，靠全文正则预处理；我们继续走 remark AST，只吸收语义规则，不抄实现方式。
+
+- **YAML front matter 必须先剥掉**：remark 不认识它，`---` 会变成分隔线，紧随其后的 `title: xxx` 会被解析成**一级标题**（`---` 作为 setext 标题下划线），正文里就多出一个大标题。`parse.ts` 的 `stripYamlFrontmatter()` 只删文件开头到闭合 `---` 的那一段，没有闭合分隔线时原样保留；内联嵌入子笔记时也要先剥，否则会把别人的属性区块抄进正文。
+- **双链要转成阅读视图的显示文字**：`remarkWikiLinks` 只处理 text 节点，代码块 / 行内代码天然跳过；规则是 `[[笔记]]→笔记`、`[[笔记|别名]]→别名`、`[[#小节]]→小节`、`[[笔记#小节]]→笔记 > 小节`，表格里转义的 `\|` 按字面管道符处理，不能当别名分隔符。
+- **`![[笔记]]` 分两种情况处理**：独占一行的嵌入在解析前 `expandNoteEmbeds` 内联成正文（否则会被当成图片，最后印出【图片缺失】），带环检测、代码块保护、最多 3 层；行内嵌入与带 `#小节` 的嵌入无法自然内联，`degradeNoteEmbeds` 降级成笔记名。合并 PDF / EPUB 有自己的章节模型，传 `inlineNoteEmbeds: false`，不要提前内联（否则同一篇正文出现两次）。
+- **路径模板变量 + 字面替换**：`resolvePathVariables()` 支持 `{{fileName}}` / `{{date}}` / `{{datetime}}` / `{{timestamp}}` / `{{year}}`… 目录与文件名共用一套。替换**必须**用 `replaceAllLiteral()`（`split/join`），不能用 `String.replace(search, replacement)` —— 后者会把替换串里的 `$$`、`$&`、`$1` 当特殊模式，替换带 `$$数学公式$$` 的内容会被吞掉。
+- **批量导出要保留目录结构**：按「相对所选文件夹的子目录」拼到导出目录后面，每段用 `sanitizeFileName` 清洗；不保留结构时不同子目录的同名笔记会互相挤成 `xxx (1)`，看不出原始位置。
+- **设置里的目录 / 文件名模板在导出入口解析，不在保存层**：`core/save.ts` 只认最终路径（Vault 相对 / 本地绝对），模板上下文（笔记名、Vault 名、当前时间）由 `features/export/index.ts` 的 `resolveTarget` 提供，保存层保持通用。明确传了 `fileName`（合并导出「xxx-合集」）时不套文件名模板。
+
 

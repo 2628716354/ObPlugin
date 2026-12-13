@@ -203,6 +203,65 @@ export async function writeSavePlan(
   return { path: plan.path, overwrote: plan.overwrote };
 }
 
+/* ============================ 路径模板 ============================ */
+
+/** 模板变量上下文；时间可注入，便于单测 */
+export interface PathTemplateContext {
+  /** 笔记名（可带扩展名，模板里会自动去掉） */
+  fileName?: string;
+  vaultName?: string;
+  now?: Date;
+}
+
+/**
+ * 字面替换：不用 `String.replace(search, replacement)`。
+ * 后者会把替换串里的 `$&`、`$$`、`$1` 当成特殊模式，替换路径或带 `$$` 数学公式的正文时会被吞掉。
+ */
+export function replaceAllLiteral(text: string, search: string, replacement: string): string {
+  if (!search) return text;
+  return text.split(search).join(replacement);
+}
+
+/**
+ * 把 {{fileName}} / {{date}} 等模板变量替换成实际值，未知变量原样保留。
+ *
+ * 支持：fileName / vaultName / date / time / datetime / timestamp /
+ * year / month / day / hour / minute / second。
+ * 例：`导出/{{year}}/{{month}}`、`{{fileName}}-{{date}}`。
+ */
+export function resolvePathVariables(
+  template: string,
+  context: PathTemplateContext = {},
+): string {
+  const source = String(template ?? "");
+  if (!source.includes("{{")) return source;
+
+  const now = context.now ?? new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const time = `${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+  const values: Record<string, string> = {
+    fileName: String(context.fileName ?? "").replace(/\.[^/.]+$/, "").replace(/[/\\]/g, ""),
+    vaultName: String(context.vaultName ?? "").replace(/[/\\]/g, ""),
+    date,
+    time,
+    datetime: `${date}-${time}`,
+    timestamp: String(now.getTime()),
+    year: String(now.getFullYear()),
+    month: pad(now.getMonth() + 1),
+    day: pad(now.getDate()),
+    hour: pad(now.getHours()),
+    minute: pad(now.getMinutes()),
+    second: pad(now.getSeconds()),
+  };
+
+  let result = source;
+  for (const [key, value] of Object.entries(values)) {
+    result = replaceAllLiteral(result, `{{${key}}}`, value);
+  }
+  return result;
+}
+
 /* ============================ 小工具（导出供单元测试覆盖） ============================ */
 
 export function withExtension(path: string, ext: string): string {

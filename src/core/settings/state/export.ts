@@ -9,11 +9,14 @@ import type { SettingsContext } from "./types";
 export interface ExportState {
   /** 默认导出目录（输入框绑定） */
   exportFolder: string;
+  /** 导出文件名模板（输入框绑定，空 = 笔记名） */
+  exportFileNameTemplate: string;
   /** 同名文件处理方式（下拉框绑定） */
   conflictMode: ConflictMode;
   /** 自定义下拉菜单是否展开 */
   conflictOpen: boolean;
   persistFolder(): Promise<void>;
+  persistFileNameTemplate(): Promise<void>;
   toggleConflictMenu(): void;
   closeConflictMenu(): void;
   chooseConflict(mode: string): Promise<void>;
@@ -24,6 +27,7 @@ export function createExportState(ctx: SettingsContext): ExportState {
 
   return {
     exportFolder: plugin.settings.exportModule.folder,
+    exportFileNameTemplate: plugin.settings.exportModule.fileNameTemplate,
     conflictMode: plugin.settings.exportModule.conflictMode,
     conflictOpen: false,
 
@@ -33,6 +37,14 @@ export function createExportState(ctx: SettingsContext): ExportState {
       plugin.settings.exportModule.folder = value;
       await plugin.saveSettings();
       new Notice(value ? `默认导出目录：${value}` : "已改为每次询问导出位置", 3000);
+    },
+
+    async persistFileNameTemplate(this: ExportState): Promise<void> {
+      const value = this.exportFileNameTemplate.trim();
+      this.exportFileNameTemplate = value;
+      plugin.settings.exportModule.fileNameTemplate = value;
+      await plugin.saveSettings();
+      new Notice(value ? `导出文件名模板：${value}` : "已改为使用笔记名作为文件名", 3000);
     },
 
     toggleConflictMenu(this: ExportState): void {

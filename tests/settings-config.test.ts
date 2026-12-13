@@ -10,6 +10,7 @@ import { DEFAULT_PDF_SETTINGS } from "../src/features/export/pdf/options";
 
 const DEFAULT_EXPORT_MODULE = {
   folder: "",
+  fileNameTemplate: "",
   conflictMode: "overwrite",
   pdf: DEFAULT_PDF_SETTINGS,
 };

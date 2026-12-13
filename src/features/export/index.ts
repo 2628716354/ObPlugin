@@ -7,11 +7,13 @@
 import { Notice, TFile, TFolder } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
-import { prepareSaveExport, writeSavePlan } from "../../core/save";
+import { prepareSaveExport, resolvePathVariables, sanitizeFileName, writeSavePlan } from "../../core/save";
 import type { SavePlan } from "../../core/save";
 import { parseMarkdown } from "./markdown/parse";
+import { degradeNoteEmbeds, expandNoteEmbeds } from "./markdown/note-embed";
 import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
+import { resolveNoteFile } from "./epub/links";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
 import { buildMergedPdf, collectMergedChapters } from "./pdf/merge";
@@ -113,6 +115,8 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): Promise<boolean> {
     extension: "epub",
     filterName: "EPUB 电子书",
     title: "导出为 EPUB",
+    // EPUB 自己按链接把子笔记收录成章节，这里不要提前内联
+    inlineNoteEmbeds: false,
     // EPUB 需要自己读子笔记，这里忽略已解析的 tree
     render: () => buildEpub(plugin.app, file, { tableDefaults: plugin.settings.tablePlus }),
   });
@@ -193,6 +197,8 @@ function exportMergedPdf(plugin: FeatureHost, file: TFile): Promise<boolean> {
     filterName: "PDF 文档",
     title: "合并导出为 PDF",
     fileName: `${file.basename}-合集`,
+    // 合并导出把嵌入笔记当成独立章节，内联会重复正文
+    inlineNoteEmbeds: false,
     render: () => buildMergedPdf(plugin.app, file, pdf, metadata, plugin.settings.tablePlus),
   });
 }
@@ -233,7 +239,7 @@ async function runBatchExport(plugin: FeatureHost, folder: TFolder): Promise<voi
         title: "批量导出为 PDF",
         render: pdfRenderer(plugin, file),
       };
-      const plan = await prepareExport(plugin, file, options);
+      const plan = await prepareExport(plugin, file, options, relativeDirOf(file, folder));
       if (!plan) continue;
       await renderAndWrite(plugin, file, options, plan);
       done += 1;
@@ -270,6 +276,22 @@ function markdownFilesIn(folder: TFolder): TFile[] {
   return files.sort((left, right) => left.path.localeCompare(right.path));
 }
 
+/**
+ * 批量导出时笔记在所选文件夹里的相对子目录（不含文件名）。
+ * 保留原目录结构，避免不同子目录里的同名笔记在导出目录里互相挤成「xxx (1)」。
+ */
+function relativeDirOf(file: TFile, root: TFolder): string {
+  if (root.isRoot()) {
+    const slash = file.path.lastIndexOf("/");
+    return slash > 0 ? file.path.slice(0, slash) : "";
+  }
+  const prefix = `${root.path}/`;
+  if (!file.path.startsWith(prefix)) return "";
+  const rest = file.path.slice(prefix.length);
+  const slash = rest.lastIndexOf("/");
+  return slash > 0 ? rest.slice(0, slash) : "";
+}
+
 /* ============================ 导出流水线 ============================ */
 
 interface ExportOptions {
@@ -279,10 +301,44 @@ interface ExportOptions {
   title?: string;
   /** 覆盖默认文件名（默认取笔记名；合并导出用「xxx-合集」） */
   fileName?: string;
+  /** 是否把整行 `![[笔记]]` 展开成正文（合并 / EPUB 有自己的章节模型，传 false） */
+  inlineNoteEmbeds?: boolean;
   render: (
     tree: ReturnType<typeof parseMarkdown>,
     resolver: ImageResolver,
   ) => Promise<RenderOutput>;
+}
+
+/**
+ * 把设置里的目录 / 文件名模板代入当前笔记与时间。
+ * 目录模板与文件名模板共用同一套 {{变量}}；明确传了 fileName（合并导出）时不套模板。
+ */
+function resolveTarget(
+  plugin: FeatureHost,
+  file: TFile,
+  options: ExportOptions,
+): { folder: string; fileName: string } {
+  const settings = plugin.settings.exportModule;
+  const context = { fileName: file.basename, vaultName: plugin.app.vault.getName() };
+  const folder = resolvePathVariables(settings.folder, context).trim();
+  const template = settings.fileNameTemplate.trim();
+  const fileName =
+    options.fileName ??
+    (template ? resolvePathVariables(template, context).trim() : file.basename) ??
+    file.basename;
+  return { folder, fileName: fileName || file.basename };
+}
+
+/** 把相对子目录拼到导出目录后面；每段按文件名规则清洗，空段跳过 */
+function joinSubfolder(folder: string, sub: string): string {
+  if (!sub) return folder;
+  const cleaned = sub
+    .split("/")
+    .map((segment) => sanitizeFileName(segment))
+    .filter(Boolean)
+    .join("/");
+  if (!cleaned) return folder;
+  return folder ? `${folder.replace(/[\\/]+$/, "")}/${cleaned}` : cleaned;
 }
 
 /**
@@ -295,10 +351,12 @@ async function prepareExport(
   plugin: FeatureHost,
   file: TFile,
   options: ExportOptions,
+  relativeDir = "",
 ): Promise<SavePlan | null> {
+  const target = resolveTarget(plugin, file, options);
   return prepareSaveExport(plugin.app, {
-    fileName: options.fileName ?? file.basename,
-    folder: plugin.settings.exportModule.folder,
+    fileName: target.fileName,
+    folder: joinSubfolder(target.folder, relativeDir),
     overwrite: plugin.settings.exportModule.conflictMode === "overwrite",
     extension: options.extension,
     filterName: options.filterName,
@@ -312,8 +370,18 @@ async function renderAndWrite(
   options: ExportOptions,
   plan: SavePlan,
 ): Promise<{ path: string; overwrote: boolean; missing: number }> {
-  const markdown = await plugin.app.vault.cachedRead(file);
+  let markdown = await plugin.app.vault.cachedRead(file);
+  // 整行 ![[笔记]] 直接内联成正文，比在 PDF/DOCX 里显示「图片缺失」更接近阅读视图
+  if (options.inlineNoteEmbeds !== false) {
+    markdown = await expandNoteEmbeds(markdown, async (target) => {
+      const note = resolveNoteFile(plugin.app, target, file.path);
+      if (!note) return null;
+      return { path: note.path, markdown: await plugin.app.vault.cachedRead(note) };
+    });
+  }
   const tree = parseMarkdown(markdown);
+  // 行内 / 未展开的笔记嵌入降级成笔记名，避免被当成图片去解析
+  degradeNoteEmbeds(tree, (linkpath) => resolveNoteFile(plugin.app, linkpath, file.path) !== null);
   const resolver = new ImageResolver(plugin.app, file.path);
   const { bytes, missing } = await options.render(tree, resolver);
 

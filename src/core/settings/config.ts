@@ -51,11 +51,13 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 31;
+export const SETTINGS_SCHEMA_VERSION = 32;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
   folder: string;
+  /** 导出文件名模板，留空表示用笔记名；支持 {{fileName}} / {{date}} 等变量（schema 32） */
+  fileNameTemplate: string;
   /** 目录中存在同名文件时的处理方式 */
   conflictMode: ConflictMode;
   /** PDF 排版参数（页面尺寸 / 页边距 / 打印背景 / 页眉页脚）；笔记 front matter 可逐篇覆盖 */
@@ -271,6 +273,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   },
   exportModule: {
     folder: "",
+    fileNameTemplate: "",
     conflictMode: "overwrite",
     pdf: { ...DEFAULT_PDF_SETTINGS },
   },
@@ -491,6 +494,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
 
   // 旧版扁平字段作为兜底；新版优先读命名空间内字段
   const folder = string(module_.folder ?? data.exportFolder, DEFAULT_SETTINGS.exportModule.folder);
+  const fileNameTemplate = string(module_.fileNameTemplate, "").trim();
   const conflict = conflictMode(module_.conflictMode ?? data.conflictMode);
 
   // 先算出两套协议配置，再推断预设：旧配置没有 preset 时按 baseUrl 自动识别
@@ -532,7 +536,12 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     disabledFeatures: migratedDisabledFeatures(data.schemaVersion, data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
     capabilities: normalizeCapabilities(data.capabilities),
-    exportModule: { folder, conflictMode: conflict, pdf: normalizePdfSettings(module_.pdf) },
+    exportModule: {
+      folder,
+      fileNameTemplate,
+      conflictMode: conflict,
+      pdf: normalizePdfSettings(module_.pdf),
+    },
     llm: {
       preset,
       keys,
