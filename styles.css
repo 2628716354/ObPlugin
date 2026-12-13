@@ -4115,8 +4115,14 @@ body.tp-resizing {
   cursor: pointer;
 }
 
+/* 折叠的项不占高度，但仍参与面板宽度计算：收起 / 展开时面板宽度与阴影范围不会跳动 */
 .obplugin-toc-item[hidden] {
-  display: none !important;
+  display: flex !important;
+  visibility: hidden;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 /* 行悬停只强调文字，原插件不给整行铺底色 */

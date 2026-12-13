@@ -41,6 +41,7 @@ export class FloatingTocPanel {
   readonly root: HTMLElement;
   private readonly toolbar: HTMLElement;
   private readonly pinButton: HTMLElement;
+  private readonly collapseButton: HTMLElement;
   private readonly list: HTMLElement;
   private readonly searchBar: HTMLElement;
   private readonly searchInput: HTMLInputElement;
@@ -59,6 +60,8 @@ export class FloatingTocPanel {
   private rafId = 0;
   private reserveRaf = 0;
   private searchOpen = false;
+  /** 工具栏「折叠全部」图标当前是否处于全折叠态，避免每次重绘都重设 SVG */
+  private collapseIconAll = false;
   /** 命令手动固定的状态；null 表示跟随设置里的「启动时固定」 */
   private pinnedOverride: boolean | null = null;
   private destroyed = false;
@@ -78,15 +81,16 @@ export class FloatingTocPanel {
     this.pinButton = this.createToolbarButton(doc, "pin", "固定 / 取消固定", () => {
       this.togglePinned();
     });
+    this.collapseButton = this.createToolbarButton(doc, "chevron-down", "折叠 / 展开全部标题", () => {
+      this.toggleCollapseAll();
+    });
     this.toolbar.append(
       this.pinButton,
       this.createToolbarButton(doc, "search", "搜索标题", () => this.toggleSearch()),
       this.createToolbarButton(doc, "chevrons-up", "回到顶部", () => this.scrollToEdge("top")),
       this.createToolbarButton(doc, "chevrons-down", "跳到末尾", () => this.scrollToEdge("bottom")),
       this.createToolbarButton(doc, "copy", "复制目录到剪贴板", () => void this.copyToc()),
-      this.createToolbarButton(doc, "chevron-down", "折叠 / 展开全部标题", () => {
-        this.toggleCollapseAll();
-      }),
+      this.collapseButton,
     );
 
     this.searchBar = doc.createElement("div");
@@ -372,7 +376,17 @@ export class FloatingTocPanel {
       item.classList.toggle("is-collapsed", collapsed);
       item.setAttribute("aria-expanded", children ? String(!collapsed) : "false");
     });
+    this.updateCollapseIcon();
     this.scheduleReserve();
+  }
+
+  /** 全部折叠后把工具栏按钮换成「向右」，表示再点一次是展开 */
+  private updateCollapseIcon(): void {
+    if (this.destroyed) return;
+    const all = this.isAllCollapsed();
+    if (all === this.collapseIconAll) return;
+    this.collapseIconAll = all;
+    setIcon(this.collapseButton, all ? "chevron-right" : "chevron-down");
   }
 
   /**
