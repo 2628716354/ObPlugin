@@ -469,14 +469,51 @@ export class FloatingTocPanel {
 
   private syncActive(): void {
     if (this.destroyed || this.outline.length === 0) return;
-    let line = 0;
-    try {
-      line = Number(this.view.currentMode.getScroll() ?? 0);
-    } catch {
-      return;
+    // 阅读视图优先按真实渲染位置判断：标题嵌在 callout / 引用里时，
+    // getScroll() 只返回外层块的起始行，内层标题滚到顶部后仍会停在父级
+    let index = this.previewActiveIndex();
+    if (index === null) {
+      let line = 0;
+      try {
+        line = Number(this.view.currentMode.getScroll() ?? 0);
+      } catch {
+        return;
+      }
+      index = activeIndexAt(this.outline, line);
     }
-    const index = Math.max(0, activeIndexAt(this.outline, line));
-    this.setActive(index);
+    this.setActive(Math.max(0, index));
+  }
+
+  /**
+   * 阅读视图下按 DOM 里标题的实际位置找当前项（与大纲一一对应）。
+   * 预览里全文都已渲染，直接量每个标题的 top 比行号映射更准；
+   * 标题数量与大纲对不上（嵌入了别的笔记 / 有隐藏标题）时返回 null 走行号兜底。
+   */
+  private previewActiveIndex(): number | null {
+    if (this.view.getMode() !== "preview") return null;
+    const container = this.view.contentEl.querySelector<HTMLElement>(".markdown-preview-view");
+    if (!container) return null;
+    const levelCap = this.outline.reduce((max, heading) => Math.max(max, heading.level), 1);
+    const headings = Array.from(
+      container.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6"),
+    ).filter(
+      (element) =>
+        !element.classList.contains("inline-title") &&
+        !element.closest(".markdown-embed") &&
+        Number(element.tagName.slice(1)) <= levelCap,
+    );
+    if (headings.length !== this.outline.length) return null;
+
+    const top = container.getBoundingClientRect().top + 8;
+    let found = -1;
+    for (let i = 0; i < headings.length; i++) {
+      const rect = headings[i].getBoundingClientRect();
+      // 折叠的 callout 里标题尺寸为 0，跳过，避免高亮到看不见的项
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.top > top) break;
+      found = i;
+    }
+    return found;
   }
 
   private setActive(index: number): void {
