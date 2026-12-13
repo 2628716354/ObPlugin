@@ -32,8 +32,8 @@ const HOST_CLASS = "obplugin-toc-host";
 const RESERVE_LEFT_CLASS = "obplugin-toc-reserve-left";
 const RESERVE_RIGHT_CLASS = "obplugin-toc-reserve-right";
 const RESERVE_VAR = "--obplugin-toc-reserve";
-/** 面板离页边 8px + 与正文之间留 16px 间隙（与 styles.css 里的 left/right 对应） */
-const RESERVE_EXTRA = 24;
+/** 面板贴左边（left: 0）+ 与正文之间留 16px 间隙（与 styles.css 里的左右内边距对应） */
+const RESERVE_EXTRA = 16;
 const ITEM_SELECTOR = ".obplugin-toc-item";
 const CARET_SELECTOR = ".obplugin-toc-caret";
 

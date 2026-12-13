@@ -3963,10 +3963,10 @@ body.tp-resizing {
 }
 
 /* ============================================================ 悬浮大纲
-   两个形态：
-   - 未固定：贴边的一列小横线，指针移上去展开；
-   - 已固定：占住窗格一侧的一列目录，正文让开（.obplugin-toc-reserve-left/right），
-     顶部工具栏提供固定 / 搜索 / 回顶 / 到底 / 复制 / 折叠全部。 */
+   尺寸、留白与图标基本照抄原插件（obsidian-floating-toc-plugin）：
+   - 列表从窗格顶部 100px 开始、底部留 40px，正好让开笔记标题区；
+   - 固定态背景透明（不画卡片），只有悬停预览才加底色和描边；
+   - 标题字号 0.7rem、行高 1.5rem、左右内边距 1rem；工具栏图标 12px、hover 放大 1.2 倍。 */
 .obplugin-toc-host {
   position: relative;
 }
@@ -3985,27 +3985,28 @@ body.tp-resizing {
   --obplugin-toc-bar-width: 20px;
   --obplugin-toc-indent: 0px;
   position: absolute;
-  top: 0;
-  bottom: 0;
+  /* 原插件以整个页签（含标题栏）为参照 top: 100px；这里挂在 .view-content 上，
+     减去标题栏高度换算成 60px，视觉上同样让开笔记标题区 */
+  top: 60px;
+  bottom: 40px;
   z-index: 20;
   display: flex;
   flex-direction: column;
   width: var(--obplugin-toc-bar-width);
-  padding: 6px 0;
-  overflow: hidden;
+  padding: 0;
+  overflow: visible;
   color: var(--text-muted);
-  font-size: 0.78rem;
-  line-height: 1.55;
+  font-size: 0.7rem;
+  line-height: 1.5;
   background: transparent;
-  transition: background-color 120ms ease;
 }
 
 .obplugin-toc[data-position="left"] {
-  left: 8px;
+  left: 0;
 }
 
 .obplugin-toc[data-position="right"] {
-  right: 8px;
+  right: 0;
 }
 
 .obplugin-toc[hidden],
@@ -4018,33 +4019,32 @@ body.tp-resizing {
 .obplugin-toc.is-pinned,
 .obplugin-toc.is-searching {
   width: max-content;
-  min-width: 8.5rem;
+  min-width: 9rem;
   max-width: var(--obplugin-toc-width);
-  padding: 6px 8px 8px;
-  background: var(--background-secondary);
 }
 
-/* 固定时是一张浮在页边的小卡片：离顶部与底部都留出距离，正文再额外让开一段间隙 */
+/* 固定态在原插件里是透明的，只有文字浮在页面上 */
 .obplugin-toc.is-pinned {
-  top: 18px;
-  bottom: 10px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
+  background: transparent;
+  border: none;
 }
 
 .obplugin-toc:hover:not(.is-pinned),
 .obplugin-toc.is-searching:not(.is-pinned) {
-  border-radius: var(--radius-s, 6px);
-  box-shadow: var(--shadow-s, 0 1px 4px rgba(0, 0, 0, 0.12));
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-base-20) 80%, var(--background-secondary) 20%);
 }
 
-/* 顶部工具栏：只在展开态出现，和原插件一样一排小图标 */
+/* 顶部工具栏：绝对定位在列表上方，和原插件一样是一排 12px 小图标 */
 .obplugin-toc-toolbar {
   display: none;
-  flex: 0 0 auto;
+  position: absolute;
+  top: -30px;
+  left: 0;
   align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
+  height: 24px;
+  opacity: 0.8;
   color: var(--text-muted);
 }
 
@@ -4056,39 +4056,42 @@ body.tp-resizing {
 
 .obplugin-toc-button {
   display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  width: 20px;
   height: 24px;
   min-height: 24px;
+  margin: 0 5px 0 0;
   padding: 0;
   color: inherit;
   background: transparent;
   border: none;
-  border-radius: var(--radius-s, 4px);
+  border-radius: 4px;
   box-shadow: none;
+  transition: transform 0.3s, color 0.15s;
 }
 
 .obplugin-toc-button:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
+  color: var(--interactive-accent-hover);
+  background: transparent;
+  transform: scale(1.2);
 }
 
 .obplugin-toc-button.is-on {
-  color: var(--text-accent);
+  color: var(--interactive-accent-hover);
 }
 
 .obplugin-toc-button .svg-icon {
-  width: 15px;
-  height: 15px;
+  width: 12px;
+  height: 12px;
 }
 
 .obplugin-toc-list {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 2px 0;
+  /* 原插件列表上下各留 0.5rem / 1.5rem */
+  padding: 0.5rem 0 1.5rem;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -4104,11 +4107,10 @@ body.tp-resizing {
   z-index: 1;
   display: flex;
   align-items: center;
-  min-height: 26px;
-  /* 折叠态统一贴齐左边形成一列横线，层级只体现在展开后的文字缩进 */
-  padding: 0 6px;
+  min-height: 1.5rem;
+  /* 和原插件一致：左右 1rem 内边距，箭头绝对定位在文字左侧 */
+  padding: 0 16px;
   white-space: nowrap;
-  border-radius: var(--radius-s, 4px);
   cursor: pointer;
 }
 
@@ -4116,39 +4118,41 @@ body.tp-resizing {
   display: none !important;
 }
 
-.obplugin-toc:hover .obplugin-toc-item:hover,
-.obplugin-toc.is-pinned .obplugin-toc-item:hover,
-.obplugin-toc.is-searching .obplugin-toc-item:hover {
-  background: var(--background-modifier-hover);
+/* 行悬停只强调文字，原插件不给整行铺底色 */
+.obplugin-toc-item:hover .obplugin-toc-text {
+  color: var(--text-normal);
+  font-weight: 600;
 }
 
-/* 级别缩进：每级 10px */
+/* 级别缩进：每级 8px */
 .obplugin-toc-item[data-level="2"] {
-  --obplugin-toc-indent: 10px;
+  --obplugin-toc-indent: 8px;
 }
 
 .obplugin-toc-item[data-level="3"] {
-  --obplugin-toc-indent: 20px;
+  --obplugin-toc-indent: 16px;
 }
 
 .obplugin-toc-item[data-level="4"] {
-  --obplugin-toc-indent: 30px;
+  --obplugin-toc-indent: 24px;
 }
 
 .obplugin-toc-item[data-level="5"] {
-  --obplugin-toc-indent: 40px;
+  --obplugin-toc-indent: 32px;
 }
 
 .obplugin-toc-item[data-level="6"] {
-  --obplugin-toc-indent: 50px;
+  --obplugin-toc-indent: 40px;
 }
 
 /* 折叠态的小横线；展开后换成箭头 + 文字 + 级别角标 */
 .obplugin-toc-mark {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  left: 6px;
   width: 10px;
   height: 2px;
-  margin-right: 6px;
+  margin-top: -1px;
   border-radius: 1px;
   background: var(--text-faint);
   opacity: 0.55;
@@ -4165,12 +4169,14 @@ body.tp-resizing {
 
 .obplugin-toc-caret {
   display: none;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  left: 2px;
   align-items: center;
   justify-content: center;
   width: 14px;
   height: 14px;
-  margin-right: 2px;
+  margin-top: -7px;
   color: var(--text-faint);
   border-radius: 3px;
 }
@@ -4208,8 +4214,10 @@ body.tp-resizing {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: var(--obplugin-toc-indent);
+  padding: 2px 4px;
   overflow: hidden;
   text-overflow: ellipsis;
+  border-radius: 8px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 100ms ease;
@@ -4226,8 +4234,8 @@ body.tp-resizing {
   flex: 0 0 auto;
   margin-left: 6px;
   padding: 0 3px;
-  font-size: 0.6rem;
-  line-height: 1.5;
+  font-size: 0.58rem;
+  line-height: 1.6;
   color: var(--text-faint);
   border: 1px solid var(--background-modifier-border);
   border-radius: 3px;
@@ -4248,25 +4256,25 @@ body.tp-resizing {
 }
 
 .obplugin-toc-item.is-active .obplugin-toc-text {
-  color: var(--text-accent);
-  font-weight: 600;
+  color: var(--color-accent);
+  font-weight: 700;
 }
 
 .obplugin-toc-item.is-active .obplugin-toc-caret {
-  color: var(--text-accent);
+  color: var(--color-accent);
 }
 
 .obplugin-toc:not(:is(:hover, .is-pinned, .is-searching)) .obplugin-toc-item.is-active .obplugin-toc-mark {
   width: 14px;
   opacity: 1;
-  background: var(--text-accent);
+  background: var(--color-accent);
 }
 
 .obplugin-toc-item.is-match .obplugin-toc-text {
-  color: var(--text-accent);
+  color: var(--color-accent);
 }
 
-.obplugin-toc-item.is-match-current {
+.obplugin-toc-item.is-match-current .obplugin-toc-text {
   background: var(--text-selection);
 }
 
@@ -4275,7 +4283,7 @@ body.tp-resizing {
   flex: 0 0 auto;
   align-items: center;
   gap: 6px;
-  padding: 2px 0 6px;
+  padding: 0 16px 6px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
@@ -4305,8 +4313,9 @@ body.tp-resizing {
 /* 触屏没有 hover：保持指示条，固定后才展开，避免一碰就盖住正文 */
 .is-mobile .obplugin-toc:hover:not(.is-pinned):not(.is-searching) {
   width: var(--obplugin-toc-bar-width);
-  padding: 6px 0;
+  padding: 0;
   background: transparent;
+  border: none;
   box-shadow: none;
 }
 
