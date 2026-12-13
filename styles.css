@@ -91,6 +91,14 @@
   flex-wrap: nowrap;
 }
 
+/* 必须显式 flex:1：横向布局里 flex 项目默认 flex-grow:0、宽度按内容算，
+   卡片内容宽的页（如 LLM 对话）会撑满、内容窄的页只有一半宽，切换时宽度就变。
+   让内容区始终占满导航列以外的全部宽度，各页卡片宽度才一致。 */
+.obplugin-root[data-rail="true"] .obplugin-panels {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .obplugin-root[data-rail="true"] .obplugin-tab {
   width: 32px;
   height: 32px;
