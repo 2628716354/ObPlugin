@@ -83,4 +83,10 @@
 - **按标题样式显示只读宿主变量**：颜色 / 字重取 `--h1-color` / `--h1-weight`（缺省回退 `--text-normal` / 700），字号写死一档递减小值（0.86→0.69rem）。**不要用 `calc(0.5rem * var(--h1-size))`**：`--hN-size` 带 `em` 单位，长度乘长度在 CSS 里非法；也不要直接用 `--hN-size`，H1 的 1.8em 会把目录撑爆。主题色规则要放在 `.is-active` / `.is-match` / `.is-parent` 之后，并补更高优先级的状态色覆盖，否则当前项不再是强调色。
 - **悬停宽限必须由 JS 维护 `.is-hover`**：CSS `:hover` 在指针离开的同一帧就失效，赶不上 180ms 宽限；`panel.ts` 在 `mouseenter` 加类、`mouseleave` 起 180ms 定时器（进入即取消），并只在 `(hover: hover)` 设备上启用（触屏点一下不该展开整块面板）。改成 JS 后原来的 `.is-mobile ... :hover` 抵消规则全部删掉，否则永远匹配不到。`pointerenter`/`pointerleave` 也行，但要用 `matchMedia` 守卫，别在移动端假装有 hover。
 
+## 设置卡片：控件尺寸与行距统一（2026-12-13）
+
+- **行内控件尺寸由 CSS 兜底，不要在模板里写行内宽度**：`.obplugin-field--row` 的直接子级 `.obplugin-input` / `select.dropdown` 统一 `150 × 32px`、同底色（`--background-modifier-form-field`）同圆角；`.obplugin-dropdown-btn` 与 `.obplugin-btn` 也拉到 32px 高；`.obplugin-switch` 用 `margin-left: auto` 贴右。右缘自然对齐后，一行里不会再出现「select 一个高度、input 一个高度、开关再偏一点」。
+- **行距由 `.obplugin-settings-rows` 统一给 10px gap、行高 34px**：这个容器以前没有样式，行与行之间只靠文字行高撑着，看起来又挤又乱。新增卡片只要把 `settingRow(...)` 放进 `.obplugin-settings-rows` 就自动获得统一间距。
+- **不要再写 `style="width: 96px"`**：行内宽度会顶掉统一宽度，之前悬浮大纲 / Wiki / AnyToMd 三处输入框宽窄不一就是这么来的；需要特殊宽度时加独立类，而不是内联样式（2026-12-13 已全部清掉）。
+
 

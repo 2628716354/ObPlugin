@@ -433,7 +433,6 @@ export class FloatingTocPanel {
     this.root.classList.toggle("no-parent", settings?.highlightParent === false);
     this.root.classList.toggle("is-themed", settings?.headingStyle === true);
     this.root.classList.toggle("has-guides", settings?.indentGuides === true);
-    this.root.classList.toggle("is-wrapped", settings?.wrapTitles === true);
     this.scheduleReserve();
   }
 

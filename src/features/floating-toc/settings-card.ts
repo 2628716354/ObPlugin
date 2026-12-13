@@ -54,7 +54,6 @@ export function floatingTocSettingsCard(): string {
         tip: ["展开后标题区的最大宽度，单位 rem，范围 10~30", "宽度会随标题长度自适应，最长不超过这里的值"],
         control: `<input
         class="obplugin-input"
-        style="width: 96px"
         type="number"
         min="10"
         max="30"
@@ -69,7 +68,6 @@ export function floatingTocSettingsCard(): string {
         tip: ["目录文字大小，单位 rem，范围 0.6~1.0", "字号调大会让面板变宽，正文让位也会跟着变"],
         control: `<input
         class="obplugin-input"
-        style="width: 96px"
         type="number"
         min="0.6"
         max="1"
@@ -110,11 +108,6 @@ export function floatingTocSettingsCard(): string {
         "缩进竖线",
         "子级标题左侧画一条浅色竖线，长目录里更容易看清缩进层级",
         "floatingTocIndentGuides",
-      )}
-      ${switchRow(
-        "显示完整标题",
-        "长标题换行显示、不省略；关闭时单行显示，超出部分用省略号省略",
-        "floatingTocWrapTitles",
       )}
       ${switchRow(
         "只展开当前标题",

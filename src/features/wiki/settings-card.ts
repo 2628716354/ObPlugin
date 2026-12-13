@@ -192,7 +192,6 @@ ${settingRow({
   tip: ["范围 1~20，默认 5", "标签索引会写入 Wiki 根目录的 tags.md"],
   control: `<input
         class="obplugin-input"
-        style="width: 96px"
         type="number"
         min="1"
         max="20"

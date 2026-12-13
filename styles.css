@@ -257,6 +257,63 @@
   gap: var(--size-4-2);
 }
 
+/* 设置行容器：统一行距；行内控件统一尺寸，右边缘对齐 */
+.obplugin-settings-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.obplugin-field--row {
+  --obplugin-control-width: 150px;
+  min-height: 34px;
+  gap: 12px;
+}
+
+.obplugin-field--row > .obplugin-input,
+.obplugin-field--row > select.dropdown {
+  flex: 0 0 auto;
+  width: var(--obplugin-control-width);
+  min-width: var(--obplugin-control-width);
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--font-ui-small);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-modifier-form-field);
+  color: var(--text-normal);
+}
+
+/* 原生 select 自己带箭头背景，右侧留出箭头位置 */
+.obplugin-field--row > select.dropdown {
+  padding-right: 26px;
+}
+
+.obplugin-field--row > .obplugin-input:focus,
+.obplugin-field--row > select.dropdown:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
+/* 开关统一贴右边缘（行内其它控件宽度一致，右缘自然对齐） */
+.obplugin-field--row > .obplugin-switch {
+  margin-left: auto;
+}
+
+/* 自绘下拉与按钮：与输入框同高，避免一行里三种高度 */
+.obplugin-field--row > .obplugin-dropdown .obplugin-dropdown-btn,
+.obplugin-field--row > .obplugin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: var(--font-ui-small);
+  border-radius: var(--radius-s);
+}
+
 /* 自定义下拉菜单：原生 select 展开层无法美化，这里自绘 */
 .obplugin-dropdown {
   position: relative;
@@ -4337,25 +4394,6 @@ body.tp-resizing {
   left: calc(15px + var(--obplugin-toc-indent));
   border-left: 1px solid var(--background-modifier-border);
   pointer-events: none;
-}
-
-/* 显示完整标题：长标题换行，不省略 */
-.obplugin-toc.is-wrapped .obplugin-toc-item {
-  align-items: flex-start;
-  white-space: normal;
-}
-
-.obplugin-toc.is-wrapped .obplugin-toc-text {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  padding-top: 2px;
-  padding-bottom: 2px;
-}
-
-/* 换行时箭头对齐第一行，而不是整块文字的中点 */
-.obplugin-toc.is-wrapped .obplugin-toc-caret {
-  top: 0.75rem;
 }
 
 /* 按标题样式显示：颜色 / 字重取主题里各级标题的变量，字号按面板比例缩小 */

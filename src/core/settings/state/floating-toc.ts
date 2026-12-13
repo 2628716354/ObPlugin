@@ -31,8 +31,6 @@ export interface FloatingTocState {
   floatingTocHeadingStyle: boolean;
   /** 子级标题左侧画缩进竖线 */
   floatingTocIndentGuides: boolean;
-  /** 完整显示长标题（换行） */
-  floatingTocWrapTitles: boolean;
   /** 只展开当前标题所在分支 */
   floatingTocCurrentPathOnly: boolean;
   /** 保存悬浮大纲设置 */
@@ -50,7 +48,6 @@ export function createFloatingTocState(ctx: SettingsContext): FloatingTocState {
     floatingTocHighlightParent: settings?.highlightParent !== false,
     floatingTocHeadingStyle: settings?.headingStyle === true,
     floatingTocIndentGuides: settings?.indentGuides === true,
-    floatingTocWrapTitles: settings?.wrapTitles === true,
     floatingTocCurrentPathOnly: settings?.currentPathOnly === true,
 
     persistFloatingToc(this: FloatingTocState): void {
@@ -63,7 +60,6 @@ export function createFloatingTocState(ctx: SettingsContext): FloatingTocState {
         highlightParent: this.floatingTocHighlightParent !== false,
         headingStyle: this.floatingTocHeadingStyle === true,
         indentGuides: this.floatingTocIndentGuides === true,
-        wrapTitles: this.floatingTocWrapTitles === true,
         currentPathOnly: this.floatingTocCurrentPathOnly === true,
       };
       void ctx.plugin.saveSettings();

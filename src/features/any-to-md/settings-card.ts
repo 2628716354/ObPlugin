@@ -120,7 +120,6 @@ ${settingRow({
   ],
   control: `<input
         class="obplugin-input"
-        style="width: 96px"
         type="number"
         min="1"
         max="10"
