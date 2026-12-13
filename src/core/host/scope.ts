@@ -6,7 +6,15 @@
  * 会跨重载存活，下次加载再挂一遍 —— 右键菜单叠出多条重复项就是这么来的。
  * 现在统一走 scope，功能作者不需要记得在 dispose 里逐个 `off`。
  */
-import type { EventRef, Menu, TAbstractFile, Workspace, WorkspaceLeaf } from "obsidian";
+import type {
+  EventRef,
+  Menu,
+  TAbstractFile,
+  TFile,
+  Workspace,
+  WorkspaceLeaf,
+  WorkspaceWindow,
+} from "obsidian";
 
 /**
  * 工作区事件名 → 回调签名。
@@ -15,6 +23,12 @@ import type { EventRef, Menu, TAbstractFile, Workspace, WorkspaceLeaf } from "ob
  */
 export interface WorkspaceEventCallbacks {
   "file-menu": (menu: Menu, file: TAbstractFile, source: string, leaf?: WorkspaceLeaf) => unknown;
+  /** 打开文件后；关闭 / 切换标签时不带参数或带 null */
+  "file-open": (file: TFile | null) => unknown;
+  /** 布局变化：分屏、切换视图、切换阅读 / 编辑模式都会触发 */
+  "layout-change": () => unknown;
+  /** 打开弹窗（popout）窗口 */
+  "window-open": (win: WorkspaceWindow, window: Window) => unknown;
   "css-change": (data?: { source?: string }) => unknown;
   /** 宿主内部事件（样式设置重新解析），没有公开类型 */
   "parse-style-settings": () => unknown;

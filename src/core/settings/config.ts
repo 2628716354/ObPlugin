@@ -33,6 +33,13 @@ import {
 } from "../../features/any-to-md/converters";
 import { normalizeDeleteOption, type DeleteOption } from "../../features/clean-images/core";
 import {
+  normalizeMaxLevel,
+  normalizePosition,
+  normalizeWidth,
+  TOC_DEFAULT_WIDTH,
+  type TocPosition,
+} from "../../features/floating-toc/core";
+import {
   DEFAULT_PDF_SETTINGS,
   normalizePdfSettings,
   type PdfSettings,
@@ -42,7 +49,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 27;
+export const SETTINGS_SCHEMA_VERSION = 28;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -149,6 +156,22 @@ export interface ObPluginSettings {
   tablePlus: TablePlusModuleSettings;
   /** 「清理附件」模块的配置（schema 27） */
   cleanImages: CleanImagesModuleSettings;
+  /** 「悬浮大纲」模块的配置（schema 28） */
+  floatingToc: FloatingTocModuleSettings;
+}
+
+/** 悬浮大纲的外观与默认行为（schema 28） */
+export interface FloatingTocModuleSettings {
+  /** 面板默认停在窗格左侧还是右侧 */
+  position: TocPosition;
+  /** 启动时是否固定展开（否则只显示一列指示条，悬停才展开文字） */
+  pinned: boolean;
+  /** 面板宽度（rem），10~30 */
+  width: number;
+  /** 只显示到第几级标题（1~6） */
+  maxLevel: number;
+  /** 跟随滚动时是否同时强调当前标题的上级标题 */
+  highlightParent: boolean;
 }
 
 /** 清理未引用附件的删除去向与排除规则（schema 27） */
@@ -223,6 +246,13 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     excludedFolders: "",
     excludeSubfolders: false,
     logsModal: true,
+  },
+  floatingToc: {
+    position: "left",
+    pinned: false,
+    width: TOC_DEFAULT_WIDTH,
+    maxLevel: 6,
+    highlightParent: true,
   },
   exportModule: {
     folder: "",
@@ -515,6 +545,20 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     anyToMd: anyToMdSettings(data.anyToMd),
     tablePlus: tablePlusSettings(data.tablePlus),
     cleanImages: cleanImagesSettings(data.cleanImages),
+    floatingToc: floatingTocSettings(data.floatingToc),
+  };
+}
+
+/** 悬浮大纲：缺字段回落到默认值（schema 28 新增，老 data.json 无需显式迁移） */
+function floatingTocSettings(value: unknown): FloatingTocModuleSettings {
+  const data = record(value);
+  const defaults = DEFAULT_SETTINGS.floatingToc;
+  return {
+    position: normalizePosition(data.position),
+    pinned: bool(data.pinned, defaults.pinned),
+    width: normalizeWidth(data.width),
+    maxLevel: normalizeMaxLevel(data.maxLevel),
+    highlightParent: bool(data.highlightParent, defaults.highlightParent),
   };
 }
 

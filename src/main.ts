@@ -33,6 +33,7 @@ import { fileOpsFeature } from "./features/file-ops";
 import { anyToMdFeature } from "./features/any-to-md";
 import { tablePlusFeature } from "./features/table-plus";
 import { cleanImagesFeature } from "./features/clean-images";
+import { floatingTocFeature } from "./features/floating-toc";
 import { errorMessage } from "./core/errors";
 
 export default class ObPluginPlugin extends Plugin {
@@ -47,6 +48,7 @@ export default class ObPluginPlugin extends Plugin {
     anyToMdFeature,
     tablePlusFeature,
     cleanImagesFeature,
+    floatingTocFeature,
     vaultSwitchFeature,
   ];
   /** 已注册功能的清理句柄，停用功能时撤销命令、图标与面板 */

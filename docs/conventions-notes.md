@@ -53,5 +53,7 @@
 - **`@codemirror/view` / `@codemirror/state` 必须留在 esbuild 的 `external` 里**：Obsidian 自带一份 CodeMirror，并在插件运行时的 `require` 里按包名映射（`@codemirror/view` → 宿主内部实例）。一旦被 esbuild 打包进来，插件拿到的是**第二份** ViewPlugin / Decoration 类，`registerEditorExtension` 注册进去也不会被编辑器认出来，而且体积白涨一大截。类型解析用 `devDependencies` 里同名包即可（只取类型，`@codemirror/state` 在产物里不留 `require`）。
 - **实时预览的表格是异步渲染的部件**（`.cm-table-widget > .table-wrapper > table`，先有 `.is-loading` 再补内容），插入 DOM 不一定伴随一次 CodeMirror `update`；只挂 `ViewPlugin.update` 会漏。`table-plus/live-preview.ts` 因此额外用一个只监听 `childList` 的 MutationObserver + rAF 合并重扫，并按配置签名跳过已套好的表（签名相同就不碰 DOM，否则会和 Obsidian 自己的重渲染来回抖动）。
 - **在部件 DOM 上做增强属于「补丁」，不要接管**：Obsidian 的表格部件自带单元格拖选、行列拖拽与编辑态切换，插件只加 `colgroup` / 类名 / 内联对齐；光标进入表格时部件会换回 Markdown 源码，届时样式消失是预期行为，不要试图拦截。
+- **滚动同步按窗格自己的容器来**：阅读视图是 `.markdown-preview-view`、实时预览是 `.cm-scroller`，标题定位统一用 `view.currentMode.getScroll()` 的行号（与 `metadataCache` 的 `position.start.line` 同坐标系），不要监听全局 `document` 的 scroll 再猜活动窗格。
+- **窗格内嵌 UI（悬浮大纲）按窗格一份实例**：DOM 从 `view.contentEl.ownerDocument` 创建、容器用 `view.contentEl`（临时补定位类，销毁时摘掉），滚动 / 点击监听挂在窗格自己的元素上并随面板销毁回收。不要做成全局单例，也不要用 `document.querySelector` 找「当前窗格」的面板——分屏与弹窗窗口会各有一份。
 
 

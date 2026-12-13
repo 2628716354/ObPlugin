@@ -9,6 +9,7 @@ import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
 import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
 import { createFeatureState, type FeatureState } from "./features";
+import { createFloatingTocState, type FloatingTocState } from "./floating-toc";
 import { createLlmState, type LlmState } from "./llm";
 import { createRuntimeState, type RuntimeState } from "./runtime";
 import { createTablePlusState, type TablePlusState } from "./table-plus";
@@ -24,6 +25,7 @@ export type SettingsState = AlpineScope &
   AnyToMdState &
   TablePlusState &
   CleanImagesState &
+  FloatingTocState &
   FeatureState & {
     init(): void;
   };
@@ -39,6 +41,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createAnyToMdState(ctx),
     ...createTablePlusState(ctx),
     ...createCleanImagesState(ctx),
+    ...createFloatingTocState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {

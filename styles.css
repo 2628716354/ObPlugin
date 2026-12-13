@@ -3961,3 +3961,235 @@ body.tp-resizing {
   width: max-content;
   min-width: 100%;
 }
+
+/* ============================================================ 悬浮大纲
+   贴在窗格一侧的迷你目录：平时只露出一列按级别缩进的小横线，
+   悬停 / 固定 / 搜索时展开标题文字。定位容器是 .view-content（面板挂载时补 .obplugin-toc-host）。 */
+.obplugin-toc-host {
+  position: relative;
+}
+
+.obplugin-toc {
+  --obplugin-toc-width: 18rem;
+  --obplugin-toc-bar-width: 20px;
+  --obplugin-toc-indent: 0px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: var(--obplugin-toc-bar-width);
+  padding: 0.6rem 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  border-radius: var(--radius-s, 6px);
+  transition: width 120ms ease, background-color 120ms ease;
+}
+
+.obplugin-toc[data-position="left"] {
+  left: 0;
+}
+
+.obplugin-toc[data-position="right"] {
+  /* 让开阅读视图右侧的滚动条，避免整条指示条把滚动条挡住 */
+  right: 14px;
+}
+
+.obplugin-toc[hidden],
+.obplugin-toc.is-hidden {
+  display: none !important;
+}
+
+.obplugin-toc:hover,
+.obplugin-toc.is-pinned,
+.obplugin-toc.is-searching {
+  width: var(--obplugin-toc-width);
+  max-width: 90%;
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-s, 0 1px 4px rgba(0, 0, 0, 0.12));
+}
+
+.obplugin-toc-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 2px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.obplugin-toc-list::-webkit-scrollbar {
+  display: none;
+}
+
+.obplugin-toc-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-height: 1.5rem;
+  /* 指示条统一贴齐左边：折叠时看起来是一列对齐的横线，层级只体现在展开后的文字缩进 */
+  padding: 0 8px 0 6px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.obplugin-toc-item[hidden] {
+  display: none !important;
+}
+
+.obplugin-toc-item:hover {
+  background: var(--background-modifier-hover);
+}
+
+/* 级别缩进：只在折叠条上体现层级，展开后仍是同一列 */
+.obplugin-toc-item[data-level="2"] {
+  --obplugin-toc-indent: 6px;
+}
+
+.obplugin-toc-item[data-level="3"] {
+  --obplugin-toc-indent: 12px;
+}
+
+.obplugin-toc-item[data-level="4"] {
+  --obplugin-toc-indent: 18px;
+}
+
+.obplugin-toc-item[data-level="5"] {
+  --obplugin-toc-indent: 24px;
+}
+
+.obplugin-toc-item[data-level="6"] {
+  --obplugin-toc-indent: 30px;
+}
+
+.obplugin-toc-mark {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 2px;
+  margin-right: 6px;
+  border-radius: 1px;
+  background: var(--text-faint);
+  opacity: 0.55;
+  transition: width 120ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+
+.obplugin-toc-item[data-level="1"] .obplugin-toc-mark {
+  width: 13px;
+}
+
+.obplugin-toc-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: var(--obplugin-toc-indent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+
+.obplugin-toc:hover .obplugin-toc-text,
+.obplugin-toc.is-pinned .obplugin-toc-text,
+.obplugin-toc.is-searching .obplugin-toc-text {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 有子标题：展开态用 ▸ / ▾ 提示可以 Ctrl+点击折叠 */
+.obplugin-toc-item.has-children .obplugin-toc-text::before {
+  content: "▸ ";
+  font-size: 0.7em;
+  opacity: 0.6;
+}
+
+.obplugin-toc-item.has-children:not(.is-collapsed) .obplugin-toc-text::before {
+  content: "▾ ";
+}
+
+.obplugin-toc-item.is-parent .obplugin-toc-text {
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+.obplugin-toc-item.is-parent .obplugin-toc-mark {
+  opacity: 0.9;
+  background: var(--text-muted);
+}
+
+.obplugin-toc-item.is-active .obplugin-toc-text {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.obplugin-toc-item.is-active .obplugin-toc-mark {
+  width: 14px;
+  opacity: 1;
+  background: var(--text-accent);
+}
+
+.obplugin-toc-item.is-match .obplugin-toc-text {
+  color: var(--text-accent);
+}
+
+.obplugin-toc-item.is-match-current .obplugin-toc-text {
+  border-radius: 4px;
+  background: var(--text-selection);
+}
+
+.obplugin-toc-search {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-toc-search[hidden] {
+  display: none !important;
+}
+
+.obplugin-toc-search-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 4px);
+}
+
+.obplugin-toc-search-count {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  color: var(--text-faint);
+}
+
+/* 触屏没有 hover：保持指示条，固定后才展开，避免一碰就盖住正文 */
+.is-mobile .obplugin-toc:hover:not(.is-pinned) {
+  width: var(--obplugin-toc-bar-width);
+  background: transparent;
+  box-shadow: none;
+}
+
+.is-mobile .obplugin-toc:hover:not(.is-pinned) .obplugin-toc-text {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obplugin-toc,
+  .obplugin-toc-mark,
+  .obplugin-toc-text {
+    transition: none;
+  }
+}
