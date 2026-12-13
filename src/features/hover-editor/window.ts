@@ -508,9 +508,10 @@ export class HoverWindow {
 
     const over = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
-      if (!drag || drag.from === this || this.closed) return;
+      if (!drag || this.closed) return;
       const target = this.leafAt(event.target);
-      if (!target) return;
+      // 拖到自己身上不算目标；同窗口内换位置也允许
+      if (!target || target === drag.leaf) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
@@ -523,17 +524,18 @@ export class HoverWindow {
     };
     const drop = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
-      if (!drag || drag.from === this || this.closed) return;
+      if (!drag || this.closed) return;
       const target = this.leafAt(event.target);
-      if (!target) return;
+      if (!target || target === drag.leaf) return;
       event.preventDefault();
       event.stopPropagation();
       const zone = this.dropZoneOf(event, target);
       this.hideDropPreview();
       const from = drag.from;
       this.adoptLeaf(drag.leaf, target, zone);
-      // dragend 在 DOM 移动后不一定会派发，兜底让来源窗口自己收尾
-      from.scheduleDragFinish(drag.leaf);
+      // 同一窗口内换位置：没有来源窗口需要收尾
+      if (from === this) HoverWindow.dragging = null;
+      else from.scheduleDragFinish(drag.leaf);
     };
     // 拖到所有悬浮窗之外：按原生方式停靠回主区域（主界面不会出现预览阴影）
     const documentOver = (event: DragEvent): void => {
@@ -640,7 +642,7 @@ export class HoverWindow {
     if (!this.split || dragged === target) return;
     const parent = leafParentOf(target) as WorkspaceSplit | null;
     if (!parent) return;
-    const index = (parent as unknown as { children?: unknown[] }).children?.indexOf(target);
+    const sameWindow = this.isLeafInside(dragged);
     const sideBySide = zone === "left" || zone === "right";
     // Obsidian 的命名方向：vertical = 左右（flex-row），horizontal = 上下
     const nested = createDetachedSplit(
@@ -650,12 +652,14 @@ export class HoverWindow {
     const draggedFirst = zone === "left" || zone === "top";
 
     detachItem(dragged);
-    // 目标 leaf 不直接 removeChild：它是某层 split 的最后一个子项时，
-    // Obsidian 会把整层 split 从父级摘掉，新 split 就插进了已脱离的节点。
-    // 用 replaceChild 原位换成新 split，再往里补两个 leaf。
+    // 摘掉 dragged 可能让它原来的嵌套 split 被整层移除，target 在父级里的下标会跟着变，
+    // 所以必须重新取一次；再原位替换，避免 target 是最后一个子项时整层 split 被删。
+    const index = (parent as unknown as { children?: unknown[] }).children?.indexOf(target);
     replaceItem(parent, typeof index === "number" && index >= 0 ? index : 0, target, nested);
     attachItem(nested, 0, draggedFirst ? dragged : target);
     attachItem(nested, 1, draggedFirst ? target : dragged);
+
+    if (sameWindow) return;
 
     if (!this.extraLeaves.includes(dragged)) this.extraLeaves.push(dragged);
     // drop 阶段不要动拖拽源手柄，等 dragend 结束后再换绑
