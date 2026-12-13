@@ -65,4 +65,11 @@
 - **工具栏不能悬在面板上方留空隙**：工具栏绝对定位在列表上方时，底边必须与面板顶边贴齐，否则指针从列表往上移会经过空隙、丢失 `:hover`，面板（未固定时）会在点图标前就收起。
 - **折叠箭头要跟着层级缩进**：箭头 `left` 用 `calc(2px + var(--obplugin-toc-indent))`，与文字使用同一级别缩进，否则展开后所有箭头挤在一列，看不出父子关系。
 
+## 悬浮大纲：面板让位与外观复刻（2026-12-13）
+
+- **固定态用 contentEl 的 padding 给正文让位**：面板绝对定位在 `view.contentEl` 内，`left: 0` 落在 padding box 外沿；给 contentEl 加 `.obplugin-toc-reserve-left/right` + `--obplugin-toc-reserve`（实测面板宽度 + 16px 间隙），正文与行号自动右移，不会被透明面板压住。宽度必须实测（`getBoundingClientRect`），不要写死 `18rem`——长标题会被截断，短标题则让位过多。
+- **展开宽度用 `max-content` 时，`min-width` 必须大于工具栏总宽**：原插件 min 6rem 是因为它的工具栏是窗口级 `position: fixed`；我们的工具栏在面板内，6rem 会让图标溢出面板底色，最后用 9rem。
+- **复刻第三方插件外观先读它的 CSS 再动手**：这次反复返工基本都是凭感觉调数值。原插件固定态 `background: transparent`（不画卡片）、`top: 100px / bottom: 40px`（相对整个 leaf，含标题栏；换算到 `.view-content` 是 60px）、字号 0.7rem / 行高 1.5rem / 左右 1rem、工具栏图标 12px + `hover { transform: scale(1.2) }`。照着数值抄一遍，再只调它依赖宿主布局的部分。
+- **改设置默认值要带 schema 分支**：把「启动时固定」默认改成 true 时，`normalizeSettings` 里用 `version < 29 ? true : bool(...)` 让老 `data.json` 也采用新默认，否则老用户永远停留在旧值（默认值只影响从未保存过该字段的新装用户）。
+
 
