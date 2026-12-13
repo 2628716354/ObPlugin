@@ -7,6 +7,9 @@
  * - features/style-settings：兼容 CSS @settings 的外观参数面板
  * - features/file-ops：系统剪贴板文件 ↔ Vault、Vault 文件拖出窗口
  * - features/any-to-md：Word / PPT / Excel / PDF 等转 Markdown（右键菜单，原生模块按需下载）
+ * - features/clean-images：清理未引用的图片
+ * - features/floating-toc：悬浮大纲
+ * - features/trash-explorer：Obsidian 本地回收站（.trash）浏览与恢复
  * - features/vault-switch：桌面端仓库原地切换（隐藏/唤回窗口）
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
@@ -34,6 +37,7 @@ import { anyToMdFeature } from "./features/any-to-md";
 import { tablePlusFeature } from "./features/table-plus";
 import { cleanImagesFeature } from "./features/clean-images";
 import { floatingTocFeature } from "./features/floating-toc";
+import { trashExplorerFeature } from "./features/trash-explorer";
 import { errorMessage } from "./core/errors";
 
 export default class ObPluginPlugin extends Plugin {
@@ -49,6 +53,7 @@ export default class ObPluginPlugin extends Plugin {
     tablePlusFeature,
     cleanImagesFeature,
     floatingTocFeature,
+    trashExplorerFeature,
     vaultSwitchFeature,
   ];
   /** 已注册功能的清理句柄，停用功能时撤销命令、图标与面板 */

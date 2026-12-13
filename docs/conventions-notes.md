@@ -100,4 +100,13 @@
 - **批量导出要保留目录结构**：按「相对所选文件夹的子目录」拼到导出目录后面，每段用 `sanitizeFileName` 清洗；不保留结构时不同子目录的同名笔记会互相挤成 `xxx (1)`，看不出原始位置。
 - **设置里的目录 / 文件名模板在导出入口解析，不在保存层**：`core/save.ts` 只认最终路径（Vault 相对 / 本地绝对），模板上下文（笔记名、Vault 名、当前时间）由 `features/export/index.ts` 的 `resolveTarget` 提供，保存层保持通用。明确传了 `fileName`（合并导出「xxx-合集」）时不套文件名模板。
 
+## 回收站浏览器：复刻 obsidian-trash-explorer 的坑（2026-12-13）
+
+- **必须走 `vault.adapter`，不要用 Node `fs` / `node:path`**：`.trash` 是 Vault 内的隐藏目录，`adapter.exists / list / stat / mkdir / rename / remove / rmdir` 在桌面端与移动端行为一致；原插件还特意给 `basename` / `dirname` 写了无 Node 的兜底。我们直接在 `core.ts` 里用纯字符串切分（`normalizeSlashes` + 最后一个 `/`），连 `path` 依赖都不需要。
+- **恢复路径只能按 `.trash` 里的相对路径还原**：`.trash/Recipes/x.md → Recipes/x.md`。Obsidian 删除文件时会把它直接丢进 `.trash` 根（原目录信息丢失），所以恢复出来通常落在 Vault 根；这是宿主限制，不要为了「看起来更聪明」去猜原路径。恢复前必须 `adapter.exists(target)`，已存在就**拒绝而不是覆盖**（原插件行为），父目录用逐级 `mkdir` 兜底，最后 `adapter.rename`。
+- **列表要「文件夹先、文件后」并用 `Intl.Collator` 排序**：直接 `sort()` 会把 `Z` 排到 `a` 前面，和文件浏览器观感不一致。
+- **删除 / 清空一律走 `confirmAction`**：永久删除不可撤销；清空 `.trash` 用 `adapter.rmdir(TRASH_ROOT, true)`，目录不存在时静默跳过。视图之外还要有「清空回收站」命令（不要求先打开侧边栏）。
+- **刷新时机**：Obsidian 删除笔记后不会通知 `.trash` 的模型，必须监听 `vault.on("delete")` 并刷新已打开的视图；视图自己的恢复 / 删除 / 清空操作完成后也重新扫一遍，避免父子节点计数与磁盘不一致。监听用 `scope.cleanup(() => vault.offref(ref))` 回收，停用功能时 `detachLeavesOfType` 关掉侧边栏。
+- **搜索匹配完整路径 + 文件夹保留**：文件夹本身不命中、但后代命中时仍要显示文件夹（否则用户搜文件名看不到入口）；搜索大小写不敏感。
+
 
