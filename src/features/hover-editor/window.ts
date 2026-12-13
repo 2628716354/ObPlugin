@@ -33,6 +33,12 @@ import {
   splitContainerEl,
 } from "./internal";
 
+/** 文档头拖拽手柄当前绑定的回调，换绑时先摘掉旧监听（元素本身保留） */
+const dragHandleHandlers = new WeakMap<
+  HTMLElement,
+  { start: (event: DragEvent) => void; end: () => void }
+>();
+
 export interface HoverWindowOptions {
   file: TFile;
   /** 原始链接文本（带 #标题 / #^块），用来解析 subpath 并滚到目标位置 */
@@ -241,7 +247,8 @@ export class HoverWindow {
       attachItem(split, 0, this.existingLeaf);
       this.titleText.textContent =
         this.existingLeaf.view?.getDisplayText?.() ?? this.file.basename;
-      this.installDragHandle(this.existingLeaf);
+      // 拖出成新窗时，旧手柄要留到 dragend 之后再换绑
+      this.scheduleInstallDragHandle(this.existingLeaf);
       this.el.classList.add("is-ready");
       this.doc.addEventListener("pointerdown", this.onDocumentPointerDown, true);
       this.disposers.push(() =>
@@ -620,7 +627,8 @@ export class HoverWindow {
     attachItem(parent, typeof index === "number" && index >= 0 ? index : 0, nested);
 
     if (!this.extraLeaves.includes(dragged)) this.extraLeaves.push(dragged);
-    this.installDragHandle(dragged);
+    // drop 阶段不要动拖拽源手柄，等 dragend 结束后再换绑
+    this.scheduleInstallDragHandle(dragged);
   }
 
   /** leaf 的内容 DOM 是否还挂在本窗口的游离 split 下 */
@@ -631,20 +639,32 @@ export class HoverWindow {
   /**
    * 给原生 view-header 补一个可拖拽图标：Obsidian 1.6 起去掉了这个图标，
    * 原版 Hover Editor 也是补回它，才能把悬浮窗里的 leaf 拖进主区域分屏 / 停靠。
+   *
+   * 手柄元素**不能删除重建**：它可能正是当前拖拽的源元素，删掉会让 dragend 不再派发，
+   * 来源窗口就永远收不掉（表现为拖走后留下一个空窗）。这里只替换事件绑定。
    */
   private installDragHandle(leaf: WorkspaceLeaf): void {
+    if (this.closed) return;
     const header = leaf.view.containerEl.querySelector<HTMLElement>(".view-header");
     if (!header) return;
-    // 别的窗口并进来时沿用旧手柄会绑着旧的窗口实例，这里重建一次
-    header.querySelector(".obplugin-hover-drag")?.remove();
 
-    const handle = this.doc.createElement("div");
-    handle.className = "clickable-icon view-header-icon obplugin-hover-drag";
-    handle.draggable = true;
+    let handle = header.querySelector<HTMLElement>(".obplugin-hover-drag");
+    if (!handle) {
+      handle = this.doc.createElement("div");
+      handle.className = "clickable-icon view-header-icon obplugin-hover-drag";
+      handle.draggable = true;
+      header.prepend(handle);
+    }
+    const previous = dragHandleHandlers.get(handle);
+    if (previous) {
+      handle.removeEventListener("dragstart", previous.start);
+      handle.removeEventListener("dragend", previous.end);
+    }
+
     const view = leaf.view as unknown as { getIcon?: () => string; getDisplayText?: () => string };
     setIcon(handle, view.getIcon?.() ?? "file");
-    attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠，拖出窗口可停靠回主区域");
-    handle.addEventListener("dragstart", (event) => {
+    attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠，拖出窗口会拆成新的悬浮窗");
+    const start = (event: DragEvent): void => {
       HoverWindow.dragging = { leaf, from: this };
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "move";
@@ -656,12 +676,19 @@ export class HoverWindow {
       }
       // 不调用 workspace.onDragLeaf：那会让主界面画出分栏预览阴影
       event.stopPropagation();
-    });
-    handle.addEventListener("dragend", () => {
+    };
+    const end = (): void => {
       HoverWindow.dragging = null;
       this.finishDockIfMoved(leaf);
-    });
-    header.prepend(handle);
+    };
+    handle.addEventListener("dragstart", start);
+    handle.addEventListener("dragend", end);
+    dragHandleHandlers.set(handle, { start, end });
+  }
+
+  /** 拖拽结束之后再换绑手柄：drop 阶段就改绑会把 dragend 交给新窗口，原窗口收不掉 */
+  private scheduleInstallDragHandle(leaf: WorkspaceLeaf): void {
+    this.win.setTimeout(() => this.installDragHandle(leaf), 0);
   }
 
   /** 拖拽结束后检查这一栏是否已被工作区或别的悬浮窗接管 */
