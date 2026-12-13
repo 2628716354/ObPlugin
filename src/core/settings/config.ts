@@ -49,7 +49,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 28;
+export const SETTINGS_SCHEMA_VERSION = 29;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -249,7 +249,8 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   },
   floatingToc: {
     position: "left",
-    pinned: false,
+    // 默认固定：像原插件一样常驻一列目录，正文自动让开；不需要可在工具栏取消固定
+    pinned: true,
     width: TOC_DEFAULT_WIDTH,
     maxLevel: 6,
     highlightParent: true,
@@ -545,17 +546,24 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     anyToMd: anyToMdSettings(data.anyToMd),
     tablePlus: tablePlusSettings(data.tablePlus),
     cleanImages: cleanImagesSettings(data.cleanImages),
-    floatingToc: floatingTocSettings(data.floatingToc),
+    floatingToc: floatingTocSettings(data.floatingToc, data.schemaVersion),
   };
 }
 
-/** 悬浮大纲：缺字段回落到默认值（schema 28 新增，老 data.json 无需显式迁移） */
-function floatingTocSettings(value: unknown): FloatingTocModuleSettings {
+/**
+ * 悬浮大纲：缺字段回落到默认值（schema 28 新增，老 data.json 无需显式迁移）。
+ * schema 29 起默认固定展开，升级时没单独设置过 `pinned` 的老数据直接呈现完整目录。
+ */
+function floatingTocSettings(
+  value: unknown,
+  schemaVersion: unknown,
+): FloatingTocModuleSettings {
   const data = record(value);
   const defaults = DEFAULT_SETTINGS.floatingToc;
+  const version = number(schemaVersion, 0);
   return {
     position: normalizePosition(data.position),
-    pinned: bool(data.pinned, defaults.pinned),
+    pinned: version < 29 ? true : bool(data.pinned, defaults.pinned),
     width: normalizeWidth(data.width),
     maxLevel: normalizeMaxLevel(data.maxLevel),
     highlightParent: bool(data.highlightParent, defaults.highlightParent),

@@ -1,15 +1,18 @@
 /**
  * 单个 Markdown 窗格上的悬浮大纲面板（复刻 obsidian-floating-toc-plugin 的核心体验）。
  *
- * - 面板绝对定位在窗格一侧，默认只露出一列按级别缩进的小横线；指针移上去或固定后展开文字；
+ * - 未固定时只露一列小横线，指针移上去展开；固定后成为窗格左侧（或右侧）的一列目录，
+ *   正文自动让开（`.obplugin-toc-reserve-left/right`），布局和原插件一致；
+ * - 顶部工具栏：固定、搜索、回到顶部、跳到末尾、复制目录、折叠 / 展开全部；
  * - 阅读视图 / 实时预览都监听各自的滚动容器，用 `currentMode.getScroll()` 的行号定位当前标题，
  *   并同步强调它的上级标题；
- * - 点击标题跳到对应行（源码模式同时把光标移过去）；Ctrl / Cmd + 点击折叠或展开该级目录；
+ * - 点击标题跳到对应行（源码模式同时把光标移过去）；点父级前的箭头或 Ctrl / Cmd + 点击折叠目录；
  * - 面板内搜索（Alt+F）只过滤高亮，不移动光标，回车才跳转；
  * - 多窗口：DOM 一律从 `view.contentEl.ownerDocument` 创建，滚动监听挂在自己的元素上。
  */
-import { MarkdownView } from "obsidian";
+import { MarkdownView, Notice, setIcon } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
+import { attachTooltip } from "../../core/ui/tooltip";
 import {
   activeIndexAt,
   buildOutline,
@@ -26,10 +29,16 @@ import {
 
 /** 给窗格容器加的类，使绝对定位面板以它为参照；面板销毁时移除 */
 const HOST_CLASS = "obplugin-toc-host";
+const RESERVE_LEFT_CLASS = "obplugin-toc-reserve-left";
+const RESERVE_RIGHT_CLASS = "obplugin-toc-reserve-right";
+const RESERVE_VAR = "--obplugin-toc-reserve";
 const ITEM_SELECTOR = ".obplugin-toc-item";
+const CARET_SELECTOR = ".obplugin-toc-caret";
 
 export class FloatingTocPanel {
   readonly root: HTMLElement;
+  private readonly toolbar: HTMLElement;
+  private readonly pinButton: HTMLElement;
   private readonly list: HTMLElement;
   private readonly searchBar: HTMLElement;
   private readonly searchInput: HTMLInputElement;
@@ -46,6 +55,7 @@ export class FloatingTocPanel {
   private signature = "";
   private scrollTarget: HTMLElement | null = null;
   private rafId = 0;
+  private reserveRaf = 0;
   private searchOpen = false;
   /** 命令手动固定的状态；null 表示跟随设置里的「启动时固定」 */
   private pinnedOverride: boolean | null = null;
@@ -60,6 +70,22 @@ export class FloatingTocPanel {
     this.root = doc.createElement("div");
     this.root.className = "obplugin-toc";
     this.root.dataset.position = "left";
+
+    this.toolbar = doc.createElement("div");
+    this.toolbar.className = "obplugin-toc-toolbar";
+    this.pinButton = this.createToolbarButton(doc, "pin", "固定 / 取消固定", () => {
+      this.togglePinned();
+    });
+    this.toolbar.append(
+      this.pinButton,
+      this.createToolbarButton(doc, "search", "搜索标题", () => this.toggleSearch()),
+      this.createToolbarButton(doc, "arrow-up", "回到顶部", () => this.scrollToEdge("top")),
+      this.createToolbarButton(doc, "arrow-down", "跳到末尾", () => this.scrollToEdge("bottom")),
+      this.createToolbarButton(doc, "copy", "复制目录到剪贴板", () => void this.copyToc()),
+      this.createToolbarButton(doc, "chevron-down", "折叠 / 展开全部标题", () => {
+        this.toggleCollapseAll();
+      }),
+    );
 
     this.searchBar = doc.createElement("div");
     this.searchBar.className = "obplugin-toc-search";
@@ -79,7 +105,7 @@ export class FloatingTocPanel {
     this.list.setAttribute("role", "tree");
 
     this.searchBar.append(this.searchInput, this.searchCount);
-    this.root.append(this.searchBar, this.list);
+    this.root.append(this.toolbar, this.searchBar, this.list);
     this.list.addEventListener("click", this.onListClick);
     this.searchInput.addEventListener("input", this.onSearchInput);
     this.searchInput.addEventListener("keydown", this.onSearchKeydown);
@@ -92,6 +118,11 @@ export class FloatingTocPanel {
   /** 面板绑定的视图；窗格重建成新的 MarkdownView 时据此判断需要重挂 */
   get markdownView(): MarkdownView {
     return this.view;
+  }
+
+  /** 当前窗格对应的文件路径（没有文件时为 null） */
+  get filePath(): string | null {
+    return this.view.file?.path ?? null;
   }
 
   /** 挂到窗格容器上；重复调用只做一次重新插入 */
@@ -111,6 +142,7 @@ export class FloatingTocPanel {
     const file = this.view.file;
     if (!file) {
       this.root.hidden = true;
+      this.scheduleReserve();
       return;
     }
     this.mount();
@@ -144,8 +176,9 @@ export class FloatingTocPanel {
     if (this.destroyed) return false;
     const pinned = !this.root.classList.contains("is-pinned");
     this.pinnedOverride = pinned;
-    this.root.classList.toggle("is-pinned", pinned);
+    this.applyPinnedState();
     if (pinned) this.syncActive();
+    this.scheduleReserve();
     return pinned;
   }
 
@@ -157,7 +190,9 @@ export class FloatingTocPanel {
   /** 命令：显示 / 隐藏当前窗格的面板；返回是否可见 */
   toggleVisible(): boolean {
     if (this.destroyed) return false;
-    return !this.root.classList.toggle("is-hidden");
+    const visible = !this.root.classList.toggle("is-hidden");
+    this.scheduleReserve();
+    return visible;
   }
 
   /** 命令：展开 / 收起面板内搜索框 */
@@ -174,11 +209,6 @@ export class FloatingTocPanel {
     this.searchInput.focus();
     this.searchInput.select();
     this.runSearch();
-  }
-
-  /** 当前窗格对应的文件路径（没有文件时为 null） */
-  get filePath(): string | null {
-    return this.view.file?.path ?? null;
   }
 
   /**
@@ -205,15 +235,68 @@ export class FloatingTocPanel {
     if (this.destroyed) return;
     this.destroyed = true;
     this.detachScroll();
-    if (this.rafId) {
-      this.root.ownerDocument.defaultView?.cancelAnimationFrame(this.rafId);
-      this.rafId = 0;
-    }
+    const win = this.root.ownerDocument.defaultView;
+    if (this.rafId && win) win.cancelAnimationFrame(this.rafId);
+    this.rafId = 0;
+    if (this.reserveRaf && win) win.cancelAnimationFrame(this.reserveRaf);
+    this.reserveRaf = 0;
     this.list.removeEventListener("click", this.onListClick);
     this.searchInput.removeEventListener("input", this.onSearchInput);
     this.searchInput.removeEventListener("keydown", this.onSearchKeydown);
     this.root.remove();
-    this.view.contentEl.classList.remove(HOST_CLASS);
+    const contentEl = this.view.contentEl;
+    contentEl.classList.remove(HOST_CLASS, RESERVE_LEFT_CLASS, RESERVE_RIGHT_CLASS);
+    contentEl.style.removeProperty(RESERVE_VAR);
+  }
+
+  /* ------------------------------------------------------------ 工具栏 */
+
+  private createToolbarButton(
+    doc: Document,
+    icon: string,
+    label: string,
+    onClick: () => void,
+  ): HTMLElement {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "obplugin-toc-button";
+    setIcon(button, icon);
+    attachTooltip(button, label);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    return button;
+  }
+
+  private scrollToEdge(edge: "top" | "bottom"): void {
+    try {
+      const line = edge === "top" ? 0 : Math.max(0, this.view.editor.lineCount() - 1);
+      this.view.currentMode.applyScroll(line);
+    } catch (error) {
+      console.warn("[obplugin] 悬浮大纲滚动到底 / 顶失败", error);
+    }
+  }
+
+  /** 复制成 Markdown 列表（每级缩进 4 空格、标题为块引用双链），贴回笔记即可用 */
+  private async copyToc(): Promise<void> {
+    if (this.outline.length === 0) return;
+    const text = this.outline
+      .map((heading) => `${"    ".repeat(heading.level - 1)}- [[#${heading.text}]]`)
+      .join("\n");
+    const clipboard = this.root.ownerDocument.defaultView?.navigator.clipboard;
+    if (!clipboard) {
+      new Notice("当前环境不支持剪贴板");
+      return;
+    }
+    try {
+      await clipboard.writeText(text);
+      new Notice("已复制目录（Markdown 列表）");
+    } catch (error) {
+      console.warn("[obplugin] 复制目录失败", error);
+      new Notice("复制目录失败");
+    }
   }
 
   /* ------------------------------------------------------------ 渲染 */
@@ -232,11 +315,19 @@ export class FloatingTocPanel {
 
       const mark = doc.createElement("span");
       mark.className = "obplugin-toc-mark";
+
+      const caret = doc.createElement("span");
+      caret.className = "obplugin-toc-caret";
+
       const text = doc.createElement("span");
       text.className = "obplugin-toc-text";
       text.textContent = heading.text;
 
-      item.append(mark, text);
+      const badge = doc.createElement("span");
+      badge.className = "obplugin-toc-badge";
+      badge.textContent = `H${heading.level}`;
+
+      item.append(mark, caret, text, badge);
       this.items.push(item);
       fragment.append(item);
     });
@@ -252,9 +343,16 @@ export class FloatingTocPanel {
     const settings = this.host.settings.floatingToc;
     this.root.dataset.position = normalizePosition(settings?.position);
     this.root.style.setProperty("--obplugin-toc-width", `${normalizeWidth(settings?.width)}rem`);
+    this.applyPinnedState();
+    this.root.classList.toggle("no-parent", settings?.highlightParent === false);
+    this.scheduleReserve();
+  }
+
+  private applyPinnedState(): void {
+    const settings = this.host.settings.floatingToc;
     const pinned = this.pinnedOverride ?? settings?.pinned === true;
     this.root.classList.toggle("is-pinned", pinned);
-    this.root.classList.toggle("no-parent", settings?.highlightParent === false);
+    this.pinButton.classList.toggle("is-on", pinned);
   }
 
   private applyCollapsed(): void {
@@ -272,6 +370,44 @@ export class FloatingTocPanel {
       item.classList.toggle("is-collapsed", collapsed);
       item.setAttribute("aria-expanded", children ? String(!collapsed) : "false");
     });
+    this.scheduleReserve();
+  }
+
+  /**
+   * 固定时把面板宽度让给正文：给 contentEl 加 padding（CSS 读 `--obplugin-toc-reserve`），
+   * 面板绝对定位正好落在让出来的这一列里。
+   */
+  private scheduleReserve(): void {
+    if (this.destroyed) return;
+    const win = this.root.ownerDocument.defaultView;
+    if (!win) {
+      this.applyReserve();
+      return;
+    }
+    if (this.reserveRaf) return;
+    this.reserveRaf = win.requestAnimationFrame(() => {
+      this.reserveRaf = 0;
+      this.applyReserve();
+    });
+  }
+
+  private applyReserve(): void {
+    if (this.destroyed) return;
+    const contentEl = this.view.contentEl;
+    const pinned =
+      this.root.classList.contains("is-pinned") &&
+      !this.root.hidden &&
+      !this.root.classList.contains("is-hidden") &&
+      this.outline.length > 0;
+    const onRight = this.root.dataset.position === "right";
+    contentEl.classList.toggle(RESERVE_LEFT_CLASS, pinned && !onRight);
+    contentEl.classList.toggle(RESERVE_RIGHT_CLASS, pinned && onRight);
+    if (!pinned) {
+      contentEl.style.removeProperty(RESERVE_VAR);
+      return;
+    }
+    const width = Math.ceil(this.root.getBoundingClientRect().width);
+    contentEl.style.setProperty(RESERVE_VAR, `${width}px`);
   }
 
   /* ------------------------------------------------------------ 滚动同步 */
@@ -365,6 +501,12 @@ export class FloatingTocPanel {
     const index = Number(item.dataset.index);
     if (!Number.isInteger(index) || !this.outline[index]) return;
     event.preventDefault();
+
+    // 父级前面的小箭头：直接折叠，不跳转
+    if (target.closest(CARET_SELECTOR)) {
+      this.toggleCollapse(index, false);
+      return;
+    }
     if (event.ctrlKey || event.metaKey) {
       this.toggleCollapse(index);
       return;
@@ -372,10 +514,10 @@ export class FloatingTocPanel {
     this.jump(index);
   };
 
-  private toggleCollapse(index: number): void {
+  private toggleCollapse(index: number, fallbackJump: boolean = true): void {
     // 没有子标题的项没有可折叠内容，Ctrl+点击退回普通跳转
     if (!hasChildrenAt(this.outline, index)) {
-      this.jump(index);
+      if (fallbackJump) this.jump(index);
       return;
     }
     if (this.collapsed.has(index)) this.collapsed.delete(index);
