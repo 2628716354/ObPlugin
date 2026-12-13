@@ -48,3 +48,10 @@
 - **`about:srcdoc` sandbox 报错来自 `oz-clear-unused-images`**：控制台的 `Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set`，标签是 `plugin:oz-clear-unused-images:1`。它的 main.js 里既没有 `srcdoc` 也没有 `sandbox` 字样，是它在 Obsidian 自身的 sandbox iframe 里注入脚本被挡。属于该插件的实现问题，**外部改不了**，被挡的脚本不执行也不影响功能；只能忽略或停用那个插件。
 - **排查顺序**：任何控制台红字先按 source 标签判断归属（`plugin:<id>` / `about:srcdoc` / `[obplugin]`），再 `grep` 源码 + `main.js` 确认文案是否来自当前版本。不要一看到红字就改自己的插件。
 
+## 编辑器扩展（CodeMirror 6）
+
+- **`@codemirror/view` / `@codemirror/state` 必须留在 esbuild 的 `external` 里**：Obsidian 自带一份 CodeMirror，并在插件运行时的 `require` 里按包名映射（`@codemirror/view` → 宿主内部实例）。一旦被 esbuild 打包进来，插件拿到的是**第二份** ViewPlugin / Decoration 类，`registerEditorExtension` 注册进去也不会被编辑器认出来，而且体积白涨一大截。类型解析用 `devDependencies` 里同名包即可（只取类型，`@codemirror/state` 在产物里不留 `require`）。
+- **实时预览的表格是异步渲染的部件**（`.cm-table-widget > .table-wrapper > table`，先有 `.is-loading` 再补内容），插入 DOM 不一定伴随一次 CodeMirror `update`；只挂 `ViewPlugin.update` 会漏。`table-plus/live-preview.ts` 因此额外用一个只监听 `childList` 的 MutationObserver + rAF 合并重扫，并按配置签名跳过已套好的表（签名相同就不碰 DOM，否则会和 Obsidian 自己的重渲染来回抖动）。
+- **在部件 DOM 上做增强属于「补丁」，不要接管**：Obsidian 的表格部件自带单元格拖选、行列拖拽与编辑态切换，插件只加 `colgroup` / 类名 / 内联对齐；光标进入表格时部件会换回 Markdown 源码，届时样式消失是预期行为，不要试图拦截。
+
+

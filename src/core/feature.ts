@@ -14,6 +14,7 @@ import type {
   View,
   WorkspaceLeaf,
 } from "obsidian";
+import type { Extension } from "@codemirror/state";
 import type { FileMenuContribution } from "./host/menu";
 import type { HostScope } from "./host/scope";
 import type { ObPluginSettings } from "./settings/config";
@@ -42,6 +43,12 @@ export interface FeatureHost {
    * 回调应先检查 `host.scope.disposed` 并立即返回（残留的只是一个空转函数）。
    */
   registerMarkdownPostProcessor(processor: MarkdownPostProcessor): void;
+  /**
+   * 注册 CodeMirror 编辑器扩展（实时预览 / 源码视图）。
+   * Obsidian 同样没有反注册 API：功能停用时扩展仍挂在编辑器上，
+   * 回调里必须检查 `host.scope.disposed` 并自行清掉已加的 DOM 效果。
+   */
+  registerEditorExtension(extension: Extension): void;
   registerView(type: string, viewCreator: (leaf: WorkspaceLeaf) => View): void;
   /** 挂载子组件（随插件卸载自动 dispose）；样式设置面板需要托管标记块组件 */
   addChild<T extends Component>(component: T): T;

@@ -12,8 +12,16 @@ const context = await esbuild.context({
   banner: { js: banner },
   entryPoints: ["src/main.ts"],
   bundle: true,
-  // Obsidian 运行时与 Electron/Node 内置模块不打包，交给宿主环境 require
-  external: ["obsidian", "electron", "@electron/remote", ...builtins],
+  // Obsidian 运行时与 Electron/Node 内置模块不打包，交给宿主环境 require。
+  // @codemirror/* 由 Obsidian 自带并在运行时提供，打包进来会出现两份实例、装饰器互不识别。
+  external: [
+    "obsidian",
+    "electron",
+    "@electron/remote",
+    "@codemirror/view",
+    "@codemirror/state",
+    ...builtins,
+  ],
   format: "cjs",
   // Obsidian 1.7+ / Electron 43（Chromium 150）完全支持 ES2022；升级后可直接使用
   // toSorted / Promise.withResolvers / Error cause 等现代 API（无 polyfill）

@@ -2,6 +2,7 @@
  * 「表格增强」功能入口。
  *
  * - 阅读视图：MarkdownPostProcessor 增强原生 <table>；
+ * - 实时预览：编辑器扩展只给已渲染的表格部件补样式，编辑仍由 Obsidian 负责（见 live-preview.ts）；
  * - 命令：清除当前笔记所有表格的增强注释（只删注释行，不动表格正文）；
  * - 导出：见 export-meta.ts，PDF / EPUB 在渲染前按表格顺序注入 meta。
  *
@@ -12,6 +13,7 @@ import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core
 import { errorMessage } from "../../core/errors";
 import { locateAllTables, updateTableMeta } from "./core/source";
 import { emptyTableMeta } from "./core/types";
+import { createLivePreviewExtension } from "./live-preview";
 import { tablePlusSettingsCard } from "./settings-card";
 import { TableEnhancer } from "./view";
 
@@ -20,6 +22,8 @@ const CLEAR_COMMAND = "table-plus-clear-note";
 function register(plugin: FeatureHost): FeatureRegistration {
   const enhancer = new TableEnhancer(plugin);
   plugin.registerMarkdownPostProcessor(enhancer.process);
+  // 实时预览：只在 Obsidian 已渲染的表格部件上补样式，不接管表格编辑
+  plugin.registerEditorExtension(createLivePreviewExtension(plugin));
 
   plugin.addCommand({
     id: CLEAR_COMMAND,

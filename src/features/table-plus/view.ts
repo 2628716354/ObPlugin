@@ -12,12 +12,7 @@ import { TFile, type MarkdownPostProcessorContext } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { columnLetter, pruneMetaToColumns } from "./core/meta";
 import { locateAllTables, type SourceTable } from "./core/source";
-import {
-  columnAlign,
-  columnVAlign,
-  resolveTableView,
-  type TableViewModel,
-} from "./core/style";
+import { resolveTableView } from "./core/style";
 import {
   emptyTableMeta,
   H_ALIGNS,
@@ -27,10 +22,15 @@ import {
   type TableMeta,
   type VAlign,
 } from "./core/types";
+import {
+  applyTableDom,
+  clearTableDom,
+  globalSignature,
+  SIGNATURE_ATTRIBUTE,
+  tableViewSignature,
+  type CellSnapshots,
+} from "./dom";
 import { mutateTableMeta } from "./save";
-
-const ENHANCED = "obplugin-table-plus";
-const SIGNATURE = "data-tp-signature";
 
 function isHAlign(value: string): value is HAlign {
   return (H_ALIGNS as readonly string[]).includes(value);
@@ -48,25 +48,13 @@ function valignLabel(value: VAlign): string {
   return value === "top" ? "上" : value === "middle" ? "中" : "下";
 }
 
-/** 语义色 → 阅读视图 CSS 类（具体色值在 styles.css 用主题变量定义） */
-function colorClass(kind: "bg" | "fg", color: TableColor): string {
-  return `tp-${kind}-${color}`;
-}
-
-function signatureOf(meta: TableMeta, columns: number, globalVersion: string): string {
-  return `${globalVersion}|${columns}|${JSON.stringify(meta)}`;
-}
-
 export class TableEnhancer {
   /** 表格 → 最近一次应用的配置签名，避免 Obsidian 频繁重渲染时重复操作 */
   private readonly applied = new WeakMap<HTMLTableElement, string>();
   /** 表格 → 最近一次源码定位快照（写回时校验正文；WeakMap 随 DOM 一起回收） */
   private readonly sources = new WeakMap<HTMLTableElement, { file: TFile; table: SourceTable }>();
   /** 单元格被插件改写前的内联样式，停用 / 关闭时原样还原（不能误删 Obsidian 的 GFM 对齐） */
-  private readonly originalStyles = new WeakMap<
-    HTMLTableCellElement,
-    { textAlign: string; verticalAlign: string; cellBg: string }
-  >();
+  private readonly originalStyles: CellSnapshots = new WeakMap();
 
   constructor(private readonly host: FeatureHost) {
     this.installGlobalEvents();
@@ -145,18 +133,6 @@ export class TableEnhancer {
     return fallback;
   }
 
-  private globalVersion(): string {
-    const settings = this.host.settings.tablePlus;
-    return [
-      settings.enabled,
-      settings.zebra,
-      settings.compact,
-      settings.threeLine,
-      settings.stickyHeader,
-      settings.freezeFirstColumn,
-    ].join("/");
-  }
-
   private enhance(table: HTMLTableElement, sourceTable: SourceTable, filePath: string): void {
     const meta = pruneMetaToColumns(sourceTable.meta, sourceTable.columns);
     // 行号可能因上方插入内容而变化，即使配置没变也要刷新定位信息
@@ -169,79 +145,18 @@ export class TableEnhancer {
 
     const global_ = this.host.settings.tablePlus;
     const view = resolveTableView(global_, meta, sourceTable.columns);
-    const signature = signatureOf(meta, sourceTable.columns, this.globalVersion());
-    if (table.getAttribute(SIGNATURE) === signature && this.applied.get(table) === signature) {
+    const signature = tableViewSignature(meta, sourceTable.columns, globalSignature(global_));
+    if (
+      table.getAttribute(SIGNATURE_ATTRIBUTE) === signature &&
+      this.applied.get(table) === signature
+    ) {
       return;
     }
 
-    this.applyView(table, view, sourceTable.columns);
+    applyTableDom(table, view, sourceTable.columns, this.originalStyles);
     this.attachControls(table);
     this.applied.set(table, signature);
-    table.setAttribute(SIGNATURE, signature);
-  }
-
-  private applyView(table: HTMLTableElement, view: TableViewModel, columns: number): void {
-    table.classList.add(ENHANCED);
-    table.classList.toggle("tp-zebra", view.zebra);
-    table.classList.toggle("tp-compact", view.compact);
-    table.classList.toggle("tp-three-line", view.threeLine);
-    table.classList.toggle("tp-sticky", view.sticky);
-    table.classList.toggle("tp-freeze", view.freeze);
-
-    // 列宽：<colgroup> 比给每个 td 设 width 更稳定；只复用自己创建的 colgroup，
-    // 绝不接管主题 / 其他插件已有的 colgroup。
-    let colgroup = table.querySelector<HTMLTableColElement>("colgroup[data-tp-colgroup]");
-    if (!colgroup) {
-      colgroup = document.createElement("colgroup");
-      colgroup.dataset.tpColgroup = "1";
-      table.prepend(colgroup);
-    }
-    colgroup.replaceChildren();
-    for (let column = 0; column < columns; column += 1) {
-      const col = document.createElement("col");
-      const width = view.widths[column];
-      if (width) col.style.width = `${width}px`;
-      col.dataset.tpColumn = columnLetter(column);
-      colgroup.append(col);
-    }
-
-    const rows = Array.from(table.rows);
-    rows.forEach((row, rowIndex) => {
-      Array.from(row.cells).forEach((cell, columnIndex) => {
-        if (!this.originalStyles.has(cell)) {
-          this.originalStyles.set(cell, {
-            textAlign: cell.style.textAlign,
-            verticalAlign: cell.style.verticalAlign,
-            cellBg: cell.style.getPropertyValue("--tp-cell-bg"),
-          });
-        }
-        // 清掉上一轮的颜色类，避免主题/配置更新后残留
-        for (const className of Array.from(cell.classList)) {
-          if (className.startsWith("tp-bg-") || className.startsWith("tp-fg-")) {
-            cell.classList.remove(className);
-          }
-        }
-        const address = `${columnLetter(columnIndex)}${rowIndex + 1}`;
-        const bg = view.bg[address];
-        const fg = view.fg[address];
-        if (bg) {
-          cell.classList.add(colorClass("bg", bg));
-          // sticky 表头 / 首列需要不透明背景；颜色类同时提供 --tp-cell-bg
-          cell.style.setProperty("--tp-cell-bg", `var(--tp-bg-${bg})`);
-        } else {
-          cell.style.removeProperty("--tp-cell-bg");
-        }
-        if (fg) cell.classList.add(colorClass("fg", fg));
-
-        const align = columnAlign(view, columnIndex);
-        const original = this.originalStyles.get(cell);
-        if (align) cell.style.textAlign = align;
-        else cell.style.textAlign = original?.textAlign ?? "";
-        const va = columnVAlign(view, columnIndex);
-        if (va) cell.style.verticalAlign = va;
-        else cell.style.verticalAlign = original?.verticalAlign ?? "";
-      });
-    });
+    table.setAttribute(SIGNATURE_ATTRIBUTE, signature);
   }
 
   /** 表头拖宽手柄 + 悬浮工具条（事件委托在 document 上，这里只插 DOM） */
@@ -308,31 +223,13 @@ export class TableEnhancer {
 
   /** 去掉插件加到某张表上的一切，恢复 Obsidian 原生外观（停用功能 / 关闭总开关时调用） */
   private restore(table: HTMLTableElement): void {
-    table.classList.remove(ENHANCED, "tp-zebra", "tp-compact", "tp-three-line", "tp-sticky", "tp-freeze");
-    table.removeAttribute(SIGNATURE);
+    clearTableDom(table, this.originalStyles);
     table.removeAttribute("data-tp-header");
     table.removeAttribute("data-tp-file");
     table.querySelectorAll(".tp-toolbar,.tp-resize").forEach((node) => node.remove());
     table.parentElement
       ?.querySelectorAll(":scope > .tp-toolbar")
       .forEach((node) => node.remove());
-    table.querySelectorAll("colgroup[data-tp-colgroup]").forEach((node) => node.remove());
-    Array.from(table.rows).forEach((row) => {
-      Array.from(row.cells).forEach((cell) => {
-        for (const className of Array.from(cell.classList)) {
-          if (className.startsWith("tp-bg-") || className.startsWith("tp-fg-")) {
-            cell.classList.remove(className);
-          }
-        }
-        const original = this.originalStyles.get(cell);
-        if (original) {
-          cell.style.textAlign = original.textAlign;
-          cell.style.verticalAlign = original.verticalAlign;
-          if (original.cellBg) cell.style.setProperty("--tp-cell-bg", original.cellBg);
-          else cell.style.removeProperty("--tp-cell-bg");
-        }
-      });
-    });
     const host = table.parentElement;
     if (host?.classList.contains("tp-host")) {
       host.classList.remove("tp-host");
@@ -550,9 +447,11 @@ export class TableEnhancer {
 
     // 连续操作时行号不变（只增删表格下方的注释行），但 commentLine 要保持最新
     source.table = result.table;
-    const view = resolveTableView(this.host.settings.tablePlus, result.meta, result.table.columns);
-    this.applyView(table, view, result.table.columns);
-    this.applied.set(table, signatureOf(result.meta, result.table.columns, this.globalVersion()));
-    table.setAttribute(SIGNATURE, this.applied.get(table) ?? "");
+    const settings = this.host.settings.tablePlus;
+    const view = resolveTableView(settings, result.meta, result.table.columns);
+    applyTableDom(table, view, result.table.columns, this.originalStyles);
+    const signature = tableViewSignature(result.meta, result.table.columns, globalSignature(settings));
+    this.applied.set(table, signature);
+    table.setAttribute(SIGNATURE_ATTRIBUTE, signature);
   }
 }
