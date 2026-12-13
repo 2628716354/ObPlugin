@@ -1,11 +1,13 @@
 /**
- * 悬浮编辑器窗口管理：创建、去重、置顶、数量上限与关闭。
+ * 悬浮编辑器窗口管理：创建、置顶、数量上限、拖拽拆分 / 拖出成新窗与关闭。
  *
- * 悬停触发时先关掉未钉住的旧窗口；同一篇笔记已打开时只置顶，不重复建窗。
+ * 悬停触发时先关掉未钉住的旧窗口；每次悬停都新开一个，不做同文件复用。
  */
-import { Notice, TFile, parseLinktext } from "obsidian";
+import { Notice, TFile, parseLinktext, type WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { HoverWindow } from "./window";
+import type { HoverRect } from "./core";
+import { detachItem } from "./internal";
 
 export class HoverEditorManager {
   /**
@@ -77,6 +79,7 @@ export class HoverEditorManager {
         pinned,
         zIndex: HoverEditorManager.BASE_Z + this.liveWindows().length,
         index: this.windows.length,
+        onTearOut: (leaf, x, y) => this.tearOut(leaf, x, y),
       },
       (closed) => this.forget(closed),
       (raised) => this.raise(raised),
@@ -98,6 +101,50 @@ export class HoverEditorManager {
   /** 命令：把当前笔记以钉住的悬浮窗打开 */
   openPinned(file: TFile): void {
     void this.open(file, file.path, file.path, undefined, true);
+  }
+
+  /**
+   * 把某一栏拖到所有悬浮窗之外：在松手位置新建一个钉住的小窗，
+   * 直接接管该 leaf，滚动位置与撤销历史都保留（不重新打开文件）。
+   */
+  tearOut(leaf: WorkspaceLeaf, x: number, y: number): void {
+    const file = (leaf.view as unknown as { file?: TFile }).file;
+    if (!file) return;
+    // 先同步摘下来：drop 之后紧接着的 dragend 才能判断它已离开源窗口
+    detachItem(leaf);
+    void this.openExisting(file, leaf, { left: x, right: x, top: y, bottom: y });
+  }
+
+  private async openExisting(
+    file: TFile,
+    leaf: WorkspaceLeaf,
+    anchor: HoverRect,
+  ): Promise<void> {
+    await this.trimWindows();
+    const window = new HoverWindow(
+      this.host,
+      {
+        file,
+        linkText: file.path,
+        sourcePath: file.path,
+        anchor,
+        pinned: true,
+        existingLeaf: leaf,
+        zIndex: HoverEditorManager.BASE_Z + this.liveWindows().length,
+        index: this.windows.length,
+        onTearOut: (item, x, y) => this.tearOut(item, x, y),
+      },
+      (closed) => this.forget(closed),
+      (raised) => this.raise(raised),
+    );
+    this.windows.push(window);
+    this.applyStacking();
+    try {
+      await window.open();
+    } catch (error) {
+      console.error("[obplugin] 拖出悬浮窗失败", error);
+      await window.close();
+    }
   }
 
   closeUnpinned(): void {

@@ -45,6 +45,10 @@ export interface HoverWindowOptions {
   pinned: boolean;
   zIndex: number;
   index: number;
+  /** 直接接管一个已有 leaf（把分栏拖出来变成独立小窗），不再新建视图 */
+  existingLeaf?: WorkspaceLeaf;
+  /** 把某一栏拖到所有悬浮窗之外时的回调：由管理在落点新建小窗 */
+  onTearOut?: (leaf: WorkspaceLeaf, x: number, y: number) => void;
 }
 
 export class HoverWindow {
@@ -63,6 +67,8 @@ export class HoverWindow {
   private readonly pinButton: HTMLElement;
   private readonly navbarButton: HTMLElement;
   private readonly targetEl?: HTMLElement;
+  private readonly existingLeaf?: WorkspaceLeaf;
+  private readonly onTearOut?: (leaf: WorkspaceLeaf, x: number, y: number) => void;
   private readonly onClose: (window: HoverWindow) => void;
   private readonly onRaise: (window: HoverWindow) => void;
   private readonly disposers: Array<() => void> = [];
@@ -95,6 +101,8 @@ export class HoverWindow {
     this.linkText = options.linkText;
     this.settings = host.settings.hoverEditor;
     this.targetEl = options.targetEl;
+    this.existingLeaf = options.existingLeaf;
+    this.onTearOut = options.onTearOut;
     this.onClose = onClose;
     this.onRaise = onRaise;
     this.pinned = options.pinned;
@@ -226,6 +234,22 @@ export class HoverWindow {
     this.split = split;
     this.body.append(splitContainerEl(split));
 
+    // 从别的悬浮窗拖出来：直接接管已有 leaf，保留滚动位置与撤销历史
+    if (this.existingLeaf) {
+      this.leaf = this.existingLeaf;
+      detachItem(this.existingLeaf);
+      attachItem(split, 0, this.existingLeaf);
+      this.titleText.textContent =
+        this.existingLeaf.view?.getDisplayText?.() ?? this.file.basename;
+      this.installDragHandle(this.existingLeaf);
+      this.el.classList.add("is-ready");
+      this.doc.addEventListener("pointerdown", this.onDocumentPointerDown, true);
+      this.disposers.push(() =>
+        this.doc.removeEventListener("pointerdown", this.onDocumentPointerDown, true),
+      );
+      return;
+    }
+
     const leaf = createLeafQuietly(workspace, split);
     this.leaf = leaf;
 
@@ -250,7 +274,7 @@ export class HoverWindow {
 
     const view = leaf.view;
     this.titleText.textContent = view?.getDisplayText?.() ?? this.file.basename;
-    this.installDragHandle();
+    this.installDragHandle(leaf);
     this.el.classList.add("is-ready");
 
     if (this.settings.autoFocus) {
@@ -450,8 +474,8 @@ export class HoverWindow {
   }
 
   /**
-   * 接受从**另一个悬浮窗**拖来的 leaf：悬停到本窗口左 / 右 / 上 / 下边缘时高亮，
-   * 松手就把本窗口拆成两栏，两个小窗的笔记并排 / 上下显示，仍然保持浮动预览形态。
+   * 接受从**另一个悬浮窗**拖来的 leaf：预览细分到指针下那一栏的上下左右，
+   * 松手只拆那一栏，因此双栏 / 四宫格等组合都能继续叠。
    */
   private bindDropTarget(): void {
     // 半透明色块：模拟 Obsidian 原生分栏预览，只在目标悬浮窗内部出现
@@ -462,10 +486,12 @@ export class HoverWindow {
     const over = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
       if (!drag || drag.from === this || this.closed) return;
+      const target = this.leafAt(event.target);
+      if (!target) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-      this.showDropPreview(this.dropZoneOf(event));
+      this.showDropPreview(target, this.dropZoneOf(event, target));
     };
     const leave = (event: DragEvent): void => {
       const related = event.relatedTarget as Node | null;
@@ -475,41 +501,67 @@ export class HoverWindow {
     const drop = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
       if (!drag || drag.from === this || this.closed) return;
+      const target = this.leafAt(event.target);
+      if (!target) return;
       event.preventDefault();
       event.stopPropagation();
-      const zone = this.dropZoneOf(event);
+      const zone = this.dropZoneOf(event, target);
       this.hideDropPreview();
-      this.adoptLeaf(drag.leaf, zone);
+      this.adoptLeaf(drag.leaf, target, zone);
     };
+    // 拖到所有悬浮窗之外：按原生方式停靠回主区域（主界面不会出现预览阴影）
+    const documentDrop = (event: DragEvent): void => {
+      const drag = HoverWindow.dragging;
+      if (!drag || drag.from !== this || this.closed) return;
+      const target = event.target as Element | null;
+      if (target?.closest(".obplugin-hover-window")) return;
+      event.preventDefault();
+      this.onTearOut?.(drag.leaf, event.clientX, event.clientY);
+    };
+
     // 捕获阶段拦下，避免被 CodeMirror 当成拖入文本处理
     this.el.addEventListener("dragover", over, true);
     this.el.addEventListener("dragleave", leave, true);
     this.el.addEventListener("drop", drop, true);
+    this.doc.addEventListener("drop", documentDrop, true);
     this.disposers.push(() => {
       this.el.removeEventListener("dragover", over, true);
       this.el.removeEventListener("dragleave", leave, true);
       this.el.removeEventListener("drop", drop, true);
+      this.doc.removeEventListener("drop", documentDrop, true);
     });
   }
 
-  /** 按落点把预览块铺在即将分出的那一半上，视觉上对齐原生分栏预览 */
-  private showDropPreview(zone: string): void {
-    const rect = this.body.getBoundingClientRect();
+  /** 指针落在窗口内哪一栏（leaf）上 */
+  private leafAt(target: EventTarget | null): WorkspaceLeaf | null {
+    const element = target as Element | null;
+    if (!element) return null;
+    const leaves = [...(this.leaf ? [this.leaf] : []), ...this.extraLeaves];
+    for (const leaf of leaves) {
+      if (leaf.view.containerEl.contains(element)) return leaf;
+    }
+    return null;
+  }
+
+  /** 按目标栏的矩形把预览块铺在即将分出的那一半上 */
+  private showDropPreview(leaf: WorkspaceLeaf, zone: string): void {
+    const bodyRect = this.body.getBoundingClientRect();
+    const rect = leaf.view.containerEl.getBoundingClientRect();
     const pad = 6;
     const gap = 4;
     const halfWidth = (rect.width - pad * 2 - gap) / 2;
     const halfHeight = (rect.height - pad * 2 - gap) / 2;
-    let left = pad;
-    let top = pad;
+    let left = rect.left - bodyRect.left + pad;
+    let top = rect.top - bodyRect.top + pad;
     let width = rect.width - pad * 2;
     let height = rect.height - pad * 2;
 
     if (zone === "left" || zone === "right") {
       width = halfWidth;
-      if (zone === "right") left = pad + halfWidth + gap;
+      if (zone === "right") left += halfWidth + gap;
     } else {
       height = halfHeight;
-      if (zone === "bottom") top = pad + halfHeight + gap;
+      if (zone === "bottom") top += halfHeight + gap;
     }
 
     Object.assign(this.dropPreview.style, {
@@ -525,20 +577,23 @@ export class HoverWindow {
     this.dropPreview.classList.remove("is-visible");
   }
 
-  private dropZoneOf(event: DragEvent): "left" | "right" | "top" | "bottom" {
-    const rect = this.body.getBoundingClientRect();
+  private dropZoneOf(
+    event: DragEvent,
+    leaf: WorkspaceLeaf,
+  ): "left" | "right" | "top" | "bottom" {
+    const rect = leaf.view.containerEl.getBoundingClientRect();
     const x = (event.clientX - rect.left) / Math.max(1, rect.width);
     const y = (event.clientY - rect.top) / Math.max(1, rect.height);
     if (Math.abs(x - 0.5) > Math.abs(y - 0.5)) return x < 0.5 ? "left" : "right";
     return y < 0.5 ? "top" : "bottom";
   }
 
-  /** 将拖来的 leaf 并入本窗口：在游离 split 下再插一层 split，两栏都是真实视图 */
-  private adoptLeaf(leaf: WorkspaceLeaf, zone: string): void {
-    const split = this.split;
-    const ownLeaf = this.leaf;
-    if (!split || !ownLeaf || leaf === ownLeaf) return;
-
+  /** 只拆指针下那一栏：目标 leaf 换成一层新的 split，实现任意嵌套组合 */
+  private adoptLeaf(dragged: WorkspaceLeaf, target: WorkspaceLeaf, zone: string): void {
+    if (!this.split || dragged === target) return;
+    const parent = leafParentOf(target) as WorkspaceSplit | null;
+    if (!parent) return;
+    const index = (parent as unknown as { children?: unknown[] }).children?.indexOf(target);
     const sideBySide = zone === "left" || zone === "right";
     // Obsidian 的命名方向：vertical = 左右（flex-row），horizontal = 上下
     const nested = createDetachedSplit(
@@ -547,30 +602,37 @@ export class HoverWindow {
     );
     const draggedFirst = zone === "left" || zone === "top";
 
-    detachItem(leaf);
-    detachItem(ownLeaf);
-    attachItem(nested, 0, draggedFirst ? leaf : ownLeaf);
-    attachItem(nested, 1, draggedFirst ? ownLeaf : leaf);
-    attachItem(split, 0, nested);
-    this.extraLeaves.push(leaf);
+    detachItem(dragged);
+    detachItem(target);
+    attachItem(nested, 0, draggedFirst ? dragged : target);
+    attachItem(nested, 1, draggedFirst ? target : dragged);
+    attachItem(parent, typeof index === "number" && index >= 0 ? index : 0, nested);
+
+    if (!this.extraLeaves.includes(dragged)) this.extraLeaves.push(dragged);
+    this.installDragHandle(dragged);
+  }
+
+  /** leaf 的内容 DOM 是否还挂在本窗口的游离 split 下 */
+  private isLeafInside(leaf: WorkspaceLeaf): boolean {
+    return !!this.split && splitContainerEl(this.split).contains(leaf.view.containerEl);
   }
 
   /**
    * 给原生 view-header 补一个可拖拽图标：Obsidian 1.6 起去掉了这个图标，
    * 原版 Hover Editor 也是补回它，才能把悬浮窗里的 leaf 拖进主区域分屏 / 停靠。
    */
-  private installDragHandle(): void {
-    const leaf = this.leaf;
-    if (!leaf) return;
+  private installDragHandle(leaf: WorkspaceLeaf): void {
     const header = leaf.view.containerEl.querySelector<HTMLElement>(".view-header");
-    if (!header || header.querySelector(".obplugin-hover-drag")) return;
+    if (!header) return;
+    // 别的窗口并进来时沿用旧手柄会绑着旧的窗口实例，这里重建一次
+    header.querySelector(".obplugin-hover-drag")?.remove();
 
     const handle = this.doc.createElement("div");
     handle.className = "clickable-icon view-header-icon obplugin-hover-drag";
     handle.draggable = true;
     const view = leaf.view as unknown as { getIcon?: () => string; getDisplayText?: () => string };
     setIcon(handle, view.getIcon?.() ?? "file");
-    attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠");
+    attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠，拖出窗口可停靠回主区域");
     handle.addEventListener("dragstart", (event) => {
       HoverWindow.dragging = { leaf, from: this };
       if (event.dataTransfer) {
@@ -586,26 +648,28 @@ export class HoverWindow {
     });
     handle.addEventListener("dragend", () => {
       HoverWindow.dragging = null;
-      this.finishDockIfMoved();
+      this.finishDockIfMoved(leaf);
     });
     header.prepend(handle);
   }
 
-  /** 拖拽结束后检查 leaf 是否已被工作区或别的悬浮窗接管；是则只拆掉外壳 */
-  private finishDockIfMoved(): void {
-    const leaf = this.leaf;
-    const split = this.split;
-    if (this.closed || !leaf || !split) return;
-    if (leafParentOf(leaf) === split) return;
-    for (const extra of this.extraLeaves) {
-      try {
-        extra.detach();
-      } catch (error) {
-        console.warn("[obplugin] 关闭悬浮编辑器分栏 leaf 失败", error);
-      }
+  /** 拖拽结束后检查这一栏是否已被工作区或别的悬浮窗接管 */
+  private finishDockIfMoved(leaf: WorkspaceLeaf): void {
+    if (this.closed || !this.split || this.isLeafInside(leaf)) return;
+    if (leaf !== this.leaf) {
+      this.extraLeaves = this.extraLeaves.filter((item) => item !== leaf);
+      return;
     }
-    this.extraLeaves = [];
-    this.disposeChrome(split);
+    // 主视图被拖走：若还有并入的栏，提升一栏继续显示，否则整个窗口收掉
+    const next = this.extraLeaves.shift();
+    if (!next) {
+      this.disposeChrome(this.split);
+      return;
+    }
+    this.leaf = next;
+    const text = next.view.getDisplayText?.() ?? "";
+    this.titleText.textContent = text;
+    attachTooltip(this.titleText, text);
   }
 
   /** 拆掉窗口与游离 split；leaf 已交给工作区时不要 detach */
