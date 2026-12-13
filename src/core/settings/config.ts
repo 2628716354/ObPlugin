@@ -31,6 +31,7 @@ import {
   normalizeConverterIds,
   type ConverterId,
 } from "../../features/any-to-md/converters";
+import { normalizeDeleteOption, type DeleteOption } from "../../features/clean-images/core";
 import {
   DEFAULT_PDF_SETTINGS,
   normalizePdfSettings,
@@ -41,7 +42,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 26;
+export const SETTINGS_SCHEMA_VERSION = 27;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -146,6 +147,20 @@ export interface ObPluginSettings {
   anyToMd: AnyToMdModuleSettings;
   /** 「表格增强」模块的全局默认（schema 25；单表覆盖写在表格下方的注释里） */
   tablePlus: TablePlusModuleSettings;
+  /** 「清理附件」模块的配置（schema 27） */
+  cleanImages: CleanImagesModuleSettings;
+}
+
+/** 清理未引用附件的删除去向与排除规则（schema 27） */
+export interface CleanImagesModuleSettings {
+  /** 删除去向：Obsidian 回收站 / 系统回收站 / 永久删除 */
+  deleteOption: DeleteOption;
+  /** 排除目录，逗号或换行分隔（Vault 内相对路径） */
+  excludedFolders: string;
+  /** 排除目录时是否连子目录一起排除 */
+  excludeSubfolders: boolean;
+  /** 删除完成后是否弹窗列出被删文件 */
+  logsModal: boolean;
 }
 
 export interface TablePlusModuleSettings {
@@ -202,6 +217,12 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     threeLine: false,
     stickyHeader: true,
     freezeFirstColumn: false,
+  },
+  cleanImages: {
+    deleteOption: "obsidian-trash",
+    excludedFolders: "",
+    excludeSubfolders: false,
+    logsModal: true,
   },
   exportModule: {
     folder: "",
@@ -493,6 +514,19 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     styleSettings: styleSettings(data.styleSettings),
     anyToMd: anyToMdSettings(data.anyToMd),
     tablePlus: tablePlusSettings(data.tablePlus),
+    cleanImages: cleanImagesSettings(data.cleanImages),
+  };
+}
+
+/** 清理附件：缺字段回落到默认值（schema 27 新增，老 data.json 无需显式迁移） */
+function cleanImagesSettings(value: unknown): CleanImagesModuleSettings {
+  const data = record(value);
+  const defaults = DEFAULT_SETTINGS.cleanImages;
+  return {
+    deleteOption: normalizeDeleteOption(data.deleteOption),
+    excludedFolders: string(data.excludedFolders, defaults.excludedFolders),
+    excludeSubfolders: bool(data.excludeSubfolders, defaults.excludeSubfolders),
+    logsModal: bool(data.logsModal, defaults.logsModal),
   };
 }
 

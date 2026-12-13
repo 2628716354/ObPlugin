@@ -6,6 +6,7 @@
  */
 import { SortableList } from "../../ui/sortable-list";
 import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
+import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
 import { createFeatureState, type FeatureState } from "./features";
 import { createLlmState, type LlmState } from "./llm";
@@ -22,6 +23,7 @@ export type SettingsState = AlpineScope &
   RuntimeState &
   AnyToMdState &
   TablePlusState &
+  CleanImagesState &
   FeatureState & {
     init(): void;
   };
@@ -36,6 +38,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createRuntimeState(ctx),
     ...createAnyToMdState(ctx),
     ...createTablePlusState(ctx),
+    ...createCleanImagesState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {

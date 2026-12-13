@@ -341,6 +341,42 @@ describe("normalizeSettings", () => {
       threshold: 7,
     });
   });
+
+  it("清理附件：默认进 Obsidian 回收站、不排除目录、删完弹清单", () => {
+    expect(normalizeSettings(null).cleanImages).toEqual({
+      deleteOption: "obsidian-trash",
+      excludedFolders: "",
+      excludeSubfolders: false,
+      logsModal: true,
+    });
+  });
+
+  it("清理附件：删除去向非法值回落，开关与文本逐项校验", () => {
+    expect(
+      normalizeSettings({ cleanImages: { deleteOption: "permanent" } }).cleanImages.deleteOption,
+    ).toBe("permanent");
+    expect(
+      normalizeSettings({ cleanImages: { deleteOption: "rm -rf" } }).cleanImages.deleteOption,
+    ).toBe("obsidian-trash");
+
+    const saved = normalizeSettings({
+      cleanImages: {
+        excludedFolders: "素材\nattachments",
+        excludeSubfolders: "yes",
+        logsModal: false,
+      },
+    });
+    expect(saved.cleanImages).toEqual({
+      deleteOption: "obsidian-trash",
+      excludedFolders: "素材\nattachments",
+      excludeSubfolders: false,
+      logsModal: false,
+    });
+    // 每次返回独立对象，不共享默认引用
+    const fresh = normalizeSettings(null);
+    fresh.cleanImages.excludedFolders = "被改过";
+    expect(normalizeSettings(null).cleanImages.excludedFolders).toBe("");
+  });
 });
 
 describe("orderFeatures", () => {
