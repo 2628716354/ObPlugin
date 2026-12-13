@@ -10,6 +10,7 @@
 import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { confirmAction } from "../../../core/ui/confirm-modal";
+import { createSearchInput } from "../../../core/ui/search-input";
 import {
   buildTrashViewNodes,
   countTrashNodes,
@@ -90,33 +91,19 @@ export class TrashExplorerView extends ItemView {
     const toolbar = doc.createElement("div");
     toolbar.className = "obplugin-trash-toolbar";
 
-    const searchWrap = doc.createElement("div");
-    searchWrap.className = "obplugin-trash-search-wrap";
-    const searchIcon = doc.createElement("span");
-    searchIcon.className = "obplugin-trash-search-icon";
-    setIcon(searchIcon, "search");
-    const input = doc.createElement("input");
-    input.type = "search";
-    input.className = "obplugin-trash-search";
-    input.placeholder = "按名称筛选…";
-    input.spellcheck = false;
-    input.addEventListener("input", () => {
-      this.query = input.value;
-      this.renderList();
+    const search = createSearchInput({
+      doc,
+      placeholder: "按名称筛选…",
+      onInput: (value) => {
+        this.query = value;
+        this.renderList();
+      },
     });
-    input.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      input.value = "";
-      this.query = "";
-      this.renderList();
-    });
-    searchWrap.append(searchIcon, input);
 
     toolbar.append(
-      searchWrap,
+      search.el,
       this.iconButton("refresh-cw", "刷新", () => void this.refresh()),
-      this.iconButton("trash-2", "清空回收站", () => this.confirmEmpty()),
+      this.iconButton("trash-2", "清空回收站", () => this.confirmEmpty(), true),
     );
 
     this.statusEl = doc.createElement("div");
@@ -129,8 +116,13 @@ export class TrashExplorerView extends ItemView {
     this.contentEl.append(container);
   }
 
-  private iconButton(icon: string, label: string, onClick: () => void): HTMLElement {
-    return this.itemButton(icon, label, false, onClick, "obplugin-trash-btn");
+  private iconButton(
+    icon: string,
+    label: string,
+    onClick: () => void,
+    danger = false,
+  ): HTMLElement {
+    return this.itemButton(icon, label, danger, onClick, "obplugin-trash-btn");
   }
 
   private itemButton(

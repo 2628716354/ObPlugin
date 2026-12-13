@@ -12,6 +12,7 @@ import {
   type IconChoice,
 } from "../icons";
 import { attachTooltip } from "../ui/tooltip";
+import { createSearchInput } from "../ui/search-input";
 
 export class IconPickerModal extends Modal {
   private readonly choices: IconChoice[];
@@ -34,11 +35,20 @@ export class IconPickerModal extends Modal {
     const root = this.contentEl.createDiv({ cls: "obplugin-icon-picker" });
     // 搜索框与「恢复默认」固定在顶部，只有下面的图标网格滚动
     const head = root.createDiv({ cls: "obplugin-icon-head" });
-    const search = head.createEl("input", {
-      cls: "obplugin-input",
-      attr: { type: "text", placeholder: "搜索图标名，例如 message、file、palette" },
+    const search = createSearchInput({
+      doc: head.ownerDocument,
+      placeholder: "搜索图标名，例如 message、file、palette",
+      className: "obplugin-icon-search",
+      onInput: (value) => this.renderGrid(value),
+      onSubmit: () => {
+        const first = filterIconChoices(this.choices, search.getValue(), 1)[0];
+        if (!first) return;
+        this.onPick(first.id);
+        this.close();
+      },
     });
-    attachTooltip(search, "按名字过滤；回车直接选中第一个");
+    attachTooltip(search.input, "按名字过滤；回车直接选中第一个");
+    head.append(search.el);
     search.focus();
 
     const restore = head.createEl("button", {
@@ -53,21 +63,7 @@ export class IconPickerModal extends Modal {
     });
 
     this.gridEl = root.createDiv({ cls: "obplugin-icon-grid" });
-
-    const apply = (): void => this.renderGrid(search.value);
-    search.addEventListener("input", apply);
-    search.addEventListener("keydown", (event) => {
-      // 中文输入法选字时的回车不算确认
-      if (event.isComposing || event.keyCode === 229) return;
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      const first = filterIconChoices(this.choices, search.value, 1)[0];
-      if (!first) return;
-      this.onPick(first.id);
-      this.close();
-    });
-
-    apply();
+    this.renderGrid(search.getValue());
   }
 
   onClose(): void {

@@ -17,6 +17,7 @@ import { SettingType } from "../core/types";
 import type { SettingValues, StyleIssue, StyleSection, StyleSetting } from "../core/types";
 import type { StyleScheme } from "../core/schemes";
 import { hideTooltip } from "../../../core/ui/tooltip";
+import { createSearchInput } from "../../../core/ui/search-input";
 import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
@@ -254,16 +255,17 @@ export class StyleSettingsPanel {
       event.preventDefault();
       new StyleSettingsExportModal(this.host.app, "All settings", this.host.store.values).open();
     });
-    toolbar.addSearch((search) => {
-      search.setPlaceholder(label("Search settings"));
-      search.setValue(this.filterText);
-      search.onChange(
-        debounce((value: string) => {
-          this.filterText = value;
-          this.renderBody();
-        }, 250, true),
-      );
+    const search = createSearchInput({
+      doc: toolbar.controlEl.ownerDocument,
+      placeholder: label("Search settings"),
+      value: this.filterText,
+      className: "obplugin-settings-search",
+      onInput: debounce((value: string) => {
+        this.filterText = value;
+        this.renderBody();
+      }, 250, true),
     });
+    toolbar.controlEl.append(search.el);
   }
 
   /**

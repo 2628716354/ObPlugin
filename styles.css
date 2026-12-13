@@ -790,9 +790,15 @@
   gap: var(--size-4-2);
 }
 
-.obplugin-icon-head .obplugin-input {
+.obplugin-icon-head .obplugin-input,
+.obplugin-icon-head .obplugin-search {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.obplugin-settings-search {
+  width: 220px;
+  min-width: 160px;
 }
 
 .obplugin-icon-grid {
@@ -1411,8 +1417,13 @@
   transform: scale(0.92);
 }
 
+.obplugin-chat-icon-btn.is-danger {
+  color: var(--text-error);
+}
+
 .obplugin-chat-icon-btn.is-danger:hover {
   color: var(--text-error);
+  background: var(--background-modifier-error);
 }
 
 .obplugin-chat-messages {
@@ -4362,17 +4373,34 @@ body.tp-resizing {
   display: none !important;
 }
 
-.obplugin-toc-search-input {
+.obplugin-toc-search .obplugin-search {
   flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
+}
+
+.obplugin-toc-search .obplugin-search input.obplugin-search-input {
   height: 24px;
-  padding: 0 6px;
+  padding: 0 24px;
   font-size: 0.75rem;
-  color: var(--text-normal);
-  background: var(--background-primary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s, 4px);
+}
+
+.obplugin-toc-search .obplugin-search-icon {
+  left: 7px;
+}
+
+.obplugin-toc-search .obplugin-search-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.obplugin-toc-search .obplugin-search-clear {
+  right: 1px;
+  width: 20px;
+  height: 20px;
+}
+
+.obplugin-toc-search .obplugin-search-clear svg {
+  width: 12px;
+  height: 12px;
 }
 
 .obplugin-toc-search-count {
@@ -4492,47 +4520,94 @@ body.tp-resizing {
   font-size: var(--nav-item-size);
 }
 
+/* 通用搜索框组件（core/ui/search-input.ts）：
+   图标绝对定位 + 输入框固定左右内边距，避免主题给 input[type=search] 加的原生清除按钮 / padding 把文字压到图标上 */
+.obplugin-search {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.obplugin-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 10px;
+  display: flex;
+  color: var(--search-icon-color, var(--text-faint));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.obplugin-search-icon svg {
+  width: var(--search-icon-size, 14px);
+  height: var(--search-icon-size, 14px);
+}
+
+.obplugin-search input.obplugin-search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 30px 0 32px;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  background-color: var(--background-modifier-form-field);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.obplugin-search input.obplugin-search-input::placeholder {
+  color: var(--text-faint);
+}
+
+.obplugin-search input.obplugin-search-input:focus {
+  border-color: var(--interactive-accent);
+  outline: none;
+}
+
+.obplugin-search .obplugin-search-clear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-faint);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+  transform: translateY(-50%);
+}
+
+.obplugin-search-clear:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.obplugin-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 空输入时隐藏清空按钮，但不影响输入框右侧内边距 */
+.obplugin-search.is-empty .obplugin-search-clear {
+  visibility: hidden;
+}
+
 .obplugin-trash-toolbar {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.obplugin-trash-search-wrap {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
-.obplugin-trash-search-icon {
-  position: absolute;
-  top: 50%;
-  left: 8px;
-  display: flex;
-  transform: translateY(-50%);
-  color: var(--search-icon-color, var(--text-faint));
-  pointer-events: none;
-}
-
-.obplugin-trash-search-icon svg {
-  width: var(--search-icon-size, 14px);
-  height: var(--search-icon-size, 14px);
-}
-
-.obplugin-trash-search {
-  width: 100%;
-  height: 32px;
-  padding: 0 10px 0 30px;
-  font-size: var(--font-ui-small);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background-color: var(--background-modifier-form-field);
-  color: var(--text-normal);
-}
-
-.obplugin-trash-search:focus {
-  border-color: var(--interactive-accent);
-  outline: none;
+.obplugin-trash-toolbar .obplugin-search {
+  flex: 1 1 auto;
 }
 
 .obplugin-trash-btn,
@@ -4558,9 +4633,16 @@ body.tp-resizing {
   background: var(--background-modifier-hover);
 }
 
+/* 危险操作（永久删除 / 清空 / 删除会话）图标常驻红色，不用悬停才提示 */
+.obplugin-trash-action.is-danger,
+.obplugin-trash-btn.is-danger {
+  color: var(--text-error);
+}
+
 .obplugin-trash-action.is-danger:hover,
 .obplugin-trash-btn.is-danger:hover {
   color: var(--text-error);
+  background: var(--background-modifier-error);
 }
 
 .obplugin-trash-btn svg,

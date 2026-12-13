@@ -15,6 +15,7 @@
 import { MarkdownView, Notice, setIcon } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { attachTooltip } from "../../core/ui/tooltip";
+import { createSearchInput, type SearchInputHandle } from "../../core/ui/search-input";
 import {
   activeIndexAt,
   buildOutline,
@@ -55,6 +56,7 @@ export class FloatingTocPanel {
   private readonly searchBar: HTMLElement;
   private readonly searchInput: HTMLInputElement;
   private readonly searchCount: HTMLElement;
+  private searchHandle: SearchInputHandle | null = null;
 
   private items: HTMLElement[] = [];
   private outline: TocHeading[] = [];
@@ -113,23 +115,27 @@ export class FloatingTocPanel {
     this.searchBar.className = "obplugin-toc-search";
     this.searchBar.hidden = true;
 
-    this.searchInput = doc.createElement("input");
-    this.searchInput.type = "text";
-    this.searchInput.className = "obplugin-toc-search-input";
-    this.searchInput.placeholder = "搜索标题";
-    this.searchInput.spellcheck = false;
-
     this.searchCount = doc.createElement("span");
     this.searchCount.className = "obplugin-toc-search-count";
+
+    const search = createSearchInput({
+      doc,
+      placeholder: "搜索标题",
+      className: "obplugin-toc-search-box",
+      onInput: () => this.runSearch(),
+      onEscape: () => this.closeSearch(),
+      onSubmit: () => this.submitSearch(),
+    });
+    this.searchHandle = search;
+    this.searchInput = search.input;
 
     this.list = doc.createElement("div");
     this.list.className = "obplugin-toc-list";
     this.list.setAttribute("role", "tree");
 
-    this.searchBar.append(this.searchInput, this.searchCount);
+    this.searchBar.append(search.el, this.searchCount);
     this.root.append(this.toolbar, this.searchBar, this.list);
     this.list.addEventListener("click", this.onListClick);
-    this.searchInput.addEventListener("input", this.onSearchInput);
     this.searchInput.addEventListener("keydown", this.onSearchKeydown);
     this.root.addEventListener("mouseenter", this.onPointerEnter);
     this.root.addEventListener("mouseleave", this.onPointerLeave);
@@ -236,7 +242,7 @@ export class FloatingTocPanel {
     this.searchOpen = true;
     this.searchBar.hidden = false;
     this.root.classList.add("is-searching");
-    this.searchInput.value = seed;
+    this.searchHandle?.setValue(seed);
     this.applyCollapsed();
     this.searchInput.focus();
     if (seed) {
@@ -279,7 +285,6 @@ export class FloatingTocPanel {
     if (this.hoverTimer && win) win.clearTimeout(this.hoverTimer);
     this.hoverTimer = 0;
     this.list.removeEventListener("click", this.onListClick);
-    this.searchInput.removeEventListener("input", this.onSearchInput);
     this.searchInput.removeEventListener("keydown", this.onSearchKeydown);
     this.root.removeEventListener("mouseenter", this.onPointerEnter);
     this.root.removeEventListener("mouseleave", this.onPointerLeave);
@@ -847,27 +852,9 @@ export class FloatingTocPanel {
 
   /* ------------------------------------------------------------ 搜索 */
 
-  private readonly onSearchInput = (): void => {
-    this.runSearch();
-  };
-
   private readonly onSearchKeydown = (event: KeyboardEvent): void => {
     // 中文输入法候选未确认时不要抢键（Safari 的 compositionend 也可能晚于 Enter）
     if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      this.closeSearch();
-      return;
-    }
-    if (event.key === "Enter") {
-      event.preventDefault();
-      if (this.matchCursor >= 0) {
-        const index = this.matches[this.matchCursor];
-        this.closeSearch();
-        this.jump(index);
-      }
-      return;
-    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
       this.moveMatch(1);
@@ -878,6 +865,14 @@ export class FloatingTocPanel {
       this.moveMatch(-1);
     }
   };
+
+  /** 回车：跳到当前命中项（搜索框组件负责 Enter / Esc，这里只管跳转） */
+  private submitSearch(): void {
+    if (this.matchCursor < 0) return;
+    const index = this.matches[this.matchCursor];
+    this.closeSearch();
+    this.jump(index);
+  }
 
   private runSearch(): void {
     this.matches = searchIndices(this.outline, this.searchInput.value);
@@ -909,7 +904,7 @@ export class FloatingTocPanel {
     this.searchOpen = false;
     this.searchBar.hidden = true;
     this.root.classList.remove("is-searching");
-    this.searchInput.value = "";
+    this.searchHandle?.setValue("");
     this.matches = [];
     this.matchCursor = -1;
     this.refreshSearchText();

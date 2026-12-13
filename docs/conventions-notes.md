@@ -109,4 +109,11 @@
 - **刷新时机**：Obsidian 删除笔记后不会通知 `.trash` 的模型，必须监听 `vault.on("delete")` 并刷新已打开的视图；视图自己的恢复 / 删除 / 清空操作完成后也重新扫一遍，避免父子节点计数与磁盘不一致。监听用 `scope.cleanup(() => vault.offref(ref))` 回收，停用功能时 `detachLeavesOfType` 关掉侧边栏。
 - **搜索匹配完整路径 + 文件夹保留**：文件夹本身不命中、但后代命中时仍要显示文件夹（否则用户搜文件名看不到入口）；搜索大小写不敏感。
 
+## 搜索框与危险操作图标（2026-12-13）
+
+- **不要手写搜索框，统一用 `core/ui/search-input.ts` 的 `createSearchInput`**：之前回收站视图自己拼「绝对定位放大镜 + input」，结果文字压在图标上——根因是 Obsidian / 主题对 `input[type='search']` 有 `padding` 规则（`input[type=...]` 选择器比单个 class 优先级高），把我们的 `padding-left` 顶掉了。组件统一用 `type="text"`（不会出现原生清除按钮），CSS 选择器写成 `.obplugin-search input.obplugin-search-input` 把优先级提到主题规则之上，图标与文字各自留固定内边距。
+- **程序化改搜索词要走 `setValue(value)`**：组件靠内部 `is-empty` 类控制清空按钮显隐；直接写 `input.value` 会让「有文字但清空按钮仍隐藏」这类状态不同步（悬浮大纲用首字符直接开搜索时就踩过）。
+- **Esc / Enter 的归属**：组件默认 Esc=清空、Enter=`onSubmit`；需要「Esc 关闭整条搜索栏」时传 `onEscape`，不要在组件外再监听同样的键（会触发两次）。
+- **危险操作（永久删除 / 清空 / 删除会话）图标常驻红色**：用 `.is-danger` 时基态就 `color: var(--text-error)`，悬停加深背景（`--background-modifier-error`）；不要只在 `:hover` 里变红——用户扫一眼列表时根本看不到红色提示。新增图标按钮时把 `danger` 传进 `itemButton` / `createIconButton`，不要手写颜色。
+
 
