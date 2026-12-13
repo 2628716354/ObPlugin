@@ -219,8 +219,8 @@ describe("EPUB 子笔记收集", () => {
 describe("EPUB 递归成书", () => {
   it("递归全部层级、循环链接去重、笔记嵌入作为章节而不是缺失图片", async () => {
     const contents: Record<string, string> = {
-      "A.md": "# A\n\n见 [[B]] 与 ![[C]]",
-      "B.md": "# B\n\n回到 [[A]]",
+      "A.md": "# A\n\n## A小节\n\n见 [[B#小节]]、[[#A小节]] 与 ![[C]]",
+      "B.md": "# B\n\n## 小节\n\n回到 [[A]]",
       "C.md": "# C\n\n只有正文",
     };
     const { app } = makeApp(contents, { A: "A.md", B: "B.md", C: "C.md" });
@@ -237,5 +237,10 @@ describe("EPUB 递归成书", () => {
 
     const chapter1 = new TextDecoder().decode(files["OEBPS/text/chapter-1.xhtml"]);
     expect(chapter1).not.toContain("图片缺失");
+    // 跨章链接落到 B 的小节锚点；同章链接落到自己的标题锚点
+    expect(chapter1).toContain('href="chapter-2.xhtml#ch2-h2"');
+    expect(chapter1).toContain('href="#ch1-h2"');
+    const chapter2 = new TextDecoder().decode(files["OEBPS/text/chapter-2.xhtml"]);
+    expect(chapter2).toContain('href="chapter-1.xhtml"');
   });
 });

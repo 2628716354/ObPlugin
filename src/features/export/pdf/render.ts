@@ -5,7 +5,7 @@
  * 不读写文件；打印成 PDF 见 pdf/export.ts。
  */
 import type { Root } from "mdast";
-import type { ResolvedInlineImage } from "../render/image";
+import { imageDataUri } from "../render/image";
 import { createHtmlRenderer } from "../render/html";
 import { escapeHtml } from "../render/types";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
@@ -32,7 +32,7 @@ export async function renderBlocks(
     onMissing: (report) => missing.push(report),
   };
   const renderer = createHtmlRenderer({
-    imageSrc: dataUri,
+    imageSrc: imageDataUri,
     missingClass: "pdf-missing",
     underlineClass: "pdf-underline",
     centerClass: "pdf-center",
@@ -70,13 +70,6 @@ export function buildHtmlDocument(
 }
 
 /* ============================ 图片地址 ============================ */
-
-/** PDF 把图片内嵌成 data URI（Chromium 能渲染全部已识别格式，含 WebP/SVG） */
-function dataUri(image: ResolvedInlineImage): string {
-  const fmt = String(image.meta.format);
-  const mime = fmt === "svg" ? "svg+xml" : fmt === "jpg" ? "jpeg" : fmt;
-  return `data:image/${mime};base64,${Buffer.from(image.bytes).toString("base64")}`;
-}
 
 /* ============================ 样式 ============================ */
 

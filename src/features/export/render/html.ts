@@ -19,6 +19,10 @@ export interface HtmlRendererConfig {
   centerClass: string;
   /** 自定义标题标签（EPUB 需要插入锚点 id 并登记目录），默认 <hN> */
   heading?: (depth: number, content: string) => string;
+  /** 可点击链接（HTML / EPUB）；不传则链接退化为下划线文字（PDF / DOCX） */
+  link?: (href: string, content: string) => string;
+  /** 原样输出 HTML（调用方负责消毒，如 HTML 导出）；不传则只取可见文本 */
+  rawHtml?: (raw: string) => string;
 }
 
 /** wiki 语法 |300 / |300x200 的显式尺寸，其余交给 CSS max-width */
@@ -91,6 +95,17 @@ export function createHtmlRenderer(config: HtmlRendererConfig): Renderer<string,
     image: (image) =>
       `<img src="${config.imageSrc(image)}"${imageSizeAttrs(image.ref)} alt="${escapeHtml(image.ref.displayName)}" />`,
     missing: (label) => `<span class="${config.missingClass}">${escapeHtml(label)}</span>`,
+    ...(config.link
+      ? {
+          link: (href: string, content: string[], _format: InlineFormat) =>
+            `<a href="${escapeHtml(href)}">${content.join("")}</a>`,
+        }
+      : {}),
+    ...(config.rawHtml
+      ? {
+          rawHtml: (raw: string) => config.rawHtml!(raw),
+        }
+      : {}),
 
     /* ---------- 块级 ---------- */
     heading: (depth, inline) => [
@@ -120,5 +135,10 @@ export function createHtmlRenderer(config: HtmlRendererConfig): Renderer<string,
     },
     table: (rows, view) => [renderHtmlTable(rows, view)],
     fallbackText: (text) => [`<p>${escapeHtml(text)}</p>`],
+    ...(config.rawHtml
+      ? {
+          rawBlock: (raw: string) => [config.rawHtml!(raw)],
+        }
+      : {}),
   };
 }

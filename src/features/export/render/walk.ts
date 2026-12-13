@@ -42,6 +42,11 @@ export interface WalkContext {
   accept?: (meta: ImageMeta) => boolean;
   /** 图片缺失/格式不可用时上报（DOCX 用于导出后提示，PDF 可不传） */
   onMissing?: (report: MissingImageReport) => void;
+  /**
+   * 把链接解析成可点击地址；返回 null / 不传都按纯文字处理。
+   * HTML / EPUB 会用它把 `[[笔记#小节]]` 换成章内锚点或跨章链接。
+   */
+  resolveLink?: (url: string) => string | null;
   /** 内部使用：收集脚注定义，walkRoot 末尾统一渲染。外部无需设置。 */
   _footnotes?: CollectedFootnote[];
   /** 内部使用：列表序号计数器，保证同篇文档内每个 list 有唯一 id。外部无需设置。 */
@@ -60,6 +65,10 @@ export interface InlineEmitter<TInline> {
   lineBreak(): TInline;
   image(image: ResolvedInlineImage): TInline;
   missing(label: string): TInline;
+  /** 可选：把链接渲染成可点击元素；不实现则退化为下划线文字 */
+  link?(href: string, content: TInline[], format: InlineFormat): TInline;
+  /** 可选：原样输出行内 HTML（HTML 导出用，调用方已消毒） */
+  rawHtml?(raw: string): TInline;
 }
 
 export async function walkInline<TInline>(
@@ -90,10 +99,17 @@ export async function walkInline<TInline>(
       case "delete":
         out.push(...(await walkInline(node.children ?? [], ctx, emitter, { ...format, strike: true })));
         break;
-      case "link":
-        // 只保留文字与下划线样式，不生成可点击链接，保证两种格式兼容
-        out.push(...(await walkInline(node.children ?? [], ctx, emitter, { ...format, underline: true })));
+      case "link": {
+        // 显示文字照旧保留下划线；有 resolveLink + link 发射器时才生成真正可点击的链接
+        const content = await walkInline(node.children ?? [], ctx, emitter, { ...format, underline: true });
+        const href = node.url ? ctx.resolveLink?.(String(node.url)) : null;
+        if (href && emitter.link) {
+          out.push(emitter.link(href, content, format));
+        } else {
+          out.push(...content);
+        }
         break;
+      }
       case "inlineCode":
         out.push(emitter.inlineCode(node.value ?? "", format));
         break;
@@ -134,10 +150,14 @@ export async function walkInline<TInline>(
         break;
       }
       case "html": {
-        // 行内 HTML 多为 <span>/<br> 之类：<br> 转成换行，其余标签取可见文本（没有就什么也不产出）
+        // 行内 HTML 多为 <span>/<br> 之类：<br> 转成换行，HTML 导出时原样保留，其余取可见文本
         const raw = String(node.value ?? "").trim();
         if (/^<br\s*\/?>$/i.test(raw)) {
           out.push(emitter.lineBreak());
+          break;
+        }
+        if (emitter.rawHtml) {
+          out.push(emitter.rawHtml(raw));
           break;
         }
         const text = htmlToText(raw);
@@ -217,6 +237,8 @@ export interface BlockEmitter<TBlock, TInline> {
   list(items: ListItemModel<TBlock>[], meta: ListMeta): TBlock[];
   table(rows: TableRowModel<TInline>[], view?: import("../../table-plus/core/style").TableViewModel): TBlock[];
   fallbackText(text: string): TBlock[];
+  /** 可选：原样输出块级 HTML（HTML 导出用，调用方已消毒） */
+  rawBlock?(html: string): TBlock[];
 }
 
 export interface Renderer<TBlock, TInline>
@@ -377,9 +399,14 @@ export async function walkBlocks<TBlock, TInline>(
         case "definition":
           break;
         case "html": {
-          // 块级 HTML（<div> / <details> / <table> 手写…）直接跳过会让整块内容消失，
-          // 这里剥离标签保留可见文本
-          const text = htmlToText(String(node.value ?? ""));
+          // 块级 HTML（<div> / <details> / <table> 手写…）直接跳过会让整块内容消失；
+          // HTML 导出原样保留（调用方消毒），其余后端剥离标签保留可见文本
+          const raw = String(node.value ?? "");
+          if (renderer.rawBlock) {
+            out.push(...renderer.rawBlock(raw));
+            break;
+          }
+          const text = htmlToText(raw);
           if (text) out.push(...renderer.fallbackText(text));
           break;
         }

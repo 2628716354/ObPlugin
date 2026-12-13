@@ -60,6 +60,15 @@ const FORMAT_PREVIEW_CSS: Record<ExportFormat, string> = {
 .obplugin-pdf-page th { background: #f6f6f6; }
 .obplugin-pdf-page a { color: #7c5cff; text-decoration: none; }
 `,
+  // 网页观感：无衬线、强调色链接、浅色表头，接近导出的单文件 HTML
+  html: `
+.obplugin-pdf-page { font-family: -apple-system, "Segoe UI", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 12pt; line-height: 1.75; color: #1f2328; }
+.obplugin-pdf-page h1, .obplugin-pdf-page h2 { border-bottom: 1px solid #d8dee4; padding-bottom: 0.25em; }
+.obplugin-pdf-page a { color: #0969da; text-decoration: none; }
+.obplugin-pdf-page th { background: #f6f8fa; }
+.obplugin-pdf-page code { background: #f6f8fa; border-radius: 4px; padding: 0.1em 0.3em; }
+.obplugin-pdf-page pre { background: #f6f8fa; padding: 12px 14px; border-radius: 6px; }
+`,
 };
 
 const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
@@ -68,13 +77,14 @@ const SCOPE_ITEMS: Array<{ value: PdfExportScope; label: string }> = [
   { value: "folder", label: "文件夹内全部笔记" },
 ];
 
-/** 导出格式：三种格式共用一个出口，切格式后下方参数随之变化 */
-export type ExportFormat = "pdf" | "docx" | "epub";
+/** 导出格式：四种格式共用一个出口，切格式后下方参数随之变化 */
+export type ExportFormat = "pdf" | "docx" | "epub" | "html";
 
 const FORMAT_ITEMS: Array<{ value: ExportFormat; label: string }> = [
   { value: "pdf", label: "PDF" },
   { value: "docx", label: "DOCX（Word）" },
   { value: "epub", label: "EPUB（电子书）" },
+  { value: "html", label: "HTML（单文件）" },
 ];
 
 export interface PdfExportModalOptions {
@@ -263,18 +273,18 @@ export class PdfExportModal extends Modal {
   private applyPreviewStyle(): void {
     if (!this.styleEl) return;
     const extra = FORMAT_PREVIEW_CSS[this.format];
-    // EPUB 是流式排版，不要纸的白底（外层投影另由 is-epub 类去掉）
-    const background = this.format === "epub" ? "transparent" : "#fff";
+    // EPUB / HTML 是流式排版，不要纸的白底（外层投影另由 is-epub 类去掉）
+    const background = this.format === "epub" || this.format === "html" ? "transparent" : "#fff";
     this.styleEl.textContent = `${PDF_CSS}\n${extra}\n.obplugin-pdf-page { background: ${background}; }`;
-    this.hostEl?.classList.toggle("is-epub", this.format === "epub");
+    this.hostEl?.classList.toggle("is-epub", this.format === "epub" || this.format === "html");
   }
 
   /** 纸张宽度与页边距直接按毫米画，改参数立刻生效（不用重新渲染正文） */
   private applyGeometry(): void {
     if (!this.page) return;
 
-    if (this.format === "epub") {
-      // 电子书没有纸张概念：按阅读器宽度自适应，留出正文边距
+    if (this.format === "epub" || this.format === "html") {
+      // 电子书 / 网页没有纸张概念：按阅读宽度自适应，留出正文边距
       this.page.style.width = "min(100%, 760px)";
       this.page.style.padding = "28px 32px";
       return;
@@ -335,6 +345,7 @@ export class PdfExportModal extends Modal {
   private describePreview(): string {
     if (this.format === "docx") return "DOCX 近似预览（Word 排版以导出结果为准）";
     if (this.format === "epub") return "EPUB 近似预览（阅读器排版以导出结果为准）";
+    if (this.format === "html") return "HTML 单文件近似预览（浏览器排版以导出结果为准）";
     return this.exportScope === "folder" ? "文件夹：预览仅显示当前笔记" : "当前笔记";
   }
 
@@ -489,12 +500,20 @@ export class PdfExportModal extends Modal {
     };
   }
 
-  /** DOCX / EPUB：没有排版参数，只说明各自的打包行为 */
+  /** DOCX / EPUB / HTML：没有排版参数，只说明各自的打包行为 */
   private buildTextFormatSections(side: HTMLElement): void {
     if (this.format === "epub") {
       side.createEl("div", {
         cls: "obplugin-pdf-export-help",
-        text: "EPUB 会递归收录 [[笔记]] / ![[笔记]] / [文字](笔记.md) 链接到的子笔记，合并成一本书：图片内嵌、标题生成全书目录。",
+        text: "EPUB 会递归收录 [[笔记]] / ![[笔记]] / [文字](笔记.md) 链接到的子笔记，合并成一本书：图片内嵌、标题生成全书目录、笔记之间的链接可互相跳转。",
+      });
+      return;
+    }
+
+    if (this.format === "html") {
+      side.createEl("div", {
+        cls: "obplugin-pdf-export-help",
+        text: "HTML 单文件会把正文、图片、CSS 全部打包进一个 .html，可直接用浏览器打开或分享；图片转 data URI，[[#标题]] 变成页内跳转。",
       });
       return;
     }

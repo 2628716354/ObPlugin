@@ -1,5 +1,5 @@
 /**
- * 「导出」功能：把当前笔记导出为 DOCX / PDF / EPUB，PDF 另有排版预览、
+ * 「导出」功能：把当前笔记导出为 DOCX / PDF / EPUB / HTML（单文件），PDF 另有排版预览、
  * 合并导出（含链接到的子笔记）与整文件夹批量导出。
  *
  * 命令注册、导出流水线与设置卡片都收敛在这里；共享的保存/更新逻辑在 core。
@@ -13,6 +13,7 @@ import { parseMarkdown } from "./markdown/parse";
 import { degradeNoteEmbeds, expandNoteEmbeds } from "./markdown/note-embed";
 import { buildDocument } from "./docx/builder";
 import { buildEpub } from "./epub/build";
+import { buildSingleFileHtml } from "./html/build";
 import { resolveNoteFile } from "./epub/links";
 import { ImageResolver } from "./images/resolve";
 import { renderPdf } from "./pdf/export";
@@ -75,6 +76,17 @@ function register(plugin: FeatureHost): FeatureRegistration {
         return true;
       },
     }),
+
+    plugin.addCommand({
+      id: "export-current-note-as-html",
+      name: "导出当前笔记为 HTML（单文件）",
+      checkCallback: (checking: boolean) => {
+        const file = openFile();
+        if (!file) return false;
+        if (!checking) openExportDialog(plugin, file, "html");
+        return true;
+      },
+    }),
   ];
 
   return {
@@ -122,7 +134,50 @@ function exportNoteAsEpub(plugin: FeatureHost, file: TFile): Promise<boolean> {
   });
 }
 
-/** 打开导出弹窗：预览 + 格式（PDF / DOCX / EPUB）+ PDF 排版参数与导出范围 */
+/** 导出当前笔记为 HTML（单文件：图片与样式全部内联） */
+function exportNoteAsHtml(plugin: FeatureHost, file: TFile): Promise<boolean> {
+  const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
+  const meta = htmlMetaOf(file, frontmatter);
+  return exportWithNotices(plugin, file, {
+    label: "HTML",
+    extension: "html",
+    filterName: "HTML 网页",
+    title: "导出为 HTML（单文件）",
+    render: async (tree, resolver) => {
+      const markdown = await plugin.app.vault.cachedRead(file);
+      const html = await buildSingleFileHtml(plugin.app, file, tree, resolver, {
+        meta,
+        table: { markdown, defaults: plugin.settings.tablePlus },
+      });
+      return { bytes: new TextEncoder().encode(html.html), missing: html.missing };
+    },
+  });
+}
+
+/** 从 front matter 取 HTML 文档元数据（title 用笔记名，其余留空则省略标签） */
+function htmlMetaOf(
+  file: TFile,
+  frontmatter?: Record<string, unknown>,
+): import("./html/build").HtmlDocumentMeta {
+  const pick = (keys: string[]): string | undefined => {
+    for (const key of keys) {
+      const value = frontmatter?.[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+      if (Array.isArray(value) && value.length > 0) {
+        return value.filter((item) => typeof item === "string").join(", ");
+      }
+    }
+    return undefined;
+  };
+  return {
+    title: file.basename,
+    author: pick(["author", "authors"]),
+    description: pick(["description", "summary"]),
+    cover: pick(["cover", "image"]),
+  };
+}
+
+/** 打开导出弹窗：预览 + 格式（PDF / DOCX / EPUB / HTML）+ PDF 排版参数与导出范围 */
 function openExportDialog(plugin: FeatureHost, file: TFile, format: ExportFormat): void {
   const frontmatter = plugin.app.metadataCache.getFileCache(file)?.frontmatter;
 
@@ -147,6 +202,7 @@ function openExportDialog(plugin: FeatureHost, file: TFile, format: ExportFormat
         onExport: ({ format: chosen, scope }) => {
           if (chosen === "docx") return exportNote(plugin, file);
           if (chosen === "epub") return exportNoteAsEpub(plugin, file);
+          if (chosen === "html") return exportNoteAsHtml(plugin, file);
           if (scope === "merged") return exportMergedPdf(plugin, file);
           if (scope === "folder") {
             // 文件夹批量会再弹一个选择器，先把预览关掉再走

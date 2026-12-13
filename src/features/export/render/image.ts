@@ -20,6 +20,13 @@ export interface InlineImageLookup {
   reason?: string;
 }
 
+/** 图片字节 → data URI（PDF / HTML 单文件共用；SVG 与 jpg 的 mime 需要特判） */
+export function imageDataUri(image: ResolvedInlineImage): string {
+  const format = String(image.meta.format);
+  const mime = format === "svg" ? "svg+xml" : format === "jpg" ? "jpeg" : format;
+  return `data:image/${mime};base64,${Buffer.from(image.bytes).toString("base64")}`;
+}
+
 export async function resolveInlineImage(
   node: MdNode,
   resolver: ImageResolver,

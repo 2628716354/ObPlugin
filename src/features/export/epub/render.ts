@@ -8,6 +8,7 @@ import type { Root } from "mdast";
 import type { ImageMeta } from "../images/meta";
 import type { ImageResolver } from "../images/resolve";
 import { createHtmlRenderer } from "../render/html";
+import { buildHeadingAnchors, type HeadingAnchorPlan } from "../render/anchors";
 import type { ResolvedInlineImage } from "../render/image";
 import { htmlToText } from "../render/types";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
@@ -61,6 +62,10 @@ export interface ChapterRenderOptions {
   idPrefix: string;
   /** 原始 Markdown 与表格全局默认：启用 table-plus 增强 */
   table?: { markdown: string; defaults: import("../../table-plus/export-meta").TablePlusDefaults };
+  /** 标题锚点计划（跨章链接需要提前知道其他章的锚点）；不传则按 idPrefix 顺序生成 */
+  anchors?: HeadingAnchorPlan;
+  /** 内部链接解析：返回 `chapter-2.xhtml#id` 这类相对地址，null 表示退回纯文字 */
+  resolveLink?: (url: string) => string | null;
 }
 
 /** 渲染一个章节：返回 body HTML、本章图片资源、标题锚点与缺失图片报告 */
@@ -90,19 +95,22 @@ export async function renderEpubChapter(
     return `../${fileName}`;
   };
 
+  const anchors = options.anchors ?? buildHeadingAnchors(root, { prefix: options.idPrefix });
   const renderer = createHtmlRenderer({
     imageSrc,
     missingClass: "epub-missing",
     underlineClass: "epub-underline",
     centerClass: "epub-center",
-    // EPUB 标题要带锚点 id，并顺手登记目录（标签取纯文本）
+    // 标题锚点取自预生成的计划：跨章链接在渲染前就能拿到目标 id
     heading: (depth, content) => {
+      const id = anchors.ids[headingSeq] ?? `${options.idPrefix}-h${headingSeq + 1}`;
       headingSeq += 1;
-      const id = `${options.idPrefix}-h${headingSeq}`;
       const html = `<h${depth} id="${id}">${content}</h${depth}>`;
-      headings.push({ depth, label: htmlToText(html), id });
+      headings.push({ depth, label: htmlToText(content), id });
       return html;
     },
+    // 阅读器支持可点击链接；解析不了的内部链接退回文字
+    link: (href, content) => `<a href="${href}">${content}</a>`,
   });
 
   const ctx: WalkContext = {
@@ -112,6 +120,7 @@ export async function renderEpubChapter(
     // EPUB 阅读器对 WebP/BMP 支持不可靠，交给共享层按「缺失」统一处理
     accept: (meta) => EPUB_IMAGE_FORMATS.has(meta.format),
     onMissing: (report) => missing.push(report),
+    resolveLink: options.resolveLink,
   };
 
   const blocks = await walkRoot<string, string>(root, ctx, renderer);

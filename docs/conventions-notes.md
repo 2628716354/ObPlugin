@@ -116,4 +116,14 @@
 - **Esc / Enter 的归属**：组件默认 Esc=清空、Enter=`onSubmit`；需要「Esc 关闭整条搜索栏」时传 `onEscape`，不要在组件外再监听同样的键（会触发两次）。
 - **危险操作（永久删除 / 清空 / 删除会话）图标常驻红色**：用 `.is-danger` 时基态就 `color: var(--text-error)`，悬停加深背景（`--background-modifier-error`）；不要只在 `:hover` 里变红——用户扫一眼列表时根本看不到红色提示。新增图标按钮时把 `danger` 传进 `itemButton` / `createIconButton`，不要手写颜色。
 
+## 导出：吸收 obsidian-webpage-export 的经验（2026-12-13）
+
+- **标题锚点必须「先规划、后消费」**：`render/anchors.ts` 在渲染前从 mdast 预生成有序 id 与「标题文字 → id」映射；渲染时按标题出现顺序直接取 `plan.ids[i]`，不要再用渲染出的 HTML 文本重算 id。原因有两个：链接可能出现在目标标题之前（等渲染到标题时已经晚了），以及 `htmlToText` 与预生成的纯文本提取在强调 / 行内代码上可能不完全一致；用「顺序消费」两者永远不会错位。同名标题追加 `_1/_2`，`byText` 只记第一次出现（与 Obsidian 跳转一致）。
+- **EPUB 跨章链接要两遍**：`build.ts` 先把所有章节解析完、生成各章锚点，再渲染正文。`[[其他笔记#小节]]` → `chapter-N.xhtml#锚点`，`[[#小节]]` → `#锚点`；章节都在 `OEBPS/text/` 下，跨章只写文件名（不要写 `text/chapter-N.xhtml`，否则相对当前章会变成 `text/text/...`）。找不到目标 / 标题时返回 null，让渲染层退回纯文字，绝不能生成坏链接。
+- **单文件 HTML 的三层资源兜底**：① Markdown 图片语法由渲染层直接转 data URI；② 手写 HTML 在 HTML 导出时原样保留（先消毒），渲染后由 `inlineHtmlAssets` 扫 `src` / `poster` / `url(...)` 再内联；③ 读不到的资源记进 `missing` 一并提示。只做第 ① 层会漏掉手写 `<img>` 与 `<style>` 里的字体图片。
+- **原始 HTML 必须消毒**：导出的 .html 是会被浏览器直接执行的静态文件，`<script>`、`on*`、`javascript:` 都要在 `sanitizeRawHtml` 里剥掉；PDF / DOCX / EPUB 不启用 rawBlock，仍走「剥标签取文字」，避免把脚本内容印进文档。
+- **单文件里跨笔记链接降级**：只有「本篇标题锚点」能变成链接；`[[其他笔记]]` / `[x](其他.md)` 保持文字（单文件没有第二页可跳），不要生成 `note.html` 这类不存在的相对地址。
+- **不要照搬整套站点前端**：文件树 / 大纲 / 主题切换 / MiniSearch 需要数万行前端代码与独立资源目录，与「单文件、双击即开」的目标冲突；确定要做多页站点时再单独评估。
+
+
 
