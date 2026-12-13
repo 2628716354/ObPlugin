@@ -4040,7 +4040,8 @@ body.tp-resizing {
 .obplugin-toc-toolbar {
   display: none;
   position: absolute;
-  top: -30px;
+  /* 底边与列表顶边贴齐：从面板往上移到图标时不会中途脱离 :hover 导致面板收起 */
+  top: -24px;
   left: 0;
   align-items: center;
   height: 24px;
@@ -4211,7 +4212,8 @@ body.tp-resizing {
 }
 
 .obplugin-toc-text {
-  flex: 1 1 auto;
+  /* 不撑满整行：让 H 角标紧跟在标题文字后面 */
+  flex: 0 1 auto;
   min-width: 0;
   margin-left: var(--obplugin-toc-indent);
   padding: 2px 4px;
@@ -4228,14 +4230,15 @@ body.tp-resizing {
   pointer-events: auto;
 }
 
-/* 右侧 H1~H6 级别角标 */
+/* 右侧 H1~H6 级别角标：小一号，紧挨标题文字 */
 .obplugin-toc-badge {
   display: none;
   flex: 0 0 auto;
-  margin-left: 6px;
-  padding: 0 3px;
-  font-size: 0.58rem;
-  line-height: 1.6;
+  margin-left: 4px;
+  padding: 0 2px;
+  font-size: 0.52rem;
+  line-height: 1.5;
+  letter-spacing: 0;
   color: var(--text-faint);
   border: 1px solid var(--background-modifier-border);
   border-radius: 3px;
