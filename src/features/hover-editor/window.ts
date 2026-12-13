@@ -34,10 +34,15 @@ import {
 } from "./internal";
 
 /** 文档头拖拽手柄当前绑定的回调，换绑时先摘掉旧监听（元素本身保留） */
-const dragHandleHandlers = new WeakMap<
-  HTMLElement,
-  { start: (event: DragEvent) => void; end: () => void }
->();
+const dragHandleHandlers = new WeakMap<HTMLElement, { start: (event: DragEvent) => void }>();
+/** 窗口根元素 → 窗口实例：拖拽时按 leaf 当前所在的 DOM 反查归属窗口 */
+const windowOwners = new WeakMap<HTMLElement, HoverWindow>();
+
+/** 按 leaf 内容 DOM 所在的窗口根节点反查窗口实例 */
+function ownerWindowOf(leaf: WorkspaceLeaf): HoverWindow | null {
+  const el = leaf.view.containerEl.closest(".obplugin-hover-window");
+  return el instanceof HTMLElement ? windowOwners.get(el) ?? null : null;
+}
 
 export interface HoverWindowOptions {
   file: TFile;
@@ -159,6 +164,7 @@ export class HoverWindow {
     this.el.append(title, this.body);
     this.createResizeHandles();
     this.doc.body.append(this.el);
+    windowOwners.set(this.el, this);
     this.position(options);
 
     this.onPointerEnter = this.onPointerEnter.bind(this);
@@ -535,18 +541,28 @@ export class HoverWindow {
       this.onTearOut?.(drag.leaf, event.clientX, event.clientY);
     };
 
+    // dragend 挂在文档上：手柄可能刚换绑/被移走，靠源元素自己派发不可靠
+    const documentDragEnd = (): void => {
+      const drag = HoverWindow.dragging;
+      if (!drag || drag.from !== this) return;
+      HoverWindow.dragging = null;
+      this.finishDockIfMoved(drag.leaf);
+    };
+
     // 捕获阶段拦下，避免被 CodeMirror 当成拖入文本处理
     this.el.addEventListener("dragover", over, true);
     this.el.addEventListener("dragleave", leave, true);
     this.el.addEventListener("drop", drop, true);
     this.doc.addEventListener("dragover", documentOver, true);
     this.doc.addEventListener("drop", documentDrop, true);
+    this.doc.addEventListener("dragend", documentDragEnd, true);
     this.disposers.push(() => {
       this.el.removeEventListener("dragover", over, true);
       this.el.removeEventListener("dragleave", leave, true);
       this.el.removeEventListener("drop", drop, true);
       this.doc.removeEventListener("dragover", documentOver, true);
       this.doc.removeEventListener("drop", documentDrop, true);
+      this.doc.removeEventListener("dragend", documentDragEnd, true);
     });
   }
 
@@ -656,16 +672,15 @@ export class HoverWindow {
       header.prepend(handle);
     }
     const previous = dragHandleHandlers.get(handle);
-    if (previous) {
-      handle.removeEventListener("dragstart", previous.start);
-      handle.removeEventListener("dragend", previous.end);
-    }
+    if (previous) handle.removeEventListener("dragstart", previous.start);
 
     const view = leaf.view as unknown as { getIcon?: () => string; getDisplayText?: () => string };
     setIcon(handle, view.getIcon?.() ?? "file");
     attachTooltip(handle, "拖到另一个悬浮窗的边缘拆分停靠，拖出窗口会拆成新的悬浮窗");
     const start = (event: DragEvent): void => {
-      HoverWindow.dragging = { leaf, from: this };
+      // 按 leaf 当前所在的 DOM 反查归属窗口：手柄可能刚随分栏换了宿主
+      const owner = ownerWindowOf(leaf) ?? this;
+      HoverWindow.dragging = { leaf, from: owner };
       if (event.dataTransfer) {
         event.dataTransfer.effectAllowed = "move";
         // 只写自定义类型：Obsidian 不会把它当标签拖拽，CodeMirror 也不会插入文本
@@ -677,13 +692,8 @@ export class HoverWindow {
       // 不调用 workspace.onDragLeaf：那会让主界面画出分栏预览阴影
       event.stopPropagation();
     };
-    const end = (): void => {
-      HoverWindow.dragging = null;
-      this.finishDockIfMoved(leaf);
-    };
     handle.addEventListener("dragstart", start);
-    handle.addEventListener("dragend", end);
-    dragHandleHandlers.set(handle, { start, end });
+    dragHandleHandlers.set(handle, { start });
   }
 
   /** 拖拽结束之后再换绑手柄：drop 阶段就改绑会把 dragend 交给新窗口，原窗口收不掉 */
@@ -720,6 +730,7 @@ export class HoverWindow {
     for (const dispose of this.disposers.splice(0)) dispose();
     splitContainerEl(split).remove();
     this.el.remove();
+    windowOwners.delete(this.el);
     this.onClose(this);
   }
 
