@@ -9,6 +9,7 @@ import type { FeatureModule } from "../feature";
 import { attachTooltip, enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import { capabilitySummary } from "../capabilities";
 import { orderFeatures } from "./config";
+import { categoryOf } from "./categories";
 import { FeatureScope } from "../host/scope";
 import { createSettingsState } from "./state";
 import { buildTemplate } from "./template";
@@ -42,6 +43,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
       orderedFeatures.map((feature) => ({
         id: feature.id,
         name: feature.name,
+        category: categoryOf(feature.id),
         html: feature.settingsCard(),
       })),
     );

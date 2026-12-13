@@ -11,6 +11,49 @@
   padding-bottom: var(--size-4-6);
 }
 
+/* 功能分类标签页：滚动时吸顶，方便随时切换 */
+.obplugin-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-1);
+  padding: var(--size-4-1);
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.obplugin-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  padding: var(--size-4-1) var(--size-4-3);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.obplugin-tab:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-tab[data-active="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.obplugin-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
 /* 卡片 */
 .obplugin-hero {
   display: flex;

@@ -8,6 +8,7 @@
  * CSP 构建不支持任意 JS 表达式，模板里只绑定状态字段与组件方法。
  */
 import { GITEE_REPO_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../config";
+import { FEATURE_CATEGORIES } from "./categories";
 
 /** 设置面板中的一个功能块 */
 export interface FeatureCard {
@@ -15,6 +16,8 @@ export interface FeatureCard {
   name: string;
   /** settingsCard() 生成的卡片 HTML */
   html: string;
+  /** 所属分类 id（见 categories.ts） */
+  category: string;
 }
 
 /** 齿轮菜单里的功能项；sortLabel 用隐藏文本提供读屏名称，不触发 Obsidian tooltip */
@@ -114,13 +117,38 @@ function heroCard(): string {
   </div>`;
 }
 
-/** 功能模块通过 settingsCard() 贡献自己的卡片，按注册顺序拼接；停用整块隐藏 */
+/** 功能模块通过 settingsCard() 贡献自己的卡片；按分类拆成标签页，停用的整块隐藏 */
 export function buildTemplate(features: FeatureCard[]): string {
-  const cards = features
+  const groups = FEATURE_CATEGORIES.map((category) => ({
+    ...category,
+    cards: features.filter((feature) => feature.category === category.id),
+  })).filter((group) => group.cards.length > 0);
+
+  const tabs = groups
     .map(
-      (feature) => `
-  <div class="obplugin-feature-block" data-feature-id="${feature.id}" x-show="isFeatureOn('${feature.id}')">
+      (group) => `
+    <button
+      type="button"
+      role="tab"
+      class="obplugin-tab"
+      x-bind:data-active="isTab('${group.id}')"
+      x-on:click="selectTab('${group.id}')"
+    >${group.name}</button>`,
+    )
+    .join("");
+
+  const panels = groups
+    .map(
+      (group) => `
+  <div class="obplugin-tab-panel" role="tabpanel" data-category="${group.id}" x-show="isTab('${group.id}')">
+${group.cards
+  .map(
+    (feature) => `
+    <div class="obplugin-feature-block" data-feature-id="${feature.id}" x-show="isFeatureOn('${feature.id}')">
 ${feature.html}
+    </div>`,
+  )
+  .join("\n")}
   </div>`,
     )
     .join("\n");
@@ -128,7 +156,9 @@ ${feature.html}
   return `
 <div class="obplugin-root" x-data="obpluginSettings">
 ${heroCard()}
-${cards}
+  <div class="obplugin-tabs" role="tablist">${tabs}
+  </div>
+${panels}
 </div>
 `;
 }
