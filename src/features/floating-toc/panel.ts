@@ -59,9 +59,8 @@ export class FloatingTocPanel {
   private scrollTarget: HTMLElement | null = null;
   private rafId = 0;
   private reserveRaf = 0;
-  /** 跳转后的静默窗口：编辑器还在滚动，期间不改高亮，等落定后再同步一次 */
+  /** 跳转后的静默窗口：编辑器还在滚动，期间不改高亮 */
   private suppressSyncUntil = 0;
-  private syncTimer = 0;
   private searchOpen = false;
   /** 工具栏「折叠全部」图标当前是否处于全折叠态，避免每次重绘都重设 SVG */
   private collapseIconAll = false;
@@ -249,8 +248,6 @@ export class FloatingTocPanel {
     this.rafId = 0;
     if (this.reserveRaf && win) win.cancelAnimationFrame(this.reserveRaf);
     this.reserveRaf = 0;
-    if (this.syncTimer && win) win.clearTimeout(this.syncTimer);
-    this.syncTimer = 0;
     this.list.removeEventListener("click", this.onListClick);
     this.searchInput.removeEventListener("input", this.onSearchInput);
     this.searchInput.removeEventListener("keydown", this.onSearchKeydown);
@@ -483,8 +480,9 @@ export class FloatingTocPanel {
       return;
     }
     if (!Number.isFinite(line)) return;
-    // +1 行容差：跳转后标题贴着视口顶部时，getScroll() 往往仍停在上一行
-    const index = this.previewActiveIndex() ?? activeIndexAt(this.outline, line + 1);
+    // 不要加行容差：两个标题紧挨着时（H3 下一行就是 H4），+1 会把高亮推到下一个标题，
+    // 看起来就像光标停在上一行、大纲却选中了下一项
+    const index = this.previewActiveIndex() ?? activeIndexAt(this.outline, line);
     this.setActive(Math.max(0, index));
   }
 
@@ -614,13 +612,6 @@ export class FloatingTocPanel {
     // 若立刻同步会把刚点亮的高亮改回上一项（表现为第一次点没反应、再点一次才对）
     this.suppressSyncUntil = Date.now() + 320;
     this.setActive(index);
-    const win = this.root.ownerDocument.defaultView;
-    if (!win) return;
-    if (this.syncTimer) win.clearTimeout(this.syncTimer);
-    this.syncTimer = win.setTimeout(() => {
-      this.syncTimer = 0;
-      this.syncActive();
-    }, 340);
   }
 
   /* ------------------------------------------------------------ 搜索 */
