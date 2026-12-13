@@ -1,4 +1,5 @@
 import { featureCardHeader } from "../../core/settings/feature-card";
+import { settingRow } from "../../core/settings/setting-row";
 
 /** 「仓库快速切换」功能在设置面板中的卡片 */
 export function vaultSwitchCard(): string {
@@ -16,19 +17,19 @@ export function vaultSwitchCard(): string {
     ],
   })}
 
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">运行状态</span>
-      </div>
-      <span class="obplugin-row-value" x-text="vaultSwitchStatus"></span>
-    </div>
-
-    <div class="obplugin-field obplugin-field--row">
-      <div class="obplugin-card-head">
-        <span class="obplugin-row-title">手动切换</span>
-        <span class="obplugin-help" data-tip="1. 直接点击左下角的仓库名，在菜单里选择目标仓库&#10;2. 按住 Ctrl / Cmd 点击仍按 Obsidian 原生方式在新窗口打开">?</span>
-      </div>
-      <button class="obplugin-btn" type="button" x-on:click="openVaultSwitchPicker">选择仓库…</button>
-    </div>
+${settingRow({
+  title: "运行状态",
+  inline: true,
+  control: `<span class="obplugin-row-value" x-text="vaultSwitchStatus"></span>`,
+})}
+${settingRow({
+  title: "手动切换",
+  inline: true,
+  tip: [
+    "直接点击左下角的仓库名，在菜单里选择目标仓库",
+    "按住 Ctrl / Cmd 点击仍按 Obsidian 原生方式在新窗口打开",
+  ],
+  control: `<button class="obplugin-btn" type="button" x-on:click="openVaultSwitchPicker">选择仓库…</button>`,
+})}
   </div>`;
 }

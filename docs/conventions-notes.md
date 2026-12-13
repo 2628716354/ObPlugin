@@ -4,7 +4,7 @@
 > 维护规则：改对应功能代码的同一提交必须同步更新本文和 AGENTS.md 的摘要/索引；
 > 只改代码不改文档视为未完成。以下是原文，按主题归类。
 
-- **公共小工具只有一份实现，写之前先找**：异常文案 `core/errors.ts` 的 `errorMessage()`、日期格式化 `core/time.ts`、逐级建目录 `core/vault-fs.ts`、设置行模板 `core/settings/setting-row.ts` 的 `settingRow()` 与 `escapeAttr()`。2026-12-12 全项目审计时发现 `errorMessage` 被内联 20 处、日期格式化各写 8 份、建目录循环 4 份、设置行 HTML 手写十几处——新增同类逻辑时直接复用，不要复制粘贴
+- **公共小工具只有一份实现，写之前先找**：异常文案 `core/errors.ts` 的 `errorMessage()`、日期格式化 `core/time.ts`、体积文案 `core/format.ts` 的 `formatFileSize()`、二次确认 `core/ui/confirm-modal.ts` 的 `confirmAction()`、逐级建目录 `core/vault-fs.ts`、设置行模板 `core/settings/setting-row.ts` 的 `settingRow()` 与 `escapeAttr()`。2026-12-12 全项目审计时发现 `errorMessage` 被内联 20 处、日期格式化各写 8 份、建目录循环 4 份、设置行 HTML 手写十几处——新增同类逻辑时直接复用，不要复制粘贴。2026-12-14 复查又清掉 5 处：wiki 自带的 `ConfirmModal`、`explore` 里的 `formatDateTime` 副本、`formatBytes` / `formatSize`、`errorMessageOf`、vault-switch 手写设置行
 - **功能卡片的结构统一生成**：标题区 `featureCardHeader()`（`core/settings/feature-card.ts`），字段行 `settingRow()`；列表型区块（如运行时）用数据数组 + 渲染函数，不要为每个条目复制一段 HTML 再配一个一行转发方法
 - **不要改 `manifest.id`**（现在是 `obplugin`）：改了等于新插件，用户需重装、原设置失效；`id` 只能小写字母、数字、`-`
 - **浏览器支持策略 / 构建目标**：参考环境是 Obsidian 1.7+ / Electron 43（Chromium 150），桌面端按 Baseline 现成 API 直接用、**不加 polyfill**。`tsconfig` 用 `target ES2022` + `lib [DOM, ES2024]`、`esbuild.config.mjs` 用 `target es2022`（原 ES2020/es2018 会在类型检查阶段挡住 `toSorted` / `Promise.withResolvers` / `Error cause`）。代码已用这些现代 API；移动端 iOS 需 17.4+ 才支持 `Promise.withResolvers`，若要兼容更老移动端需单独 feature-detect，不要为了它整体降级 target。文本输入回车提交一律先判 `event.isComposing || event.keyCode === 229` 再执行（Safari 有 `compositionend` 早于确认 `Enter` 的事件顺序 bug，只判 `isComposing` 不够），否则中文选字时按回车会误保存 / 误发送。
@@ -105,7 +105,7 @@
 - **必须走 `vault.adapter`，不要用 Node `fs` / `node:path`**：`.trash` 是 Vault 内的隐藏目录，`adapter.exists / list / stat / mkdir / rename / remove / rmdir` 在桌面端与移动端行为一致；原插件还特意给 `basename` / `dirname` 写了无 Node 的兜底。我们直接在 `core.ts` 里用纯字符串切分（`normalizeSlashes` + 最后一个 `/`），连 `path` 依赖都不需要。
 - **恢复路径只能按 `.trash` 里的相对路径还原**：`.trash/Recipes/x.md → Recipes/x.md`。Obsidian 删除文件时会把它直接丢进 `.trash` 根（原目录信息丢失），所以恢复出来通常落在 Vault 根；这是宿主限制，不要为了「看起来更聪明」去猜原路径。恢复前必须 `adapter.exists(target)`，已存在就**拒绝而不是覆盖**（原插件行为），父目录用逐级 `mkdir` 兜底，最后 `adapter.rename`。
 - **列表要「文件夹先、文件后」并用 `Intl.Collator` 排序**：直接 `sort()` 会把 `Z` 排到 `a` 前面，和文件浏览器观感不一致。
-- **删除 / 清空一律走 `confirmAction`**：永久删除不可撤销；清空 `.trash` 用 `adapter.rmdir(TRASH_ROOT, true)`，目录不存在时静默跳过。视图之外还要有「清空回收站」命令（不要求先打开侧边栏）。
+- **删除 / 清空一律走 `confirmAction`**：永久删除不可撤销；清空 `.trash` 用 `adapter.rmdir(TRASH_ROOT, true)`，目录不存在时静默跳过。视图之外还要有「清空回收站」命令（不要求先打开侧边栏）。需要拿到确认结果时用 `onConfirm` / `onCancel` 自己包 Promise，**不要再写第二个 ConfirmModal**。
 - **刷新时机**：Obsidian 删除笔记后不会通知 `.trash` 的模型，必须监听 `vault.on("delete")` 并刷新已打开的视图；视图自己的恢复 / 删除 / 清空操作完成后也重新扫一遍，避免父子节点计数与磁盘不一致。监听用 `scope.cleanup(() => vault.offref(ref))` 回收，停用功能时 `detachLeavesOfType` 关掉侧边栏。
 - **搜索匹配完整路径 + 文件夹保留**：文件夹本身不命中、但后代命中时仍要显示文件夹（否则用户搜文件名看不到入口）；搜索大小写不敏感。
 

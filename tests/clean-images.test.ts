@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { formatFileSize } from "../src/core/format";
 import {
   collectReferencedPaths,
   computeUnused,
   extensionOf,
-  formatBytes,
   isAttachmentPath,
   isExcluded,
   isImagePath,
@@ -143,11 +143,11 @@ describe("删除去向与体积文案", () => {
   });
 
   it("体积按 1024 进制，0 与非法值显示 0 B", () => {
-    expect(formatBytes(0)).toBe("0 B");
-    expect(formatBytes(-1)).toBe("0 B");
-    expect(formatBytes(Number.NaN)).toBe("0 B");
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(2048)).toBe("2.0 KB");
-    expect(formatBytes(5 * 1024 * 1024)).toBe("5.0 MB");
+    expect(formatFileSize(0)).toBe("0 B");
+    expect(formatFileSize(-1)).toBe("0 B");
+    expect(formatFileSize(Number.NaN)).toBe("0 B");
+    expect(formatFileSize(512)).toBe("512 B");
+    expect(formatFileSize(2048)).toBe("2.0 KB");
+    expect(formatFileSize(5 * 1024 * 1024)).toBe("5.0 MB");
   });
 });

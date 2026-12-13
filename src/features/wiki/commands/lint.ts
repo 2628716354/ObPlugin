@@ -24,9 +24,7 @@ import {
   type LintPlanPage,
 } from "../logic/lint-agent";
 import { removeFrontmatterKeys } from "../logic/tags";
-import {
-  ConfirmModal,
-} from "../ui/modals";
+import { confirmAction } from "../../../core/ui/confirm-modal";
 import { runWikiTask } from "./task";
 
 import type { LlmChatView } from "../ui/llm-chat-view";
@@ -274,12 +272,12 @@ export function confirmLintDelete(host: LlmChatView, paths: string[]): Promise<b
     const preview = paths.slice(0, 12).map((path) => `• ${path}`).join("\n");
     const extra = paths.length > 12 ? `\n…等 ${paths.length} 个` : "";
     return new Promise((resolve) => {
-      new ConfirmModal(
-        host.app,
-        "确认删除页面",
-        `AI 计划删除以下 ${paths.length} 个页面：\n\n${preview}${extra}\n\n删除后无法从 Wiki 恢复。`,
-        () => resolve(true),
-        () => resolve(false),
-      ).open();
+      confirmAction(host.app, {
+        title: "确认删除页面",
+        message: `AI 计划删除以下 ${paths.length} 个页面：\n\n${preview}${extra}\n\n删除后无法从 Wiki 恢复。`,
+        cta: "删除",
+        onConfirm: () => resolve(true),
+        onCancel: () => resolve(false),
+      });
     });
   }

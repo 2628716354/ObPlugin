@@ -14,9 +14,14 @@ export interface ConfirmOptions {
   cancel?: string;
   /** 确认后执行；弹窗会先关闭 */
   onConfirm: () => void;
+  /** 取消 / Esc / 点遮罩关闭时执行；确认时不触发 */
+  onCancel?: () => void;
 }
 
 export class ConfirmModal extends Modal {
+  /** 已经点过确认：关闭时不再当成取消 */
+  private settled = false;
+
   constructor(
     app: App,
     private readonly options: ConfirmOptions,
@@ -45,6 +50,7 @@ export class ConfirmModal extends Modal {
       attr: { type: "button" },
     });
     confirm.addEventListener("click", () => {
+      this.settled = true;
       this.close();
       this.options.onConfirm();
     });
@@ -54,6 +60,7 @@ export class ConfirmModal extends Modal {
   }
 
   onClose(): void {
+    if (!this.settled) this.options.onCancel?.();
     this.contentEl.empty();
   }
 }

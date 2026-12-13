@@ -12,6 +12,7 @@
 import { ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
+import { confirmAction } from "../../../core/ui/confirm-modal";
 import type { LLMModuleSettings } from "../../../core/settings/config";
 import type { AcpSessionUpdate } from "../llm/acp/types";
 import {
@@ -64,7 +65,6 @@ import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
 import {
   BranchModal,
-  ConfirmModal,
   DiffModal,
   NoteSuggestModal,
   TextPromptModal,
@@ -1482,16 +1482,16 @@ export class LlmChatView extends ItemView {
       new Notice("当前没有会话");
       return;
     }
-    new ConfirmModal(
-      this.app,
-      "删除会话",
-      `确定删除「${session.title}」？该操作不可撤销。`,
-      () => {
+    confirmAction(this.app, {
+      title: "删除会话",
+      message: `确定删除「${session.title}」？该操作不可撤销。`,
+      cta: "删除",
+      onConfirm: () => {
         this.store.remove(session.id);
         this.renderAll();
         void this.saveSessions();
       },
-    ).open();
+    });
   }
 
   private forkSession(): void {

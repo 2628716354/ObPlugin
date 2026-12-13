@@ -1,5 +1,5 @@
 /**
- * 回收站浏览器的纯逻辑层：路径换算、大小 / 数量格式化、搜索过滤。
+ * 回收站浏览器的纯逻辑层：路径换算、文件夹摘要、搜索过滤。
  *
  * 不依赖 obsidian / DOM，可直接单测；视图只负责把这里的结果映射成 DOM。
  * 回收站固定是 Vault 根目录下的 `.trash`（Obsidian「移到 Obsidian 回收站」的落点），
@@ -42,19 +42,6 @@ export function restorePathOf(path: string): string {
   if (!clean || clean === TRASH_ROOT) return "";
   const prefix = `${TRASH_ROOT}/`;
   return clean.startsWith(prefix) ? clean.slice(prefix.length) : clean;
-}
-
-/** 字节数 → 人类可读（1024 进制，单位与小数位和原插件一致） */
-export function formatSize(bytes: number): string {
-  const size = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
-  const units = [
-    { size: 0, name: "B", digits: 0 },
-    { size: 1024, name: "KB", digits: 1 },
-    { size: 1024 ** 2, name: "MB", digits: 1 },
-    { size: 1024 ** 3, name: "GB", digits: 1 },
-  ];
-  const best = units.reduce((current, unit) => (size >= unit.size ? unit : current), units[0]);
-  return `${(size / (best.size || 1)).toFixed(best.digits)} ${best.name}`;
 }
 
 /** 文件夹摘要：直接子项里的文件 / 文件夹数量 */

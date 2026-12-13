@@ -11,11 +11,11 @@
 import { Modal, Notice, TFile, type App } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { errorMessage } from "../../core/errors";
+import { formatFileSize } from "../../core/format";
 import { confirmAction } from "../../core/ui/confirm-modal";
 import {
   collectReferencedPaths,
   computeUnused,
-  formatBytes,
   normalizeDeleteOption,
   parseExcludedFolders,
   type CandidateFile,
@@ -120,7 +120,7 @@ async function runDelete(
 
   if (result.deleted.length > 0) {
     new Notice(
-      `已清理 ${result.deleted.length} 个未引用的${label}（${formatBytes(result.bytes)} · ${optionLabel(option)}）`,
+      `已清理 ${result.deleted.length} 个未引用的${label}（${formatFileSize(result.bytes)} · ${optionLabel(option)}）`,
       8000,
     );
   } else {
@@ -140,13 +140,13 @@ async function runDelete(
   if (result.deleted.length > 0 && settings?.logsModal !== false) {
     const lines = result.deleted
       .slice(0, LOG_LIMIT)
-      .map((file) => `${file.path}（${formatBytes(file.stat?.size ?? 0)}）`);
+      .map((file) => `${file.path}（${formatFileSize(file.stat?.size ?? 0)}）`);
     if (result.deleted.length > LOG_LIMIT) {
       lines.push(`…另有 ${result.deleted.length - LOG_LIMIT} 个未列出`);
     }
     new CleanLogModal(
       plugin.app,
-      `已删除 ${result.deleted.length} 个未引用的${label}（${formatBytes(result.bytes)}）`,
+      `已删除 ${result.deleted.length} 个未引用的${label}（${formatFileSize(result.bytes)}）`,
       lines,
     ).open();
   }
@@ -186,7 +186,7 @@ async function clean(plugin: FeatureHost, kind: CleanKind): Promise<void> {
   }
 
   const bytes = targets.reduce((sum, file) => sum + (file.stat?.size ?? 0), 0);
-  const summary = `共 ${targets.length} 个${label}，合计 ${formatBytes(bytes)}`;
+  const summary = `共 ${targets.length} 个${label}，合计 ${formatFileSize(bytes)}`;
 
   if (option === "permanent") {
     confirmAction(plugin.app, {

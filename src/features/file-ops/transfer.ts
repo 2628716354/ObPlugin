@@ -3,6 +3,7 @@
  * Vault 外的读字节写进来；同名自动加 (1)、(2)，不覆盖已有文件。
  */
 import type { App, TAbstractFile } from "obsidian";
+import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
 import { ensureParentFolder } from "../../core/vault-fs";
 import { fileNameOf, joinVaultPath, nextAvailableName, normalizeVaultPath } from "./paths";
@@ -64,7 +65,7 @@ export async function transferIntoVault(
       result.done += 1;
     } catch (error) {
       const name = source.vault ?? source.absolute ?? "未知文件";
-      result.failed.push(`${fileNameOf(name)}：${errorMessageOf(error)}`);
+      result.failed.push(`${fileNameOf(name)}：${errorMessage(error)}`);
     }
   }
 
@@ -109,8 +110,4 @@ async function copyFromDisk(app: App, absolute: string, folder: string, move: bo
     // 剪切：搬过来之后删掉原文件；失败不撤销已写入的文件，只把错误抛给提示
     await fs.promises.rm(absolute, { force: true });
   }
-}
-
-function errorMessageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { formatFileSize } from "../src/core/format";
 import {
   buildTrashViewNodes,
   countTrashNodes,
   formatFolderStats,
-  formatSize,
   matchesTrashQuery,
   restorePathOf,
   trashBasename,
@@ -29,11 +29,11 @@ describe("回收站路径换算", () => {
 
 describe("回收站展示", () => {
   it("大小格式化", () => {
-    expect(formatSize(0)).toBe("0 B");
-    expect(formatSize(999)).toBe("999 B");
-    expect(formatSize(2048)).toBe("2.0 KB");
-    expect(formatSize(1024 ** 2 * 3.5)).toBe("3.5 MB");
-    expect(formatSize(-5)).toBe("0 B");
+    expect(formatFileSize(0)).toBe("0 B");
+    expect(formatFileSize(999)).toBe("999 B");
+    expect(formatFileSize(2048)).toBe("2.0 KB");
+    expect(formatFileSize(1024 ** 2 * 3.5)).toBe("3.5 MB");
+    expect(formatFileSize(-5)).toBe("0 B");
   });
 
   it("文件夹摘要", () => {

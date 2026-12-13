@@ -6,7 +6,7 @@
  */
 import type { ExploreMeta, ExploreRound } from "../llm/types";
 import { hasParentSegment, slugifyTitle } from "./paths";
-import { formatCompactDate } from "../../../core/time";
+import { formatCompactDate, formatDateTime } from "../../../core/time";
 
 /** 复盘段落的锚点：追加前先剥掉旧段落，避免重复写回时堆出多个标题 */
 export const EXPLORE_REVIEW_MARKER = "<!-- obplugin:explore-review -->";
@@ -45,14 +45,6 @@ export const MAX_WIKI_TOPICS = 40;
 export interface ExploreQA {
   question: string;
   answer: string;
-}
-
-function formatDateTime(at: number): string {
-  const date = new Date(at);
-  const pad = (value: number): string => value.toString().padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`;
 }
 
 /** 模型有时会把整篇裹进 ```markdown 代码块，这里只剥最外层 */

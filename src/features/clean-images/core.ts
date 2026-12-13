@@ -131,16 +131,3 @@ export function computeUnused(
 export function normalizeDeleteOption(value: unknown): DeleteOption {
   return value === "system-trash" || value === "permanent" ? value : "obsidian-trash";
 }
-
-/** 体积文案：按 1024 进制，保留一位小数 */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let index = 0;
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-  return `${index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
-}

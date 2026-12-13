@@ -10,12 +10,12 @@
 import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { confirmAction } from "../../../core/ui/confirm-modal";
+import { formatFileSize } from "../../../core/format";
 import { createSearchInput } from "../../../core/ui/search-input";
 import {
   buildTrashViewNodes,
   countTrashNodes,
   formatFolderStats,
-  formatSize,
   TRASH_ROOT,
   TRASH_VIEW_TYPE,
   type TrashViewNode,
@@ -219,7 +219,7 @@ export class TrashExplorerView extends ItemView {
     info.textContent =
       item.kind === "folder"
         ? formatFolderStats(item.children.map((child) => child.kind))
-        : formatSize(item.size);
+        : formatFileSize(item.size);
     text.append(name, info);
 
     const actions = doc.createElement("div");

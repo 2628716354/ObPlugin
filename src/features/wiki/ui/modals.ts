@@ -1,8 +1,9 @@
 /**
  * LLM 对话面板用到的轻量弹窗：
  * - 文本输入（重命名会话）
- * - 二次确认（删除会话）
  * - 笔记选择（附加 @ 上下文）
+ *
+ * 二次确认统一走 core/ui/confirm-modal.ts，不要在这里另写一份。
  */
 import { App, Modal, SuggestModal, TFile } from "obsidian";
 import { diffLines, diffStat, type DiffHunk } from "../llm/diff";
@@ -111,40 +112,6 @@ export class QuestionsModal extends Modal {
   }
 
   onClose(): void {
-    this.contentEl.empty();
-  }
-}
-
-/** 二次确认弹窗 */
-export class ConfirmModal extends Modal {
-  private settled = false;
-
-  constructor(
-    app: App,
-    private readonly heading: string,
-    private readonly message: string,
-    private readonly onConfirm: () => void,
-    private readonly onCancel?: () => void,
-  ) {
-    super(app);
-  }
-
-  onOpen(): void {
-    this.titleEl.setText(this.heading);
-    this.contentEl.createEl("p", { text: this.message });
-
-    const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
-    const confirm = actions.createEl("button", { text: "删除", cls: "mod-warning" });
-    confirm.addEventListener("click", () => {
-      this.settled = true;
-      this.onConfirm();
-      this.close();
-    });
-  }
-
-  onClose(): void {
-    if (!this.settled) this.onCancel?.();
     this.contentEl.empty();
   }
 }
