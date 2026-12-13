@@ -16,6 +16,8 @@
    32 / 48 留白收紧到 12 / 16，卡片贴近面板边缘。 */
 .vertical-tab-content.obplugin-settings-scroll {
   padding: var(--size-4-3) var(--size-4-4);
+  /* 右侧还有 15px 左右的滚动条槽位，单独收窄右内边距，左右视觉留白才对称 */
+  padding-right: var(--size-4-1);
   scrollbar-gutter: stable;
 }
 
