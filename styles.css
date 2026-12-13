@@ -4178,7 +4178,8 @@ body.tp-resizing {
   display: none;
   position: absolute;
   top: 50%;
-  left: 2px;
+  /* 箭头跟着层级缩进，展开后一眼能看出父子关系（文字在 16px + 同级别缩进处） */
+  left: calc(2px + var(--obplugin-toc-indent));
   align-items: center;
   justify-content: center;
   width: 14px;
