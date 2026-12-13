@@ -3953,3 +3953,11 @@ body.tp-resizing {
 .is-mobile .tp-toolbar {
   display: none !important;
 }
+
+/* 编辑模式（实时预览）的表格部件：Obsidian 给 .table-wrapper 写的是 width: fit-content，
+   会把配置好的列宽按可用宽度等比例压扁（356 + 513 实际只剩 650 里分摊）。
+   装过增强的表格改成按内容宽度铺开，超出部分交给 .cm-table-widget 自带的横向滚动。 */
+.markdown-source-view.mod-cm6 .cm-table-widget .table-wrapper:has(> table.obplugin-table-plus) {
+  width: max-content;
+  min-width: 100%;
+}
