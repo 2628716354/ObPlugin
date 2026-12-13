@@ -4860,30 +4860,19 @@ body.tp-resizing {
   overflow: hidden;
 }
 
-/* 拖动另一个悬浮窗到本窗口边缘时的高亮提示 */
-.obplugin-hover-body[data-drop-zone]::after {
-  content: "";
+/* 拖动另一个悬浮窗到本窗口边缘时的分栏预览块（模拟原生蓝色投放区） */
+.obplugin-hover-drop-preview {
   position: absolute;
-  inset: 0;
   z-index: 4;
   pointer-events: none;
-  border-radius: inherit;
+  border-radius: var(--radius-m, 6px);
+  background: var(--interactive-accent);
+  opacity: 0;
+  transition: opacity 0.08s ease;
 }
 
-.obplugin-hover-body[data-drop-zone="left"]::after {
-  box-shadow: inset 4px 0 0 var(--interactive-accent);
-}
-
-.obplugin-hover-body[data-drop-zone="right"]::after {
-  box-shadow: inset -4px 0 0 var(--interactive-accent);
-}
-
-.obplugin-hover-body[data-drop-zone="top"]::after {
-  box-shadow: inset 0 4px 0 var(--interactive-accent);
-}
-
-.obplugin-hover-body[data-drop-zone="bottom"]::after {
-  box-shadow: inset 0 -4px 0 var(--interactive-accent);
+.obplugin-hover-drop-preview.is-visible {
+  opacity: 0.35;
 }
 
 .obplugin-hover-body .workspace-leaf-content,

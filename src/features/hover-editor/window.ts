@@ -57,6 +57,8 @@ export class HoverWindow {
   private readonly doc: Document;
   private readonly win: Window;
   private readonly body: HTMLElement;
+  /** 拖拽时铺在目标半区的半透明高亮块 */
+  private dropPreview!: HTMLElement;
   private readonly titleText: HTMLElement;
   private readonly pinButton: HTMLElement;
   private readonly navbarButton: HTMLElement;
@@ -452,18 +454,23 @@ export class HoverWindow {
    * 松手就把本窗口拆成两栏，两个小窗的笔记并排 / 上下显示，仍然保持浮动预览形态。
    */
   private bindDropTarget(): void {
+    // 半透明色块：模拟 Obsidian 原生分栏预览，只在目标悬浮窗内部出现
+    this.dropPreview = this.doc.createElement("div");
+    this.dropPreview.className = "obplugin-hover-drop-preview";
+    this.body.append(this.dropPreview);
+
     const over = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
       if (!drag || drag.from === this || this.closed) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
-      this.body.dataset.dropZone = this.dropZoneOf(event);
+      this.showDropPreview(this.dropZoneOf(event));
     };
     const leave = (event: DragEvent): void => {
       const related = event.relatedTarget as Node | null;
       if (related && this.body.contains(related)) return;
-      this.body.removeAttribute("data-drop-zone");
+      this.hideDropPreview();
     };
     const drop = (event: DragEvent): void => {
       const drag = HoverWindow.dragging;
@@ -471,7 +478,7 @@ export class HoverWindow {
       event.preventDefault();
       event.stopPropagation();
       const zone = this.dropZoneOf(event);
-      this.body.removeAttribute("data-drop-zone");
+      this.hideDropPreview();
       this.adoptLeaf(drag.leaf, zone);
     };
     // 捕获阶段拦下，避免被 CodeMirror 当成拖入文本处理
@@ -483,6 +490,39 @@ export class HoverWindow {
       this.el.removeEventListener("dragleave", leave, true);
       this.el.removeEventListener("drop", drop, true);
     });
+  }
+
+  /** 按落点把预览块铺在即将分出的那一半上，视觉上对齐原生分栏预览 */
+  private showDropPreview(zone: string): void {
+    const rect = this.body.getBoundingClientRect();
+    const pad = 6;
+    const gap = 4;
+    const halfWidth = (rect.width - pad * 2 - gap) / 2;
+    const halfHeight = (rect.height - pad * 2 - gap) / 2;
+    let left = pad;
+    let top = pad;
+    let width = rect.width - pad * 2;
+    let height = rect.height - pad * 2;
+
+    if (zone === "left" || zone === "right") {
+      width = halfWidth;
+      if (zone === "right") left = pad + halfWidth + gap;
+    } else {
+      height = halfHeight;
+      if (zone === "bottom") top = pad + halfHeight + gap;
+    }
+
+    Object.assign(this.dropPreview.style, {
+      left: `${Math.round(left)}px`,
+      top: `${Math.round(top)}px`,
+      width: `${Math.round(width)}px`,
+      height: `${Math.round(height)}px`,
+    });
+    this.dropPreview.classList.add("is-visible");
+  }
+
+  private hideDropPreview(): void {
+    this.dropPreview.classList.remove("is-visible");
   }
 
   private dropZoneOf(event: DragEvent): "left" | "right" | "top" | "bottom" {
@@ -629,11 +669,16 @@ export class HoverWindow {
   }
 
   private scheduleClose(): void {
-    if (this.closed || this.pinned || this.resizing || this.hasOpenMenu()) return;
+    // 拖拽过程中不要把任何悬浮窗自动关掉，否则拖到一半目标窗就没了
+    if (this.closed || this.pinned || this.resizing || HoverWindow.dragging || this.hasOpenMenu()) {
+      return;
+    }
     if (this.el.contains(this.doc.activeElement)) return;
     this.clearCloseTimer();
     this.closeTimer = this.win.setTimeout(() => {
-      if (!this.pointerInside && !this.pinned && !this.hasOpenMenu()) void this.close();
+      if (!this.pointerInside && !this.pinned && !HoverWindow.dragging && !this.hasOpenMenu()) {
+        void this.close();
+      }
     }, this.settings.closeDelay);
   }
 
