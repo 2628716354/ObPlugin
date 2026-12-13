@@ -7,16 +7,24 @@
 .obplugin-root {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-3);
-  padding-bottom: var(--size-4-4);
+  gap: var(--size-4-2);
+  padding-bottom: var(--size-4-3);
 }
 
 /* 设置内容区：固定预留滚动条槽位（各标签页内容高度不同，滚动条出现 / 消失
    会让卡片可用宽度变化，切换标签时就会左右抖动）；同时把宿主默认的
-   32 / 48 留白收紧，卡片更贴近面板边缘，整体不至于显得空旷。 */
+   32 / 48 留白收紧到 12 / 16，卡片贴近面板边缘。 */
 .vertical-tab-content.obplugin-settings-scroll {
-  padding: var(--size-4-4) var(--size-4-5);
+  padding: var(--size-4-3) var(--size-4-4);
   scrollbar-gutter: stable;
+}
+
+/* 打开本插件设置页时，让左侧设置导航与内容区同色（宿主默认导航是 secondary、
+   内容区是 primary，中间一条明暗分界很明显），并用一条细线代替原来的色差分隔。
+   只在本次设置页生效：关闭面板时 tab.ts 会摘掉 obplugin-settings-scroll。 */
+.vertical-tabs-container:has(.obplugin-settings-scroll) .vertical-tab-header {
+  background-color: var(--background-primary);
+  border-right: 1px solid var(--background-modifier-border);
 }
 
 /* 分类导航与内容：默认上下排（顶部文字标签）；打开「左侧图标导航」后
@@ -24,13 +32,13 @@
 .obplugin-body {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-3);
+  gap: var(--size-4-2);
 }
 
 .obplugin-panels {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4-3);
+  gap: var(--size-4-2);
   min-width: 0;
 }
 
@@ -39,7 +47,7 @@
   flex-wrap: wrap;
   gap: var(--size-4-1);
   padding: var(--size-4-1);
-  background-color: var(--background-primary-alt, var(--background-secondary));
+  background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
 }
@@ -138,14 +146,14 @@
   text-align: center;
 }
 
-/* 卡片：用最接近面板底色的 primary-alt，只靠 1px 描边区分层次。
-   用 background-secondary 在暗色主题里会比底色暗一截，卡片像"挖下去"的洞，
-   色差过重；primary-alt 与底色只差一点点，读起来更一体。 */
+/* 卡片：底色直接等于面板底色，只靠 1px 描边分层。
+   任何主题下都不产生「卡片比页面深 / 浅一截」的色差，最接近用户要的一体感；
+   之前用 secondary / primary-alt 都仍有明显明暗差。 */
 .obplugin-hero {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
-  background-color: var(--background-primary-alt, var(--background-secondary));
+  background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
   padding: var(--size-4-4);
@@ -307,12 +315,12 @@
   font-size: var(--font-ui-small);
 }
 
-/* 普通设置卡片：底色与 hero 一致（primary-alt + 描边），避免页面里出现三种明暗 */
+/* 普通设置卡片：与 hero / 导航列同一层底色（primary + 描边），页面里只有一种明暗 */
 .obplugin-card {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-2);
-  background-color: var(--background-primary-alt, var(--background-secondary));
+  background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
   padding: var(--size-4-4);
