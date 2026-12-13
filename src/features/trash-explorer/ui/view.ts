@@ -54,7 +54,7 @@ export class TrashExplorerView extends ItemView {
   }
 
   getIcon(): string {
-    return "trash";
+    return "archive-restore";
   }
 
   async onOpen(): Promise<void> {
