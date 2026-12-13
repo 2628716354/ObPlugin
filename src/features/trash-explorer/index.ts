@@ -70,8 +70,9 @@ function register(host: FeatureHost): FeatureRegistration {
 
   host.registerView(TRASH_VIEW_TYPE, (leaf) => new TrashExplorerView(leaf, trash));
 
-  // 与「清理附件」的 trash-2 区分开：回收站用「从归档恢复」的图标
-  host.addRibbonIcon("archive-restore", "回收站浏览器", () => void openTrashExplorer(host));
+  // 与「清理附件」的 trash-2、「添加笔记属性」的 archive-restore 都区分开：
+  // 用「历史记录」的时钟箭头，语义上是找回过往删除项
+  host.addRibbonIcon("history", "回收站浏览器", () => void openTrashExplorer(host));
 
   host.addCommand({
     id: OPEN_COMMAND,
