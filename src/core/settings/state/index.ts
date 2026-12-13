@@ -10,6 +10,7 @@ import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
 import { createFeatureState, type FeatureState } from "./features";
 import { createFloatingTocState, type FloatingTocState } from "./floating-toc";
+import { createHoverEditorState, type HoverEditorState } from "./hover-editor";
 import { createLlmState, type LlmState } from "./llm";
 import { createRuntimeState, type RuntimeState } from "./runtime";
 import { createTablePlusState, type TablePlusState } from "./table-plus";
@@ -26,6 +27,7 @@ export type SettingsState = AlpineScope &
   TablePlusState &
   CleanImagesState &
   FloatingTocState &
+  HoverEditorState &
   FeatureState & {
     init(): void;
   };
@@ -42,6 +44,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createTablePlusState(ctx),
     ...createCleanImagesState(ctx),
     ...createFloatingTocState(ctx),
+    ...createHoverEditorState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {

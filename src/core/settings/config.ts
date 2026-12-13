@@ -42,6 +42,10 @@ import {
   type TocPosition,
 } from "../../features/floating-toc/core";
 import {
+  normalizeHoverSettings,
+  type HoverEditorModuleSettings,
+} from "../../features/hover-editor/core";
+import {
   DEFAULT_PDF_SETTINGS,
   normalizePdfSettings,
   type PdfSettings,
@@ -51,7 +55,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 32;
+export const SETTINGS_SCHEMA_VERSION = 33;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -162,6 +166,8 @@ export interface ObPluginSettings {
   cleanImages: CleanImagesModuleSettings;
   /** 「悬浮大纲」模块的配置（schema 28） */
   floatingToc: FloatingTocModuleSettings;
+  /** 「悬浮编辑器」模块的配置（schema 33） */
+  hoverEditor: HoverEditorModuleSettings;
 }
 
 /** 悬浮大纲的外观与默认行为（schema 28；30 起加入阅读体验相关的字段，31 去掉完整换行） */
@@ -270,6 +276,15 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
     headingStyle: false,
     indentGuides: false,
     currentPathOnly: false,
+  },
+  hoverEditor: {
+    width: 640,
+    height: 460,
+    mode: "source",
+    pinByDefault: false,
+    autoFocus: false,
+    closeDelay: 300,
+    maxWindows: 3,
   },
   exportModule: {
     folder: "",
@@ -570,7 +585,16 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     tablePlus: tablePlusSettings(data.tablePlus),
     cleanImages: cleanImagesSettings(data.cleanImages),
     floatingToc: floatingTocSettings(data.floatingToc, data.schemaVersion),
+    hoverEditor: hoverEditorSettings(data.hoverEditor),
   };
+}
+
+/**
+ * 悬浮编辑器（schema 33）：整块新命名空间，缺字段一律回落到默认值。
+ * 尺寸 / 延迟 / 窗口数都做范围收敛，避免手改 data.json 写出离谱窗口。
+ */
+function hoverEditorSettings(value: unknown): HoverEditorModuleSettings {
+  return normalizeHoverSettings(value);
 }
 
 /**

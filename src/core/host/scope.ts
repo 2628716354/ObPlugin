@@ -32,6 +32,20 @@ export interface WorkspaceEventCallbacks {
   "css-change": (data?: { source?: string }) => unknown;
   /** 宿主内部事件（样式设置重新解析），没有公开类型 */
   "parse-style-settings": () => unknown;
+  /**
+   * 宿主内部事件：链接悬停。Obsidian 的 `trigger("hover-link", 信息)` 只传一个对象
+   * （编辑器 / 文件列表 / 搜索结果等来源都走它），Page Preview 核心插件正常消费；
+   * 悬浮编辑器在 Page Preview 被禁用时自行监听。
+   */
+  "hover-link": (info: {
+    event?: MouseEvent;
+    source?: string;
+    hoverParent?: unknown;
+    targetEl: HTMLElement;
+    linktext: string;
+    sourcePath?: string;
+    state?: unknown;
+  }) => unknown;
 }
 
 export interface HostScope {

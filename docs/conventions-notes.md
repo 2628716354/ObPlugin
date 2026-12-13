@@ -125,5 +125,17 @@
 - **单文件里跨笔记链接降级**：只有「本篇标题锚点」能变成链接；`[[其他笔记]]` / `[x](其他.md)` 保持文字（单文件没有第二页可跳），不要生成 `note.html` 这类不存在的相对地址。
 - **不要照搬整套站点前端**：文件树 / 大纲 / 主题切换 / MiniSearch 需要数万行前端代码与独立资源目录，与「单文件、双击即开」的目标冲突；确定要做多页站点时再单独评估。
 
+## 悬浮编辑器：复刻 obsidian-hover-editor 的坑（2026-12-13）
+
+- **`hover-link` 是单对象载荷，不是位置参数**：Obsidian 的 `workspace.trigger("hover-link", {event, source, hoverParent, targetEl, linktext, sourcePath, state})` 只传一个对象；`sourcePath` 可能缺省（文件列表 / 搜索）。要写成 `onWorkspace("hover-link", (info) => …)`，再把 `info.sourcePath ?? ""` 交给 `getFirstLinkpathDest`（空路径表示 Vault 根），不要按 `(parent, targetEl, linkText, path)` 解构——那样 `targetEl` 永远是 `undefined`，功能会静默不生效。
+- **真正弹预览的是 Page Preview 的 `onLinkHover(hoverParent, targetEl, linktext, sourcePath, state)`**：`onHoverLink` 只是 `hover-link` 的事件处理器，内部检查「来源是否需要 Ctrl / Cmd」和「2 秒内是否按了修饰键」后才调用 `onLinkHover`。因此替换 `onLinkHover` 会**继承原生的修饰键策略**：编辑模式默认要 Ctrl / Cmd + 悬停，阅读视图直接悬停即可；要改就得同时 patch `onHoverLink`，那会改动 Obsidian 的全局交互，本功能刻意不这么做。
+- **修改原型后要 `disable()` → `enable()` 一次 Page Preview**：它的 `hover-link` 回调在 enable 时绑定，不重载插件的话已绑定的处理器不会换。重载失败只 `console.warn`，不影响功能退回原生。
+- **真实 leaf 必须挂在不参与布局的 `WorkspaceSplit` 上**：`new WorkspaceSplit(workspace, "vertical")` 后把 `getRoot` / `getContainer` 覆盖为 `workspace.rootSplit`（弹窗窗口对应 `floatingSplit`，本功能暂不接管）；`containerEl` 未在公开类型里，用 `internal.ts` 的 `splitContainerEl()`。`createLeafInParent` 会调用 `setActiveLeaf`，必须先用 `around` 把它变成空操作，否则悬停一出现就抢走主编辑器焦点。
+- **打开文件用 `leaf.openFile(file, {active:false, state:{mode}, eState})`**：`WorkspaceLeaf` 没有公开的 `openLinkText`；标题 / 块引用链接先用 `parseLinktext` 取 `subpath`、再用 `resolveSubpath(cache, subpath)` 算出 `line/startLoc/endLoc` 放进 `eState`，否则只会打开文件顶部。
+- **关闭顺序**：先撤监听、恢复 `previousActiveLeaf`（仅当 activeLeaf 是窗内 leaf），再 `leaf.detach()`，最后移除 split 与窗口 DOM。`detach` 会触发 `view.close()` 正常保存；窗口自己移除 DOM 不会保存，必须走 detach。
+- **Esc 只在焦点位于窗内时接管**：全局捕获 Esc 会抢走命令面板 / 弹窗的关闭键；未钉住的窗口本来就会在指针离开后自动关闭，钉住的窗口可用标题栏按钮或命令关闭。
+- **窗口是 `position: fixed` + `resize: both`**：`styles.css` 必须给 `.obplugin-hover-window` 设 `overflow: hidden`（否则缩放柄不出现）并限制 `max-width/height: calc(100vw/100vh - 16px)`；窗内 `.workspace-split` / `.workspace-leaf` / `.view-content` 全部 `height:100%`，并隐藏 `.view-header` 与 `.inline-title`，否则会出现双层标题和空白滚动区。
+- **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
+
 
 

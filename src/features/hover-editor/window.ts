@@ -1,0 +1,378 @@
+/**
+ * 一个悬浮编辑器窗口：标题栏 + 真实的 MarkdownView。
+ *
+ * 做法与 Hover Editor 相同：建一个不挂进工作区布局的 WorkspaceSplit，
+ * 在里面 createLeafInParent 出真实 leaf，再把这个 split 的 DOM 塞进悬浮窗；
+ * 因此窗内就是完整编辑器（可编辑、可保存、支持补全与快捷键），而不是只读渲染。
+ *
+ * 关闭规则：钉住后常驻；未钉住时指针离开目标与窗口、点击窗口外部、按 Esc 都会关闭。
+ */
+import {
+  MarkdownView,
+  parseLinktext,
+  resolveSubpath,
+  setIcon,
+  TFile,
+  type WorkspaceLeaf,
+  type WorkspaceSplit,
+} from "obsidian";
+import type { FeatureHost } from "../../core/feature";
+import { attachTooltip } from "../../core/ui/tooltip";
+import {
+  placeHoverWindow,
+  type HoverEditorModuleSettings,
+  type HoverOpenMode,
+  type HoverRect,
+} from "./core";
+import { createDetachedSplit, createLeafQuietly, splitContainerEl } from "./internal";
+
+export interface HoverWindowOptions {
+  file: TFile;
+  /** 原始链接文本（带 #标题 / #^块），交给 openLinkText 处理跳转 */
+  linkText: string;
+  sourcePath: string;
+  /** 悬停触发的目标元素；命令打开时为空 */
+  targetEl?: HTMLElement;
+  /** 命令打开时用视口中心作为锚点 */
+  anchor?: HoverRect;
+  pinned: boolean;
+  zIndex: number;
+  index: number;
+}
+
+export class HoverWindow {
+  readonly el: HTMLElement;
+  readonly file: TFile;
+
+  private readonly host: FeatureHost;
+  private readonly settings: HoverEditorModuleSettings;
+  private readonly linkText: string;
+  private readonly doc: Document;
+  private readonly win: Window;
+  private readonly body: HTMLElement;
+  private readonly titleText: HTMLElement;
+  private readonly pinButton: HTMLElement;
+  private readonly targetEl?: HTMLElement;
+  private readonly onClose: (window: HoverWindow) => void;
+  private readonly onRaise: (window: HoverWindow) => void;
+  private readonly disposers: Array<() => void> = [];
+
+  private split: WorkspaceSplit | null = null;
+  private leaf: WorkspaceLeaf | null = null;
+  private previousActiveLeaf: WorkspaceLeaf | null = null;
+  private pinned: boolean;
+  private closed = false;
+  private pointerInside = false;
+  private closeTimer = 0;
+
+  constructor(
+    host: FeatureHost,
+    options: HoverWindowOptions,
+    onClose: (window: HoverWindow) => void,
+    onRaise: (window: HoverWindow) => void,
+  ) {
+    this.host = host;
+    this.file = options.file;
+    this.linkText = options.linkText;
+    this.settings = host.settings.hoverEditor;
+    this.targetEl = options.targetEl;
+    this.onClose = onClose;
+    this.onRaise = onRaise;
+    this.pinned = options.pinned;
+
+    this.doc = options.targetEl?.ownerDocument ?? document;
+    this.win = this.doc.defaultView ?? window;
+
+    this.el = this.doc.createElement("div");
+    this.el.className = "obplugin-hover-window";
+    this.el.dataset.path = options.file.path;
+    this.el.style.width = `${this.fitWidth()}px`;
+    this.el.style.height = `${this.fitHeight()}px`;
+    this.el.style.zIndex = String(options.zIndex);
+    if (this.pinned) this.el.classList.add("is-pinned");
+
+    const title = this.doc.createElement("div");
+    title.className = "obplugin-hover-title";
+
+    this.titleText = this.doc.createElement("div");
+    this.titleText.className = "obplugin-hover-title-text";
+    this.titleText.textContent = options.file.basename;
+    attachTooltip(this.titleText, options.file.path);
+
+    const actions = this.doc.createElement("div");
+    actions.className = "obplugin-hover-actions";
+
+    this.pinButton = this.createButton("pin", "钉住（不自动关闭）", () => {
+      this.togglePin();
+    });
+    if (this.pinned) this.pinButton.classList.add("is-active");
+
+    actions.append(
+      this.pinButton,
+      this.createButton("file-symlink", "在标签页打开", () => void this.openInTab()),
+      this.createButton("x", "关闭", () => void this.close()),
+    );
+    title.append(this.titleText, actions);
+
+    this.body = this.doc.createElement("div");
+    this.body.className = "obplugin-hover-body";
+
+    this.el.append(title, this.body);
+    this.doc.body.append(this.el);
+    this.position(options);
+
+    this.onPointerEnter = this.onPointerEnter.bind(this);
+    this.onPointerLeave = this.onPointerLeave.bind(this);
+    this.scheduleClose = this.scheduleClose.bind(this);
+    this.onDocumentPointerDown = this.onDocumentPointerDown.bind(this);
+
+    this.el.addEventListener("pointerenter", this.onPointerEnter);
+    this.el.addEventListener("pointerleave", this.onPointerLeave);
+    this.el.addEventListener("pointerdown", () => this.onRaise(this), true);
+    this.disposers.push(() => {
+      this.el.removeEventListener("pointerenter", this.onPointerEnter);
+      this.el.removeEventListener("pointerleave", this.onPointerLeave);
+    });
+
+    const onDragStart = (event: PointerEvent): void => {
+      if (event.button !== 0) return;
+      const targetEl = event.target as HTMLElement | null;
+      if (targetEl?.closest(".obplugin-hover-btn")) return;
+      event.preventDefault();
+      const rect = this.el.getBoundingClientRect();
+      const offsetX = event.clientX - rect.left;
+      const offsetY = event.clientY - rect.top;
+      const move = (moveEvent: PointerEvent): void => {
+        const left = Math.min(
+          Math.max(moveEvent.clientX - offsetX, 16 - rect.width),
+          this.win.innerWidth - 48,
+        );
+        const top = Math.min(
+          Math.max(moveEvent.clientY - offsetY, 0),
+          this.win.innerHeight - 36,
+        );
+        this.el.style.left = `${Math.round(left)}px`;
+        this.el.style.top = `${Math.round(top)}px`;
+      };
+      const up = (): void => {
+        title.removeEventListener("pointermove", move);
+        title.removeEventListener("pointerup", up);
+        title.removeEventListener("pointercancel", up);
+      };
+      try {
+        title.setPointerCapture(event.pointerId);
+      } catch {
+        // 某些弹窗窗口不支持 pointer capture，退化为普通移动
+      }
+      title.addEventListener("pointermove", move);
+      title.addEventListener("pointerup", up);
+      title.addEventListener("pointercancel", up);
+    };
+    title.addEventListener("pointerdown", onDragStart);
+  }
+
+  get isPinned(): boolean {
+    return this.pinned;
+  }
+
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  /** 真正创建 leaf 并打开链接；失败时窗口自行关闭 */
+  async open(): Promise<void> {
+    const workspace = this.host.app.workspace;
+    this.previousActiveLeaf = workspace.activeLeaf;
+
+    const split = createDetachedSplit(workspace);
+    this.split = split;
+    this.body.append(splitContainerEl(split));
+
+    const leaf = createLeafQuietly(workspace, split);
+    this.leaf = leaf;
+
+    // 标题 / 块引用链接：把 subpath 解析成具体行，打开后直接滚到目标位置
+    const link = parseLinktext(this.linkText);
+    const cache = this.host.app.metadataCache.getFileCache(this.file);
+    const resolved = cache && link.subpath ? resolveSubpath(cache, link.subpath) : null;
+    const eState: Record<string, unknown> = {};
+    if (link.subpath) eState.subpath = link.subpath;
+    if (resolved) {
+      eState.line = resolved.start.line;
+      eState.startLoc = resolved.start;
+      eState.endLoc = resolved.end ?? undefined;
+    }
+
+    await leaf.openFile(this.file, {
+      active: false,
+      state: { mode: this.settings.mode },
+      eState,
+    });
+    if (this.closed) return;
+
+    const view = leaf.view;
+    this.titleText.textContent = view?.getDisplayText?.() ?? this.file.basename;
+    this.el.classList.add("is-ready");
+
+    if (this.settings.autoFocus) {
+      try {
+        workspace.setActiveLeaf(leaf, false, false);
+        if (view instanceof MarkdownView) view.editor?.focus();
+      } catch (error) {
+        console.warn("[obplugin] 悬浮编辑器聚焦失败", error);
+      }
+    }
+
+    this.targetEl?.addEventListener("pointerleave", this.scheduleClose);
+    this.disposers.push(() => this.targetEl?.removeEventListener("pointerleave", this.scheduleClose));
+    this.doc.addEventListener("pointerdown", this.onDocumentPointerDown, true);
+    this.disposers.push(() =>
+      this.doc.removeEventListener("pointerdown", this.onDocumentPointerDown, true),
+    );
+  }
+
+  togglePin(value = !this.pinned): boolean {
+    this.pinned = value;
+    this.el.classList.toggle("is-pinned", value);
+    this.pinButton.classList.toggle("is-active", value);
+    if (value) this.clearCloseTimer();
+    return value;
+  }
+
+  /** 已打开同一文件时把窗口提到最前 */
+  reveal(): void {
+    this.clearCloseTimer();
+    this.onRaise(this);
+    this.el.classList.add("is-flashing");
+    this.win.setTimeout(() => this.el.classList.remove("is-flashing"), 260);
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.clearCloseTimer();
+    for (const dispose of this.disposers.splice(0)) dispose();
+
+    const workspace = this.host.app.workspace;
+    const leaf = this.leaf;
+    if (leaf) {
+      if (workspace.activeLeaf === leaf) {
+        const previous = this.previousActiveLeaf;
+        try {
+          if (previous?.view) workspace.setActiveLeaf(previous, false, false);
+        } catch {
+          // 之前的 leaf 可能已被关闭，保持现状即可
+        }
+      }
+      try {
+        leaf.detach();
+      } catch (error) {
+        console.warn("[obplugin] 关闭悬浮编辑器 leaf 失败", error);
+      }
+    }
+
+    if (this.split) splitContainerEl(this.split).remove();
+    this.el.remove();
+    this.onClose(this);
+  }
+
+  /* ------------------------------------------------------------ 内部 */
+
+  private fitWidth(): number {
+    const available = Math.max(320, this.win.innerWidth - 16);
+    return Math.min(this.settings.width, available);
+  }
+
+  private fitHeight(): number {
+    const available = Math.max(220, this.win.innerHeight - 16);
+    return Math.min(this.settings.height, available);
+  }
+
+  private position(options: HoverWindowOptions): void {
+    const rect = options.targetEl?.getBoundingClientRect();
+    const width = this.el.offsetWidth || this.settings.width;
+    const height = this.el.offsetHeight || this.settings.height;
+    const anchor: HoverRect = options.anchor ??
+      (rect
+        ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+        : {
+            left: this.win.innerWidth / 2 - 40,
+            right: this.win.innerWidth / 2 + 40,
+            top: this.win.innerHeight / 2 - 40,
+            bottom: this.win.innerHeight / 2 + 40,
+          });
+    const placement = placeHoverWindow({
+      target: anchor,
+      size: { width, height },
+      viewport: { width: this.win.innerWidth, height: this.win.innerHeight },
+      index: options.index,
+    });
+    this.el.style.left = `${placement.left}px`;
+    this.el.style.top = `${placement.top}px`;
+  }
+
+  private createButton(icon: string, label: string, onClick: () => void): HTMLElement {
+    const button = this.doc.createElement("button");
+    button.type = "button";
+    button.className = "obplugin-hover-btn";
+    setIcon(button, icon);
+    // 无障碍名称用隐藏文本，不用 aria-label（否则 Obsidian 会再叠一层原生提示）
+    const sr = this.doc.createElement("span");
+    sr.className = "obplugin-sr-only";
+    sr.textContent = label;
+    button.append(sr);
+    attachTooltip(button, label);
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClick();
+    });
+    return button;
+  }
+
+  private onPointerEnter(): void {
+    this.pointerInside = true;
+    this.clearCloseTimer();
+  }
+
+  private onPointerLeave(): void {
+    this.pointerInside = false;
+    this.scheduleClose();
+  }
+
+  private onDocumentPointerDown(event: PointerEvent): void {
+    if (this.closed || this.pinned) return;
+    const target = event.target as Node | null;
+    if (target && this.el.contains(target)) return;
+    void this.close();
+  }
+
+  private scheduleClose(): void {
+    if (this.closed || this.pinned) return;
+    if (this.el.contains(this.doc.activeElement)) return;
+    this.clearCloseTimer();
+    this.closeTimer = this.win.setTimeout(() => {
+      if (!this.pointerInside && !this.pinned) void this.close();
+    }, this.settings.closeDelay);
+  }
+
+  private clearCloseTimer(): void {
+    if (!this.closeTimer) return;
+    this.win.clearTimeout(this.closeTimer);
+    this.closeTimer = 0;
+  }
+
+  private currentMode(): HoverOpenMode {
+    const view = this.leaf?.view;
+    if (view instanceof MarkdownView) return view.getMode();
+    return this.settings.mode;
+  }
+
+  private async openInTab(): Promise<void> {
+    const file = this.file;
+    const mode = this.currentMode();
+    await this.close();
+    const leaf = this.host.app.workspace.getLeaf("tab");
+    await leaf.openFile(file, { active: true, state: { mode } });
+  }
+}

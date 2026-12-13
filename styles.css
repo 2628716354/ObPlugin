@@ -4733,3 +4733,152 @@ body.tp-resizing {
   text-align: left;
   line-height: 1.5;
 }
+
+/* ============================ 悬浮编辑器（hover-editor） ============================ */
+/* 窗口本身是 fixed 定位的普通容器；窗内是一棵「游离」的 workspace-split，
+   因此这里只需把它撑满窗口、并隐藏多余的表头（标题栏已由悬浮窗自己提供）。 */
+.obplugin-hover-window {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-width: 320px;
+  min-height: 220px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow: hidden;
+  /* 右下角可拖拽缩放；尺寸写在内联 style 上，浏览器会同步更新 */
+  resize: both;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m, 6px);
+  box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.15)), 0 10px 30px rgba(0, 0, 0, 0.18);
+  /* 内容就绪前先透明，避免出现一个空白小窗再闪出内容 */
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.obplugin-hover-window.is-ready {
+  opacity: 1;
+}
+
+/* 钉住态用强调色描边，和未钉住的临时窗口一眼区分 */
+.obplugin-hover-window.is-pinned {
+  border-color: var(--interactive-accent);
+}
+
+/* 重复悬停同一链接时置顶并闪一下边框，提示「已经开着了」 */
+.obplugin-hover-window.is-flashing {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px var(--interactive-accent), 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+
+.obplugin-hover-title {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
+  height: 34px;
+  padding: 0 4px 0 10px;
+  background: var(--background-secondary);
+  border-bottom: 1px solid var(--background-modifier-border);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.obplugin-hover-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium, 500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.obplugin-hover-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.obplugin-hover-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: var(--icon-color, var(--text-muted));
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-s);
+  box-shadow: none;
+  cursor: var(--cursor);
+}
+
+.obplugin-hover-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.obplugin-hover-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.obplugin-hover-btn.is-active {
+  color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+.obplugin-hover-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 游离 split 及其内部 leaf 撑满正文区 */
+.obplugin-hover-body > .workspace-split {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--background-primary);
+}
+
+.obplugin-hover-body .workspace-leaf {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.obplugin-hover-body .workspace-leaf-content,
+.obplugin-hover-body .view-content {
+  height: 100%;
+  min-height: 0;
+}
+
+.obplugin-hover-body .workspace-leaf-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.obplugin-hover-body .markdown-source-view,
+.obplugin-hover-body .markdown-reading-view,
+.obplugin-hover-body .markdown-preview-view {
+  height: 100%;
+}
+
+/* 悬浮窗自带标题栏：隐藏页签表头与文档内的大标题，留出更多编辑空间 */
+.obplugin-hover-body .view-header,
+.obplugin-hover-body .inline-title {
+  display: none !important;
+}

@@ -37,6 +37,7 @@ import { anyToMdFeature } from "./features/any-to-md";
 import { tablePlusFeature } from "./features/table-plus";
 import { cleanImagesFeature } from "./features/clean-images";
 import { floatingTocFeature } from "./features/floating-toc";
+import { hoverEditorFeature } from "./features/hover-editor";
 import { trashExplorerFeature } from "./features/trash-explorer";
 import { errorMessage } from "./core/errors";
 
@@ -53,6 +54,7 @@ export default class ObPluginPlugin extends Plugin {
     tablePlusFeature,
     cleanImagesFeature,
     floatingTocFeature,
+    hoverEditorFeature,
     trashExplorerFeature,
     vaultSwitchFeature,
   ];
