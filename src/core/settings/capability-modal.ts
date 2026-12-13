@@ -87,7 +87,7 @@ export class CapabilityModal extends Modal {
     const head = root.createDiv({ cls: "obplugin-capability-head" });
     head.createEl("p", {
       cls: "obplugin-advanced-note",
-      text: "名称显示在命令面板 / 图标悬浮提示 / 右键菜单里，清空即回到默认名；隐藏后立即从命令面板 / 功能区 / 右键菜单移除，改名与换图标也立即生效。命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
+      text: "改名 / 换图标 / 隐藏立即生效；命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
     });
     const restore = head.createEl("button", {
       cls: "obplugin-icon-btn obplugin-capability-restore",

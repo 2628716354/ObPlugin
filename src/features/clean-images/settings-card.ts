@@ -55,9 +55,9 @@ export function cleanImagesSettingsCard(): string {
       ${settingRow({
         title: "排除目录",
         tip: [
-          "填 Vault 内的相对路径，例如「模板/素材」或「attachments」；多个目录用逗号或换行分隔",
           "这些目录里的文件一律不参与清理，适合放「暂时没引用但还要留着」的素材",
-          "路径从 Vault 根目录算起，不用写 Vault 名称；填错路径不会报错，但也不会生效，建议从文件列表复制",
+          "路径从 Vault 根目录算起（例如「素材/待用」），不用写 Vault 名称；多个目录用逗号或换行分隔",
+          "不区分大小写；留空表示不排除任何目录；路径填错不会报错，但也不会生效",
         ],
         control: `<textarea
         class="obplugin-textarea"
@@ -66,7 +66,6 @@ export function cleanImagesSettingsCard(): string {
         x-model="cleanImagesExcludedFolders"
         x-on:change="persistCleanImages"
       ></textarea>`,
-        note: "不区分大小写；留空表示不排除任何目录。",
       })}
       ${switchRow(
         "含子目录",
