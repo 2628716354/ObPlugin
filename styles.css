@@ -4887,6 +4887,23 @@ body.tp-resizing {
   display: flex !important;
 }
 
+/* 文档头最左侧的拖拽停靠手柄（Obsidian 1.6 起原生移除了这个图标） */
+.obplugin-hover-body .obplugin-hover-drag {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 100%;
+  color: var(--icon-color, var(--text-muted));
+  cursor: grab;
+}
+
+.obplugin-hover-body .obplugin-hover-drag svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* 八方向缩放手柄：四边各一条细带，四角稍大，全部叠在窗口内缘，避免被 overflow 裁掉 */
 .obplugin-hover-window .obplugin-hover-resize {
   position: absolute;

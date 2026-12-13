@@ -27,7 +27,9 @@ import {
   createDetachedSplit,
   createLeafQuietly,
   dockLeafToWorkspace,
+  leafParentOf,
   splitContainerEl,
+  startLeafDrag,
 } from "./internal";
 
 export interface HoverWindowOptions {
@@ -150,6 +152,18 @@ export class HoverWindow {
       this.el.removeEventListener("pointerleave", this.onPointerLeave);
     });
 
+    // 原生文档头的「更多」按钮用 has-active-menu 做防重入：菜单关掉但 class 残留时，
+    // 之后的点击会被原生处理器直接忽略，表现成「点一次有菜单，再点没反应」。
+    // 这里在点击到达原生处理器前，把「菜单确实已关闭」的残留 class 清掉。
+    const onHeaderClick = (event: MouseEvent): void => {
+      const target = event.target as Element | null;
+      const button = target?.closest<HTMLElement>(".view-header .clickable-icon");
+      if (!button || !this.el.contains(button) || this.hasOpenMenu()) return;
+      button.classList.remove("has-active-menu");
+    };
+    this.doc.addEventListener("click", onHeaderClick, true);
+    this.disposers.push(() => this.doc.removeEventListener("click", onHeaderClick, true));
+
     const onDragStart = (event: PointerEvent): void => {
       if (event.button !== 0) return;
       const targetEl = event.target as HTMLElement | null;
@@ -228,6 +242,7 @@ export class HoverWindow {
 
     const view = leaf.view;
     this.titleText.textContent = view?.getDisplayText?.() ?? this.file.basename;
+    this.installDragHandle();
     this.el.classList.add("is-ready");
 
     if (this.settings.autoFocus) {
@@ -430,6 +445,51 @@ export class HoverWindow {
     this.doc.addEventListener("pointercancel", finish, true);
   }
 
+  /**
+   * 给原生 view-header 补一个可拖拽图标：Obsidian 1.6 起去掉了这个图标，
+   * 原版 Hover Editor 也是补回它，才能把悬浮窗里的 leaf 拖进主区域分屏 / 停靠。
+   */
+  private installDragHandle(): void {
+    const leaf = this.leaf;
+    if (!leaf) return;
+    const header = leaf.view.containerEl.querySelector<HTMLElement>(".view-header");
+    if (!header || header.querySelector(".obplugin-hover-drag")) return;
+
+    const handle = this.doc.createElement("div");
+    handle.className = "clickable-icon view-header-icon obplugin-hover-drag";
+    handle.draggable = true;
+    const view = leaf.view as unknown as { getIcon?: () => string };
+    setIcon(handle, view.getIcon?.() ?? "file");
+    attachTooltip(handle, "拖到工作区停靠 / 分屏");
+    handle.addEventListener("dragstart", (event) => {
+      if (this.leaf) startLeafDrag(this.host.app.workspace, event, this.leaf);
+    });
+    handle.addEventListener("dragend", () => this.finishDockIfMoved());
+    header.prepend(handle);
+  }
+
+  /** 拖拽结束后检查 leaf 是否已被工作区接管；是则只拆掉悬浮窗外壳 */
+  private finishDockIfMoved(): void {
+    const leaf = this.leaf;
+    const split = this.split;
+    if (this.closed || !leaf || !split) return;
+    if (leafParentOf(leaf) === split) return;
+    this.disposeChrome(split);
+  }
+
+  /** 拆掉窗口与游离 split；leaf 已交给工作区时不要 detach */
+  private disposeChrome(split: WorkspaceSplit): void {
+    this.leaf = null;
+    this.split = null;
+    this.closed = true;
+    this.clearCloseTimer();
+    this.resizeCleanup?.();
+    for (const dispose of this.disposers.splice(0)) dispose();
+    splitContainerEl(split).remove();
+    this.el.remove();
+    this.onClose(this);
+  }
+
   private createButton(icon: string, label: string, onClick: () => void): HTMLElement {
     const button = this.doc.createElement("button");
     button.type = "button";
@@ -459,19 +519,30 @@ export class HoverWindow {
     this.scheduleClose();
   }
 
+  /**
+   * 原生菜单（文档头「更多」、右键菜单等）挂在 body 上，属于窗口外部。
+   * 菜单打开期间不能按「点击外部就关窗」处理，否则点菜单项的 pointerdown
+   * 会先把 leaf detach 掉，菜单项看起来就像点了没反应。
+   */
+  private hasOpenMenu(): boolean {
+    return !!this.doc.body.querySelector(".menu, .menu-container");
+  }
+
   private onDocumentPointerDown(event: PointerEvent): void {
     if (this.closed || this.pinned) return;
     const target = event.target as Node | null;
     if (target && this.el.contains(target)) return;
+    if (target instanceof Element && target.closest(".menu, .menu-container")) return;
+    if (this.hasOpenMenu()) return;
     void this.close();
   }
 
   private scheduleClose(): void {
-    if (this.closed || this.pinned || this.resizing) return;
+    if (this.closed || this.pinned || this.resizing || this.hasOpenMenu()) return;
     if (this.el.contains(this.doc.activeElement)) return;
     this.clearCloseTimer();
     this.closeTimer = this.win.setTimeout(() => {
-      if (!this.pointerInside && !this.pinned) void this.close();
+      if (!this.pointerInside && !this.pinned && !this.hasOpenMenu()) void this.close();
     }, this.settings.closeDelay);
   }
 
@@ -497,14 +568,6 @@ export class HoverWindow {
       return;
     }
 
-    this.leaf = null;
-    this.split = null;
-    this.closed = true;
-    this.clearCloseTimer();
-    this.resizeCleanup?.();
-    for (const dispose of this.disposers.splice(0)) dispose();
-    splitContainerEl(split).remove();
-    this.el.remove();
-    this.onClose(this);
+    this.disposeChrome(split);
   }
 }

@@ -138,6 +138,9 @@
 - **文档头默认隐藏，按需显示**：`.obplugin-hover-body .view-header` 默认 `display:none`，点标题栏「显示文档头」给窗口加 `show-navbar` 才 `display:flex`（原版同名 class）；`.inline-title` 始终隐藏，否则会和悬浮窗自己的标题栏重复。
 - **窗口是 `position: fixed`**：`styles.css` 给 `.obplugin-hover-window` 设 `overflow: hidden` 并限制 `max-width/height: calc(100vw/100vh - 16px)`；窗内 `.workspace-split` / `.workspace-leaf` / `.view-content` 全部 `height:100%`，否则会出现空白滚动区。
 - **停靠回工作区要「挪 leaf」而不是「重新打开文件」**：先 `fromSplit.removeChild(leaf)`（游离 split 的 `parent` 为 null，`removeChild` 会跳过替换父级、不会抛错），再对第一个工作区标签组 `tabs.insertChild(-1, leaf)`，最后把 `workspace.activeLeaf` 置空再 `setActiveLeaf(leaf, false, true)`。`setActiveLeaf` 内部会对 tabs 调 `selectTabIndex`，内容 DOM 这时才挂进 tabs，所以激活不能省。用 `getLeaf("tab").openFile` 另开一个 leaf 会丢滚动位置与撤销历史。
+- **原生菜单打开时不要按「点击外部关闭」处理**：文档头「更多」、右键菜单都挂在 `body` 下，属于窗口外部。若 `pointerdown` 时直接 detach leaf，菜单项的 click 就再也拿不到可用视图，表现为「菜单出来了，再点都没反应」。本实现在 `scheduleClose()` 与 `onDocumentPointerDown()` 里都先查 `.menu / .menu-container`，菜单存在就跳过关闭。
+- **「更多」按钮的 `has-active-menu` 是原生防重入标记**：Obsidian 的处理器开头就是 `if (currentTarget.hasClass("has-active-menu")) return;`，如果菜单已关但 class 残留，后续点击会被永久吞掉。窗口在捕获阶段监听 `click`，确认当前没有打开的菜单后清掉这个残留 class（只对我们窗内的 `.view-header .clickable-icon` 生效）。
+- **拖拽停靠要补回 view-header 图标**：Obsidian 1.6 起去掉了可拖拽的 `.view-header-icon`。在窗内 leaf 的 `.view-header` 最前面插入一个 `draggable` 图标，`dragstart` 调 `workspace.onDragLeaf(event, leaf)`（内部 API）即可获得原生拆分/停靠指示；`dragend` 时比较 `leaf.parentSplit` 与游离 split，若已被工作区接管就只拆窗口外壳、不要 detach。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
 
