@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMarkdown } from "../src/features/export/markdown/parse";
+import { parseMarkdown, stripObsidianComments } from "../src/features/export/markdown/parse";
 import { walkRoot } from "../src/features/export/render/walk";
 import { createHtmlRenderer, renderHtmlTable } from "../src/features/export/render/html";
 import type { ImageResolver } from "../src/features/export/images/resolve";
@@ -17,6 +17,53 @@ const defaults = {
   freezeFirstColumn: false,
 };
 
+describe("导出时剥离 Obsidian %% 注释", () => {
+  it("整行 / 行内注释都被删掉，代码围栏里的 %% 保留", () => {
+    const markdown = [
+      "前文 %% 行内 %% 后文",
+      "%% 独占一行的注释 %%",
+      "",
+      "```text",
+      "%% 代码里的百分号 %%",
+      "```",
+    ].join("\n");
+    const stripped = stripObsidianComments(markdown);
+    expect(stripped).toContain("前文  后文");
+    expect(stripped).not.toContain("独占一行");
+    expect(stripped).toContain("%% 代码里的百分号 %%");
+  });
+
+  it("跨行注释整段丢弃", () => {
+    const stripped = stripObsidianComments(["甲", "%% 开始", "中间", "结束 %%", "乙"].join("\n"));
+    expect(stripped).toBe("甲\n乙");
+  });
+
+  it("表格增强的配置注释不会渲染进导出结果", async () => {
+    const markdown = [
+      "| A |",
+      "| --- |",
+      "| 1 |",
+      '%% obplugin-table: {"v":1,"zebra":1} %%',
+      "",
+      "正文",
+    ].join("\n");
+    const blocks = await walkRoot(
+      parseMarkdown(markdown),
+      { resolver, markdown, tableDefaults: defaults },
+      createHtmlRenderer({
+        imageSrc: () => "",
+        missingClass: "missing",
+        underlineClass: "underline",
+        centerClass: "center",
+      }),
+    );
+    const html = blocks.join("\n");
+    expect(html).not.toContain("obplugin-table");
+    expect(html).not.toContain("%%");
+    expect(html).toContain("正文");
+  });
+});
+
 describe("导出复用表格增强", () => {
   it("表格数量与源码扫描不一致时不套用，避免颜色错位", () => {
     const source = ["| A | B |", "| --- | --- |", "| 1 | 2 |"].join("\n");
@@ -29,12 +76,12 @@ describe("导出复用表格增强", () => {
       "| A |",
       "| --- |",
       "| 1 |",
-      '<!-- obplugin-table: {"v":1,"zebra":1} -->',
+      '%% obplugin-table: {"v":1,"zebra":1} %%',
       "",
       "| B |",
       "| --- |",
       "| 2 |",
-      '<!-- obplugin-table: {"v":1,"bg":{"A1":"red"}} -->',
+      '%% obplugin-table: {"v":1,"bg":{"A1":"red"}} %%',
     ].join("\n");
     const views = exportTableViews(source, defaults, 2);
     expect(views).toHaveLength(2);
@@ -47,7 +94,7 @@ describe("导出复用表格增强", () => {
       "| A | B |",
       "| --- | :---: |",
       "| 1 | 2 |",
-      '<!-- obplugin-table: {"v":1,"w":[120,null],"bg":{"A1":"yellow"},"align":{"B":"right"}} -->',
+      '%% obplugin-table: {"v":1,"w":[120,null],"bg":{"A1":"yellow"},"align":{"B":"right"}} %%',
     ].join("\n");
     const renderer = createHtmlRenderer({
       imageSrc: () => "",

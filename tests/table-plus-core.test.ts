@@ -32,7 +32,8 @@ describe("表格注释编解码", () => {
     meta.freeze = 0;
 
     const comment = serializeTableComment(meta);
-    expect(comment.startsWith("<!-- obplugin-table: ")).toBe(true);
+    expect(comment.startsWith("%% obplugin-table: ")).toBe(true);
+    expect(comment.endsWith(" %%")).toBe(true);
     const parsed = parseTableComment(comment);
     expect(parsed).not.toBeNull();
     expect(parsed?.w).toEqual([120, null, 200]);
@@ -48,14 +49,22 @@ describe("表格注释编解码", () => {
   });
 
   it("坏 JSON / 无关注释返回 null", () => {
-    expect(parseTableComment("<!-- obplugin-table: {oops} -->")).toBeNull();
-    expect(parseTableComment("<!-- gogoga-table: {} -->")).toBeNull();
+    expect(parseTableComment("%% obplugin-table: {oops} %%")).toBeNull();
+    expect(parseTableComment("%% gogoga-table: {} %%")).toBeNull();
     expect(parseTableComment("普通段落")).toBeNull();
+  });
+
+  it("兼容 v1.54.0 写的 HTML 注释，写回时改成 %% 形式", () => {
+    const legacy = '<!-- obplugin-table: {"v":1,"zebra":1} -->';
+    expect(parseTableComment(legacy)?.zebra).toBe(1);
+    expect(serializeTableComment(parseTableComment(legacy)!)).toBe(
+      '%% obplugin-table: {"v":1,"zebra":1} %%',
+    );
   });
 
   it("非法颜色 / 对齐 / 宽度被丢弃，合法部分保留", () => {
     const parsed = parseTableComment(
-      '<!-- obplugin-table: {"v":1,"w":[10,300,"x",5000],"bg":{"A1":"pink","B2":"red","bad":"blue"},"align":{"A":"justify","B":"center"},"zebra":2} -->',
+      '%% obplugin-table: {"v":1,"w":[10,300,"x",5000],"bg":{"A1":"pink","B2":"red","bad":"blue"},"align":{"A":"justify","B":"center"},"zebra":2} %%',
     );
     expect(parsed?.w).toEqual([null, 300, null, null]);
     expect(parsed?.bg).toEqual({ B2: "red" });
@@ -65,7 +74,7 @@ describe("表格注释编解码", () => {
 
   it("未知顶层键原样保留（向前兼容）", () => {
     const parsed = parseTableComment(
-      '<!-- obplugin-table: {"v":1,"merged":[["A1:B2"]],"future":{"x":1}} -->',
+      '%% obplugin-table: {"v":1,"merged":[["A1:B2"]],"future":{"x":1}} %%',
     );
     expect(parsed?.extra).toEqual({ merged: [["A1:B2"]], future: { x: 1 } });
     const again = parseTableComment(serializeTableComment(parsed!));
@@ -131,13 +140,13 @@ describe("源码表格定位", () => {
       ...emptyTableMeta(),
       zebra: 1,
     });
-    expect(result.source.split("\n")[3]).toBe("> <!-- obplugin-table: {\"v\":1,\"zebra\":1} -->");
+    expect(result.source.split("\n")[3]).toBe("> %% obplugin-table: {\"v\":1,\"zebra\":1} %%");
   });
 
   it("已有注释原地替换；清空配置时删除注释行", () => {
     // 注释必须紧跟表格最后一行（这里插在「后文」之前）
     const lines = source.split("\n");
-    lines.splice(5, 0, '<!-- obplugin-table: {"v":1,"zebra":1} -->');
+    lines.splice(5, 0, '%% obplugin-table: {"v":1,"zebra":1} %%');
     const withComment = lines.join("\n");
     const table = locateTable(withComment.split("\n"), 1)!;
     expect(table.commentLine).toBe(5);

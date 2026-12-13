@@ -2,7 +2,11 @@
  * 表格增强注释的编解码。
  *
  * 格式（一行，放在表格最后一行之后）：
- *   <!-- obplugin-table: {"v":1,"w":[120,null,200],...} -->
+ *   %% obplugin-table: {"v":1,"w":[120,null,200]} %%
+ *
+ * 用 Obsidian 原生注释而不是 HTML 注释：HTML 注释在编辑（实时预览）模式下会以原文
+ * 显示出来，`%%` 注释则在实时预览与阅读视图里都不渲染，只有源码模式可见。
+ * 早期版本写入的 `<!-- obplugin-table: ... -->` 仍然兼容读取，写回时统一成 `%%` 形式。
  *
  * 设计约束：
  * - 只认领 `obplugin-table` 前缀，不碰 gogoga-table / TBLFM 等其他注释；
@@ -23,7 +27,9 @@ import {
 } from "./types";
 
 export const META_COMMENT_PREFIX = "obplugin-table:";
-const COMMENT_RE = /<!--\s*obplugin-table\s*:\s*([\s\S]*?)-->/i;
+const COMMENT_RE = /%%\s*obplugin-table\s*:\s*([\s\S]*?)\s*%%/i;
+/** v1.54.0 及更早版本写出的格式，仅用于读取 */
+const LEGACY_COMMENT_RE = /<!--\s*obplugin-table\s*:\s*([\s\S]*?)-->/i;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -78,7 +84,7 @@ export function columnLetter(index: number): string {
 
 /** 从一段文本（通常是紧邻表格的下一行）里解析 meta；没有注释返回 null */
 export function parseTableComment(text: string): TableMeta | null {
-  const match = COMMENT_RE.exec(text);
+  const match = COMMENT_RE.exec(text) ?? LEGACY_COMMENT_RE.exec(text);
   if (!match) return null;
   let raw: unknown;
   try {
@@ -177,7 +183,7 @@ export function serializeTableComment(meta: TableMeta): string {
   if (meta.freeze !== undefined) payload.freeze = meta.freeze;
 
   if (Object.keys(payload).every((key) => key === "v")) return "";
-  return `<!-- ${META_COMMENT_PREFIX} ${JSON.stringify(payload)} -->`;
+  return `%% ${META_COMMENT_PREFIX} ${JSON.stringify(payload)} %%`;
 }
 
 /** 去掉尾部 null，避免每次拖宽都把数组写得很长 */
