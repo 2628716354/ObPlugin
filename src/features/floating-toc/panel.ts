@@ -32,6 +32,8 @@ const HOST_CLASS = "obplugin-toc-host";
 const RESERVE_LEFT_CLASS = "obplugin-toc-reserve-left";
 const RESERVE_RIGHT_CLASS = "obplugin-toc-reserve-right";
 const RESERVE_VAR = "--obplugin-toc-reserve";
+/** 面板离页边 8px + 与正文之间留 16px 间隙（与 styles.css 里的 left/right 对应） */
+const RESERVE_EXTRA = 24;
 const ITEM_SELECTOR = ".obplugin-toc-item";
 const CARET_SELECTOR = ".obplugin-toc-caret";
 
@@ -79,8 +81,8 @@ export class FloatingTocPanel {
     this.toolbar.append(
       this.pinButton,
       this.createToolbarButton(doc, "search", "搜索标题", () => this.toggleSearch()),
-      this.createToolbarButton(doc, "arrow-up", "回到顶部", () => this.scrollToEdge("top")),
-      this.createToolbarButton(doc, "arrow-down", "跳到末尾", () => this.scrollToEdge("bottom")),
+      this.createToolbarButton(doc, "chevrons-up", "回到顶部", () => this.scrollToEdge("top")),
+      this.createToolbarButton(doc, "chevrons-down", "跳到末尾", () => this.scrollToEdge("bottom")),
       this.createToolbarButton(doc, "copy", "复制目录到剪贴板", () => void this.copyToc()),
       this.createToolbarButton(doc, "chevron-down", "折叠 / 展开全部标题", () => {
         this.toggleCollapseAll();
@@ -407,7 +409,7 @@ export class FloatingTocPanel {
       return;
     }
     const width = Math.ceil(this.root.getBoundingClientRect().width);
-    contentEl.style.setProperty(RESERVE_VAR, `${width}px`);
+    contentEl.style.setProperty(RESERVE_VAR, `${width + RESERVE_EXTRA}px`);
   }
 
   /* ------------------------------------------------------------ 滚动同步 */

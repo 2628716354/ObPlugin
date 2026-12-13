@@ -4001,11 +4001,11 @@ body.tp-resizing {
 }
 
 .obplugin-toc[data-position="left"] {
-  left: 0;
+  left: 8px;
 }
 
 .obplugin-toc[data-position="right"] {
-  right: 0;
+  right: 8px;
 }
 
 .obplugin-toc[hidden],
@@ -4024,16 +4024,12 @@ body.tp-resizing {
   background: var(--background-secondary);
 }
 
+/* 固定时是一张浮在页边的小卡片：离顶部与底部都留出距离，正文再额外让开一段间隙 */
 .obplugin-toc.is-pinned {
-  border-radius: 0;
-}
-
-.obplugin-toc.is-pinned[data-position="left"] {
-  border-right: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-toc.is-pinned[data-position="right"] {
-  border-left: 1px solid var(--background-modifier-border);
+  top: 18px;
+  bottom: 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
 }
 
 .obplugin-toc:hover:not(.is-pinned),
@@ -4047,8 +4043,8 @@ body.tp-resizing {
   display: none;
   flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
-  margin-bottom: 4px;
+  gap: 4px;
+  margin-bottom: 8px;
   color: var(--text-muted);
 }
 
@@ -4063,9 +4059,9 @@ body.tp-resizing {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  min-height: 22px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   color: inherit;
   background: transparent;
@@ -4084,8 +4080,8 @@ body.tp-resizing {
 }
 
 .obplugin-toc-button .svg-icon {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 
 .obplugin-toc-list {
