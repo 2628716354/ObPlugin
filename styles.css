@@ -17,11 +17,10 @@
   scrollbar-gutter: stable;
 }
 
-/* 功能分类标签页：滚动时吸顶，方便随时切换 */
+/* 功能分类标签页：跟内容一起正常滚动。
+   不要吸顶（position: sticky）：滚动到一半突然固定在顶部、压在卡片上，
+   看起来像卡住了一样，用户已经明确否掉这种表现。 */
 .obplugin-tabs {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   gap: var(--size-4-1);
