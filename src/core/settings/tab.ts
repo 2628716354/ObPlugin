@@ -140,6 +140,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
     this.scope.dispose();
     Alpine.destroyTree(this.containerEl);
     hideTooltip(this.containerEl.ownerDocument);
+    // 布局类只在本次打开期间需要，摘掉以免影响其它插件的设置页
+    this.containerEl.removeClass("obplugin-settings-scroll");
   }
 
 }

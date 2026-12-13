@@ -8,12 +8,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
-  padding-bottom: var(--size-4-6);
+  padding-bottom: var(--size-4-4);
 }
 
-/* 设置内容区固定预留滚动条槽位：各标签页内容高度不同，滚动条出现 / 消失
-   会让卡片可用宽度变化，切换标签时就会左右抖动 */
-.obplugin-settings-scroll {
+/* 设置内容区：固定预留滚动条槽位（各标签页内容高度不同，滚动条出现 / 消失
+   会让卡片可用宽度变化，切换标签时就会左右抖动）；同时把宿主默认的
+   32 / 48 留白收紧，卡片更贴近面板边缘，整体不至于显得空旷。 */
+.vertical-tab-content.obplugin-settings-scroll {
+  padding: var(--size-4-4) var(--size-4-5);
   scrollbar-gutter: stable;
 }
 
@@ -37,7 +39,7 @@
   flex-wrap: wrap;
   gap: var(--size-4-1);
   padding: var(--size-4-1);
-  background-color: var(--background-secondary);
+  background-color: var(--background-primary-alt, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
 }
@@ -136,12 +138,14 @@
   text-align: center;
 }
 
-/* 卡片 */
+/* 卡片：用最接近面板底色的 primary-alt，只靠 1px 描边区分层次。
+   用 background-secondary 在暗色主题里会比底色暗一截，卡片像"挖下去"的洞，
+   色差过重；primary-alt 与底色只差一点点，读起来更一体。 */
 .obplugin-hero {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
-  background-color: var(--background-secondary);
+  background-color: var(--background-primary-alt, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
   padding: var(--size-4-4);
@@ -303,12 +307,12 @@
   font-size: var(--font-ui-small);
 }
 
-/* 普通设置卡片 */
+/* 普通设置卡片：底色与 hero 一致（primary-alt + 描边），避免页面里出现三种明暗 */
 .obplugin-card {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-2);
-  background-color: var(--background-secondary);
+  background-color: var(--background-primary-alt, var(--background-secondary));
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);
   padding: var(--size-4-4);
