@@ -100,3 +100,47 @@ export function recyclePagePreview(plugin: PagePreviewPluginLike): void {
     console.warn("[obplugin] 重载 Page Preview 失败", error);
   }
 }
+
+/** 工作区容器的最小可用面：split 与 tabs 都有这两个方法 */
+type WorkspaceParentLike = {
+  insertChild(index: number, item: WorkspaceLeaf): void;
+  removeChild(item: WorkspaceLeaf): void;
+};
+
+type WorkspaceInternals = {
+  activeLeaf: WorkspaceLeaf | null;
+  iterateLeaves(
+    parent: unknown,
+    callback: (leaf: WorkspaceLeaf & { parentSplit?: WorkspaceParentLike | null }) => void,
+  ): void;
+};
+
+/**
+ * 把悬浮窗里的 leaf「停靠」回工作区，做法与原版 Hover Editor 的
+ * `dockPopoverToWorkspace` 一致：先从游离 split 摘下，再追加到第一个标签组，
+ * 最后按原生方式激活（激活时才把 leaf 的内容 DOM 挂进 tabs）。
+ *
+ * 返回 false 表示找不到可停靠的标签组，调用方应保持窗口原样。
+ */
+export function dockLeafToWorkspace(
+  workspace: Workspace,
+  leaf: WorkspaceLeaf,
+  fromSplit: WorkspaceSplit,
+): boolean {
+  const ws = workspace as unknown as WorkspaceInternals;
+  const parents: WorkspaceParentLike[] = [];
+  ws.iterateLeaves(workspace.rootSplit, (item) => {
+    if (parents.length > 0) return;
+    const parent = item.parentSplit ?? null;
+    if (parent) parents.push(parent);
+  });
+  if (parents.length === 0) return false;
+  const target = parents[0];
+
+  (fromSplit as unknown as WorkspaceParentLike).removeChild(leaf);
+  target.insertChild(-1, leaf);
+  // 先清空再激活：否则 setActiveLeaf 可能认为 leaf 已经是活动页而跳过 tab 切换
+  ws.activeLeaf = null;
+  workspace.setActiveLeaf(leaf, false, true);
+  return true;
+}

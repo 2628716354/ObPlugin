@@ -21,14 +21,18 @@ import { attachTooltip } from "../../core/ui/tooltip";
 import {
   placeHoverWindow,
   type HoverEditorModuleSettings,
-  type HoverOpenMode,
   type HoverRect,
 } from "./core";
-import { createDetachedSplit, createLeafQuietly, splitContainerEl } from "./internal";
+import {
+  createDetachedSplit,
+  createLeafQuietly,
+  dockLeafToWorkspace,
+  splitContainerEl,
+} from "./internal";
 
 export interface HoverWindowOptions {
   file: TFile;
-  /** 原始链接文本（带 #标题 / #^块），交给 openLinkText 处理跳转 */
+  /** 原始链接文本（带 #标题 / #^块），用来解析 subpath 并滚到目标位置 */
   linkText: string;
   sourcePath: string;
   /** 悬停触发的目标元素；命令打开时为空 */
@@ -108,11 +112,12 @@ export class HoverWindow {
     if (this.pinned) this.pinButton.classList.add("is-active");
 
     actions.append(
-      this.pinButton,
-      this.createButton("file-symlink", "在标签页打开", () => void this.openInTab()),
+      // 与原版一致：停靠后 leaf 直接变成工作区里的普通标签页，保留滚动位置与编辑状态
+      this.createButton("popup-open", "停靠到工作区（变成原生标签页）", () => this.dockToWorkspace()),
       this.createButton("x", "关闭", () => void this.close()),
     );
-    title.append(this.titleText, actions);
+    // 图钉放在标题左侧，和原版一致
+    title.append(this.pinButton, this.titleText, actions);
 
     this.body = this.doc.createElement("div");
     this.body.className = "obplugin-hover-body";
@@ -362,17 +367,29 @@ export class HoverWindow {
     this.closeTimer = 0;
   }
 
-  private currentMode(): HoverOpenMode {
-    const view = this.leaf?.view;
-    if (view instanceof MarkdownView) return view.getMode();
-    return this.settings.mode;
-  }
+  /**
+   * 停靠回工作区：把窗内的真实 leaf 直接挪进第一个标签组，窗口随之消失。
+   * 与原版 `dockPopoverToWorkspace` 相同——不新建 leaf、不重新打开文件，
+   * 因此滚动位置、撤销历史与未保存的编辑都原样保留。
+   */
+  dockToWorkspace(): void {
+    if (this.closed) return;
+    const leaf = this.leaf;
+    const split = this.split;
+    if (!leaf || !split) return;
 
-  private async openInTab(): Promise<void> {
-    const file = this.file;
-    const mode = this.currentMode();
-    await this.close();
-    const leaf = this.host.app.workspace.getLeaf("tab");
-    await leaf.openFile(file, { active: true, state: { mode } });
+    if (!dockLeafToWorkspace(this.host.app.workspace, leaf, split)) {
+      console.warn("[obplugin] 悬浮编辑器：没有可停靠的标签组");
+      return;
+    }
+
+    this.leaf = null;
+    this.split = null;
+    this.closed = true;
+    this.clearCloseTimer();
+    for (const dispose of this.disposers.splice(0)) dispose();
+    splitContainerEl(split).remove();
+    this.el.remove();
+    this.onClose(this);
   }
 }

@@ -135,6 +135,7 @@
 - **关闭顺序**：先撤监听、恢复 `previousActiveLeaf`（仅当 activeLeaf 是窗内 leaf），再 `leaf.detach()`，最后移除 split 与窗口 DOM。`detach` 会触发 `view.close()` 正常保存；窗口自己移除 DOM 不会保存，必须走 detach。
 - **Esc 只在焦点位于窗内时接管**：全局捕获 Esc 会抢走命令面板 / 弹窗的关闭键；未钉住的窗口本来就会在指针离开后自动关闭，钉住的窗口可用标题栏按钮或命令关闭。
 - **窗口是 `position: fixed` + `resize: both`**：`styles.css` 必须给 `.obplugin-hover-window` 设 `overflow: hidden`（否则缩放柄不出现）并限制 `max-width/height: calc(100vw/100vh - 16px)`；窗内 `.workspace-split` / `.workspace-leaf` / `.view-content` 全部 `height:100%`，并隐藏 `.view-header` 与 `.inline-title`，否则会出现双层标题和空白滚动区。
+- **停靠回工作区要「挪 leaf」而不是「重新打开文件」**：先 `fromSplit.removeChild(leaf)`（游离 split 的 `parent` 为 null，`removeChild` 会跳过替换父级、不会抛错），再对第一个工作区标签组 `tabs.insertChild(-1, leaf)`，最后把 `workspace.activeLeaf` 置空再 `setActiveLeaf(leaf, false, true)`。`setActiveLeaf` 内部会对 tabs 调 `selectTabIndex`，内容 DOM 这时才挂进 tabs，所以激活不能省。用 `getLeaf("tab").openFile` 另开一个 leaf 会丢滚动位置与撤销历史。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
 

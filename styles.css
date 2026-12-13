@@ -4781,7 +4781,8 @@ body.tp-resizing {
   align-items: center;
   gap: var(--size-4-2, 8px);
   height: 34px;
-  padding: 0 4px 0 10px;
+  /* 左侧放图钉，右侧放动作按钮；标题文字居中留白 */
+  padding: 0 4px 0 6px;
   background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
   cursor: grab;
