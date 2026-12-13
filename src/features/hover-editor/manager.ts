@@ -16,8 +16,21 @@ export class HoverEditorManager {
    */
   private static readonly BASE_Z = 41;
   private windows: HoverWindow[] = [];
+  /** layout-change 合并后的空窗清理定时器 */
+  private pruneTimer = 0;
 
-  constructor(private readonly host: FeatureHost) {}
+  constructor(private readonly host: FeatureHost) {
+    // 拖拽搬 leaf 会触发 layout-change；延迟检查一遍空壳窗口，避免任何路径漏掉收尾
+    this.host.scope.onWorkspace("layout-change", () => this.schedulePrune());
+  }
+
+  private schedulePrune(): void {
+    if (this.pruneTimer) window.clearTimeout(this.pruneTimer);
+    this.pruneTimer = window.setTimeout(() => {
+      this.pruneTimer = 0;
+      for (const item of [...this.windows]) item.pruneIfEmpty();
+    }, 50);
+  }
 
   private get settings() {
     return this.host.settings.hoverEditor;
@@ -169,6 +182,10 @@ export class HoverEditorManager {
   }
 
   async closeAll(): Promise<void> {
+    if (this.pruneTimer) {
+      window.clearTimeout(this.pruneTimer);
+      this.pruneTimer = 0;
+    }
     await Promise.all([...this.windows].map((window) => window.close()));
     this.windows = [];
   }

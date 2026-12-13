@@ -657,6 +657,8 @@ export class HoverWindow {
     if (!this.extraLeaves.includes(dragged)) this.extraLeaves.push(dragged);
     // drop 阶段不要动拖拽源手柄，等 dragend 结束后再换绑
     this.scheduleInstallDragHandle(dragged);
+    // 结构万一没接上，至少不要把空壳留在屏幕上
+    this.win.setTimeout(() => this.pruneIfEmpty(), 0);
   }
 
   /** leaf 的内容 DOM 是否还挂在本窗口的游离 split 下 */
@@ -713,10 +715,40 @@ export class HoverWindow {
     this.win.setTimeout(() => this.installDragHandle(leaf), 0);
   }
 
-  /** 拖拽收尾：清掉全局拖拽态并按需关窗 / 晋升剩余栏（可重复调用） */
+  /** 拖拽收尾：按 DOM 实况校正跟踪表，必要时关窗 / 晋升剩余栏（可重复调用） */
   private finishDrag(leaf: WorkspaceLeaf): void {
     if (HoverWindow.dragging?.leaf === leaf) HoverWindow.dragging = null;
-    this.finishDockIfMoved(leaf);
+    if (this.closed || !this.split) return;
+
+    // 跟踪表可能因为多次并栏 / 拖出而过期，先按「DOM 还在不在本窗口」筛一遍
+    this.extraLeaves = this.extraLeaves.filter((item) => this.isLeafInside(item));
+    if (!this.isLeafInside(leaf) && leaf === this.leaf) {
+      const next = this.extraLeaves.shift();
+      if (!next) {
+        this.leaf = null;
+        this.disposeChrome(this.split);
+        return;
+      }
+      this.leaf = next;
+      const text = next.view.getDisplayText?.() ?? "";
+      this.titleText.textContent = text;
+      attachTooltip(this.titleText, text);
+    }
+
+    this.pruneIfEmpty();
+  }
+
+  /**
+   * 兜底：窗口 split 里已经没有任何 leaf DOM 时只拆外壳，避免残留空窗。
+   * 正常情况下不会走到这里；一旦触发说明某次搬 leaf 失败，至少别把空壳留在屏幕上。
+   */
+  pruneIfEmpty(): void {
+    if (this.closed || !this.split) return;
+    if (splitContainerEl(this.split).querySelector(".workspace-leaf")) return;
+    console.warn("[obplugin] 悬浮编辑器：窗口内已无内容，关闭空窗");
+    this.leaf = null;
+    this.extraLeaves = [];
+    this.disposeChrome(this.split);
   }
 
   /**
@@ -725,25 +757,6 @@ export class HoverWindow {
    */
   private scheduleDragFinish(leaf: WorkspaceLeaf): void {
     this.win.setTimeout(() => this.finishDrag(leaf), 0);
-  }
-
-  /** 拖拽结束后检查这一栏是否已被工作区或别的悬浮窗接管 */
-  private finishDockIfMoved(leaf: WorkspaceLeaf): void {
-    if (this.closed || !this.split || this.isLeafInside(leaf)) return;
-    if (leaf !== this.leaf) {
-      this.extraLeaves = this.extraLeaves.filter((item) => item !== leaf);
-      return;
-    }
-    // 主视图被拖走：若还有并入的栏，提升一栏继续显示，否则整个窗口收掉
-    const next = this.extraLeaves.shift();
-    if (!next) {
-      this.disposeChrome(this.split);
-      return;
-    }
-    this.leaf = next;
-    const text = next.view.getDisplayText?.() ?? "";
-    this.titleText.textContent = text;
-    attachTooltip(this.titleText, text);
   }
 
   /** 拆掉窗口与游离 split；leaf 已交给工作区时不要 detach */
