@@ -55,7 +55,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 34;
+export const SETTINGS_SCHEMA_VERSION = 35;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -152,6 +152,8 @@ export interface ObPluginSettings {
   featureOrder: string[];
   /** 插件级：收藏的功能 id，按收藏先后排列，「收藏」页按这个顺序展示（schema 34） */
   favoriteFeatures: string[];
+  /** 插件级：分类导航收成左侧一列图标（悬停显示名称），关掉则回到顶部横排文字（schema 35） */
+  railNav: boolean;
   /** 插件级：各功能注册的命令 / 功能区图标的隐藏与改名（schema 20） */
   capabilities: CapabilityPrefs;
   /** 「导出」工具模块的配置 */
@@ -248,6 +250,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   disabledFeatures: ["any-to-md", "table-plus"],
   featureOrder: [],
   favoriteFeatures: [],
+  railNav: false,
   capabilities: {},
   anyToMd: {
     enabled: true,
@@ -554,6 +557,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     disabledFeatures: migratedDisabledFeatures(data.schemaVersion, data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
     favoriteFeatures: normalizeFeatureOrder(data.favoriteFeatures),
+    railNav: bool(data.railNav, DEFAULT_SETTINGS.railNav),
     capabilities: normalizeCapabilities(data.capabilities),
     exportModule: {
       folder,

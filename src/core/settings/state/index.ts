@@ -49,7 +49,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createCleanImagesState(ctx),
     ...createFloatingTocState(ctx),
     ...createHoverEditorState(ctx),
-    ...createTabsState(),
+    ...createTabsState(ctx),
     ...createFavoritesState(ctx),
     ...createFeatureState(ctx),
 
@@ -57,6 +57,11 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
       // x-model 改动后写回插件设置
       this.$watch?.("autoCheck", (value: boolean) => {
         plugin.settings.autoCheckUpdates = value;
+        void plugin.saveSettings();
+      });
+      // 左侧图标导航：纯界面偏好，但用户要求长期保留，所以写进设置
+      this.$watch?.("railNav", (value: boolean) => {
+        plugin.settings.railNav = value;
         void plugin.saveSettings();
       });
       // x-ref / x-for 在这一帧才就绪；事件委托在容器上，之后行怎么重建都不用重绑

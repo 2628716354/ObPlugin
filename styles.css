@@ -17,10 +17,22 @@
   scrollbar-gutter: stable;
 }
 
-/* 功能分类标签页：跟内容一起正常滚动。
-   不要吸顶（position: sticky）：滚动到一半突然固定在顶部、压在卡片上，
-   看起来像卡住了一样，用户已经明确否掉这种表现。 */
-.obplugin-tabs {
+/* 分类导航与内容：默认上下排（顶部文字标签）；打开「左侧图标导航」后
+   变成左侧一列图标 + 右侧内容（data-rail 由 Alpine 绑定在 .obplugin-root 上）。 */
+.obplugin-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.obplugin-panels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-width: 0;
+}
+
+.obplugin-nav {
   display: flex;
   flex-wrap: wrap;
   gap: var(--size-4-1);
@@ -32,6 +44,9 @@
 
 .obplugin-tab {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4-1);
   border: none;
   background: transparent;
   box-shadow: none;
@@ -43,6 +58,13 @@
   line-height: 1.4;
 }
 
+/* 图标只在左侧竖排时显示；顶部横排沿用原来的纯文字 */
+.obplugin-tab-icon {
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
 .obplugin-tab:hover {
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
@@ -51,6 +73,43 @@
 .obplugin-tab[data-active="true"] {
   background-color: var(--interactive-accent);
   color: var(--text-on-accent);
+}
+
+/* 左侧图标导航（data-rail="true"）：
+   竖排、只占自己一列、粘在左侧；因为不压住卡片，滚动时固定住是安全的。 */
+.obplugin-root[data-rail="true"] .obplugin-body {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.obplugin-root[data-rail="true"] .obplugin-nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: 0 0 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.obplugin-root[data-rail="true"] .obplugin-tab {
+  width: 32px;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+}
+
+.obplugin-root[data-rail="true"] .obplugin-tab-icon {
+  display: inline-flex;
+}
+
+/* 竖排时文字只留给读屏：不用 display:none，否则读屏也读不到名称 */
+.obplugin-root[data-rail="true"] .obplugin-tab-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .obplugin-tab-panel {
@@ -561,9 +620,19 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--size-4-3);
   padding-top: var(--size-4-3);
   border-top: 1px solid var(--background-modifier-border);
+}
+
+/* 两个界面开关（自动检查更新 / 左侧图标导航）一组放左边 */
+.obplugin-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-3);
+  min-width: 0;
 }
 
 .obplugin-switch-group {

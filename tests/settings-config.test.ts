@@ -295,6 +295,12 @@ describe("normalizeSettings", () => {
     expect(settings.favoriteFeatures).toEqual(["hover-editor", "export", "wiki"]);
   });
 
+  it("左侧图标导航默认关闭，非布尔值回落", () => {
+    expect(normalizeSettings(null).railNav).toBe(false);
+    expect(normalizeSettings({ railNav: true }).railNav).toBe(true);
+    expect(normalizeSettings({ railNav: "yes" }).railNav).toBe(false);
+  });
+
   it("AnyToMd：默认全选两个转换器、AI 打分开启且分数线 7", () => {
     const fresh = normalizeSettings(null);
     expect(fresh.anyToMd).toEqual({

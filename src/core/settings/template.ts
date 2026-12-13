@@ -8,7 +8,7 @@
  * CSP 构建不支持任意 JS 表达式，模板里只绑定状态字段与组件方法。
  */
 import { GITEE_REPO_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../config";
-import { FAVORITES_CATEGORY, FEATURE_CATEGORIES } from "./categories";
+import { FAVORITES_CATEGORY, FEATURE_CATEGORIES, type FeatureCategory } from "./categories";
 
 /** 设置面板中的一个功能块 */
 export interface FeatureCard {
@@ -96,13 +96,23 @@ function heroCard(): string {
     <div class="obplugin-hero-desc">插件工具箱</div>
 
     <div class="obplugin-actions">
-      <div class="obplugin-switch-group">
-        <span class="obplugin-row-title">自动检查更新</span>
-        <span class="obplugin-help" data-tip="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
-        <label class="obplugin-switch">
-          <input type="checkbox" x-model="autoCheck" />
-          <span class="obplugin-slider"></span>
-        </label>
+      <div class="obplugin-switch-row">
+        <div class="obplugin-switch-group">
+          <span class="obplugin-row-title">自动检查更新</span>
+          <span class="obplugin-help" data-tip="启动时自动检查新版本，发现后弹窗提示，可在本面板内一键更新">?</span>
+          <label class="obplugin-switch">
+            <input type="checkbox" x-model="autoCheck" />
+            <span class="obplugin-slider"></span>
+          </label>
+        </div>
+        <div class="obplugin-switch-group">
+          <span class="obplugin-row-title">左侧图标导航</span>
+          <span class="obplugin-help" data-tip="分类标签收成左侧一列图标，悬停显示名称&#10;关掉则恢复顶部横排文字标签">?</span>
+          <label class="obplugin-switch">
+            <input type="checkbox" x-model="railNav" />
+            <span class="obplugin-slider"></span>
+          </label>
+        </div>
       </div>
       <button class="obplugin-btn" type="button" x-bind:disabled="busy" x-on:click="primaryAction">
         <span x-text="busy ? '处理中…' : '检查更新'"></span>
@@ -123,29 +133,6 @@ export function buildTemplate(features: FeatureCard[]): string {
     ...category,
     cards: features.filter((feature) => feature.category === category.id),
   })).filter((group) => group.cards.length > 0);
-
-  // 「收藏」页固定排在最前：即使一张都没收藏也保留入口，避免用户找不到收藏功能
-  const favoritesTab = `
-    <button
-      type="button"
-      role="tab"
-      class="obplugin-tab"
-      x-bind:data-active="isTab('${FAVORITES_CATEGORY.id}')"
-      x-on:click="selectTab('${FAVORITES_CATEGORY.id}')"
-    >${FAVORITES_CATEGORY.name}</button>`;
-
-  const tabs = groups
-    .map(
-      (group) => `
-    <button
-      type="button"
-      role="tab"
-      class="obplugin-tab"
-      x-bind:data-active="isTab('${group.id}')"
-      x-on:click="selectTab('${group.id}')"
-    >${group.name}</button>`,
-    )
-    .join("");
 
   const panels = groups
     .map(
@@ -168,13 +155,42 @@ ${feature.html}
     <div class="obplugin-fav-empty">还没有收藏的卡片：点卡片右上角的星标，就能把它钉到这一页。</div>
   </div>`;
 
+  // 「收藏」页固定排在最前：即使一张都没收藏也保留入口，避免用户找不到收藏功能
+  const tabs = [FAVORITES_CATEGORY, ...groups].map(tabButton).join("");
+
   return `
-<div class="obplugin-root" x-data="obpluginSettings">
+<div class="obplugin-root" x-data="obpluginSettings" x-bind:data-rail="railNav">
 ${heroCard()}
-  <div class="obplugin-tabs" role="tablist">${favoritesTab}${tabs}
-  </div>
+  <div class="obplugin-body">
+    <div class="obplugin-nav" role="tablist">${tabs}
+    </div>
+    <div class="obplugin-panels">
 ${favoritesPanel}
 ${panels}
+    </div>
+  </div>
 </div>
 `;
+}
+
+/**
+ * 一个分类标签：图标 + 文字。
+ * 横排时只显示文字、竖排（左侧图标导航）时只显示图标，文字仍留在 DOM 里给读屏，
+ * 悬停名称统一用 `data-tip`（走共享提示，不另写 aria-label）。
+ */
+function tabButton(category: FeatureCategory): string {
+  return `
+      <button
+        type="button"
+        role="tab"
+        class="obplugin-tab"
+        data-tip="${category.name}"
+        x-bind:data-active="isTab('${category.id}')"
+        x-on:click="selectTab('${category.id}')"
+      >
+        <span class="obplugin-tab-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${category.icon}</svg>
+        </span>
+        <span class="obplugin-tab-text">${category.name}</span>
+      </button>`;
 }

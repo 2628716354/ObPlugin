@@ -58,4 +58,17 @@ describe("设置面板分类", () => {
     // 卡片块带上所属分类：取消收藏时要按它挪回原分页
     expect(html).toContain(`data-feature-id="export" data-category="content"`);
   });
+
+  it("分类标签同时带图标与文字，布局模式由 railNav 绑定", () => {
+    const html = buildTemplate([
+      { id: "export", name: "导出", category: "content", html: "<div>导出卡片</div>" },
+    ]);
+    // 左侧图标导航开关：data-rail 在根节点上，CSS 据此切换横排 / 竖排
+    expect(html).toContain(`x-bind:data-rail="railNav"`);
+    expect(html).toContain(`class="obplugin-nav"`);
+    expect(html).toContain(`class="obplugin-tab-icon"`);
+    expect(html).toContain(`class="obplugin-tab-text"`);
+    // 竖排只显示图标，名称靠悬浮提示
+    expect(html).toContain(`data-tip="导出与转换"`);
+  });
 });
