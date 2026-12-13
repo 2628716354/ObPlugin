@@ -79,7 +79,7 @@ export class HoverEditorManager {
         pinned,
         zIndex: HoverEditorManager.BASE_Z + this.liveWindows().length,
         index: this.windows.length,
-        onTearOut: (leaf, x, y) => this.tearOut(leaf, x, y),
+        onTearOut: (leaf, x, y, showNavbar) => this.tearOut(leaf, x, y, showNavbar),
       },
       (closed) => this.forget(closed),
       (raised) => this.raise(raised),
@@ -107,18 +107,19 @@ export class HoverEditorManager {
    * 把某一栏拖到所有悬浮窗之外：在松手位置新建一个钉住的小窗，
    * 直接接管该 leaf，滚动位置与撤销历史都保留（不重新打开文件）。
    */
-  tearOut(leaf: WorkspaceLeaf, x: number, y: number): void {
+  tearOut(leaf: WorkspaceLeaf, x: number, y: number, showNavbar = false): void {
     const file = (leaf.view as unknown as { file?: TFile }).file;
     if (!file) return;
     // 先同步摘下来：drop 之后紧接着的 dragend 才能判断它已离开源窗口
     detachItem(leaf);
-    void this.openExisting(file, leaf, { left: x, right: x, top: y, bottom: y });
+    void this.openExisting(file, leaf, { left: x, right: x, top: y, bottom: y }, showNavbar);
   }
 
   private async openExisting(
     file: TFile,
     leaf: WorkspaceLeaf,
     anchor: HoverRect,
+    showNavbar: boolean,
   ): Promise<void> {
     await this.trimWindows();
     const window = new HoverWindow(
@@ -130,9 +131,10 @@ export class HoverEditorManager {
         anchor,
         pinned: true,
         existingLeaf: leaf,
+        showNavbar,
         zIndex: HoverEditorManager.BASE_Z + this.liveWindows().length,
         index: this.windows.length,
-        onTearOut: (item, x, y) => this.tearOut(item, x, y),
+        onTearOut: (item, x, y, navbar) => this.tearOut(item, x, y, navbar),
       },
       (closed) => this.forget(closed),
       (raised) => this.raise(raised),

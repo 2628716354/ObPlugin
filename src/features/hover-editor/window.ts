@@ -58,8 +58,10 @@ export interface HoverWindowOptions {
   index: number;
   /** 直接接管一个已有 leaf（把分栏拖出来变成独立小窗），不再新建视图 */
   existingLeaf?: WorkspaceLeaf;
+  /** 拖出成新窗时是否延续原窗口的文档头显隐 */
+  showNavbar?: boolean;
   /** 把某一栏拖到所有悬浮窗之外时的回调：由管理在落点新建小窗 */
-  onTearOut?: (leaf: WorkspaceLeaf, x: number, y: number) => void;
+  onTearOut?: (leaf: WorkspaceLeaf, x: number, y: number, showNavbar: boolean) => void;
 }
 
 export class HoverWindow {
@@ -79,7 +81,12 @@ export class HoverWindow {
   private readonly navbarButton: HTMLElement;
   private readonly targetEl?: HTMLElement;
   private readonly existingLeaf?: WorkspaceLeaf;
-  private readonly onTearOut?: (leaf: WorkspaceLeaf, x: number, y: number) => void;
+  private readonly onTearOut?: (
+    leaf: WorkspaceLeaf,
+    x: number,
+    y: number,
+    showNavbar: boolean,
+  ) => void;
   private readonly onClose: (window: HoverWindow) => void;
   private readonly onRaise: (window: HoverWindow) => void;
   private readonly disposers: Array<() => void> = [];
@@ -156,6 +163,8 @@ export class HoverWindow {
     );
     // 图钉放在标题左侧，和原版一致
     title.append(this.pinButton, this.titleText, actions);
+    // 从别的窗口拖出来的，延续原窗口的文档头显隐状态
+    if (options.showNavbar) this.toggleViewHeader(true);
 
     this.body = this.doc.createElement("div");
     this.body.className = "obplugin-hover-body";
@@ -520,7 +529,10 @@ export class HoverWindow {
       event.stopPropagation();
       const zone = this.dropZoneOf(event, target);
       this.hideDropPreview();
+      const from = drag.from;
       this.adoptLeaf(drag.leaf, target, zone);
+      // dragend 在 DOM 移动后不一定会派发，兜底让来源窗口自己收尾
+      from.scheduleDragFinish(drag.leaf);
     };
     // 拖到所有悬浮窗之外：按原生方式停靠回主区域（主界面不会出现预览阴影）
     const documentOver = (event: DragEvent): void => {
@@ -538,15 +550,15 @@ export class HoverWindow {
       const target = event.target as Element | null;
       if (target?.closest(".obplugin-hover-window")) return;
       event.preventDefault();
-      this.onTearOut?.(drag.leaf, event.clientX, event.clientY);
+      this.onTearOut?.(drag.leaf, event.clientX, event.clientY, this.navbarVisible);
+      this.scheduleDragFinish(drag.leaf);
     };
 
     // dragend 挂在文档上：手柄可能刚换绑/被移走，靠源元素自己派发不可靠
     const documentDragEnd = (): void => {
       const drag = HoverWindow.dragging;
       if (!drag || drag.from !== this) return;
-      HoverWindow.dragging = null;
-      this.finishDockIfMoved(drag.leaf);
+      this.finishDrag(drag.leaf);
     };
 
     // 捕获阶段拦下，避免被 CodeMirror 当成拖入文本处理
@@ -699,6 +711,20 @@ export class HoverWindow {
   /** 拖拽结束之后再换绑手柄：drop 阶段就改绑会把 dragend 交给新窗口，原窗口收不掉 */
   private scheduleInstallDragHandle(leaf: WorkspaceLeaf): void {
     this.win.setTimeout(() => this.installDragHandle(leaf), 0);
+  }
+
+  /** 拖拽收尾：清掉全局拖拽态并按需关窗 / 晋升剩余栏（可重复调用） */
+  private finishDrag(leaf: WorkspaceLeaf): void {
+    if (HoverWindow.dragging?.leaf === leaf) HoverWindow.dragging = null;
+    this.finishDockIfMoved(leaf);
+  }
+
+  /**
+   * drop 之后延迟兜底收尾：Chromium 在拖拽源 DOM 被移动 / 换绑后可能不再派发 dragend，
+   * 只靠 dragend 会留下收不掉的空窗口。
+   */
+  private scheduleDragFinish(leaf: WorkspaceLeaf): void {
+    this.win.setTimeout(() => this.finishDrag(leaf), 0);
   }
 
   /** 拖拽结束后检查这一栏是否已被工作区或别的悬浮窗接管 */
