@@ -41,7 +41,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 25;
+export const SETTINGS_SCHEMA_VERSION = 26;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -186,8 +186,8 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,
   autoCheckUpdates: true,
   lastCheckAt: 0,
-  // AnyToMd 默认停用：设置卡片与右键菜单都不出现，需要时在功能管理里手动开启
-  disabledFeatures: ["any-to-md"],
+  // AnyToMd、表格增强默认停用：设置卡片与右键菜单都不出现，需要时在功能管理里手动开启
+  disabledFeatures: ["any-to-md", "table-plus"],
   featureOrder: [],
   capabilities: {},
   anyToMd: {
@@ -364,13 +364,14 @@ export function normalizeDisabledFeatures(value: unknown): string[] {
 
 /**
  * schema 24：AnyToMd 改为默认停用。
- * 老配置升级时补进停用列表一次（之后用户手动开启就会持久保留，不会每次启动又被关掉）。
+ * schema 26：表格增强改为默认停用（实时预览的表格部件还没做稳，需要时在功能管理里手动开启）。
+ * 老配置升级时各补进停用列表一次（之后用户手动开启就会持久保留，不会每次启动又被关掉）。
  */
 function migratedDisabledFeatures(schemaVersion: unknown, value: unknown): string[] {
   const list = normalizeDisabledFeatures(value);
-  if (number(schemaVersion, 0) < 24 && !list.includes("any-to-md")) {
-    return [...list, "any-to-md"];
-  }
+  const version = number(schemaVersion, 0);
+  if (version < 24 && !list.includes("any-to-md")) list.push("any-to-md");
+  if (version < 26 && !list.includes("table-plus")) list.push("table-plus");
   return list;
 }
 
