@@ -8,8 +8,12 @@ import type { FeatureHost } from "../../core/feature";
 import { HoverWindow } from "./window";
 
 export class HoverEditorManager {
+  /**
+   * 悬浮窗层级：高于编辑器内容、低于 Obsidian 的 modal(50) / menu(65) / tooltip(70)。
+   * 之前每次点击都自增 z-index，点几次就会盖住原生菜单，所以改为固定窗口数内的排序值。
+   */
+  private static readonly BASE_Z = 41;
   private windows: HoverWindow[] = [];
-  private topZ = 60;
 
   constructor(private readonly host: FeatureHost) {}
 
@@ -53,7 +57,7 @@ export class HoverEditorManager {
     return file instanceof TFile && file.extension === "md" ? file : null;
   }
 
-  /** 打开悬浮窗；同文件已打开时只置顶并返回已有窗口 */
+  /** 每次悬停都开一个新窗口；同一笔记重复预览时不再复用旧窗口 */
   async open(
     file: TFile,
     linkText: string,
@@ -61,14 +65,6 @@ export class HoverEditorManager {
     targetEl?: HTMLElement,
     pinned = false,
   ): Promise<HoverWindow | null> {
-    const existing = this.windows.find(
-      (window) => !window.isClosed && window.file.path === file.path,
-    );
-    if (existing) {
-      existing.reveal();
-      return existing;
-    }
-
     await this.trimWindows();
 
     const window = new HoverWindow(
@@ -79,13 +75,14 @@ export class HoverEditorManager {
         sourcePath,
         targetEl,
         pinned,
-        zIndex: ++this.topZ,
+        zIndex: HoverEditorManager.BASE_Z + this.liveWindows().length,
         index: this.windows.length,
       },
       (closed) => this.forget(closed),
       (raised) => this.raise(raised),
     );
     this.windows.push(window);
+    this.applyStacking();
 
     try {
       await window.open();
@@ -129,11 +126,23 @@ export class HoverEditorManager {
 
   private forget(window: HoverWindow): void {
     this.windows = this.windows.filter((item) => item !== window);
+    this.applyStacking();
   }
 
   private raise(window: HoverWindow): void {
-    window.el.style.zIndex = String(++this.topZ);
     this.windows = [...this.windows.filter((item) => item !== window), window];
+    this.applyStacking();
+  }
+
+  /** 按窗口顺序重排层级，最多 6 个窗口也不会碰到 Obsidian 的 menu(65) 层 */
+  private applyStacking(): void {
+    this.liveWindows().forEach((window, index) => {
+      window.el.style.zIndex = String(HoverEditorManager.BASE_Z + index);
+    });
+  }
+
+  private liveWindows(): HoverWindow[] {
+    return this.windows.filter((window) => !window.isClosed);
   }
 
   /** 超过上限时优先关闭最早的未钉住窗口 */

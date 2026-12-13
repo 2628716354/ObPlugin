@@ -141,6 +141,9 @@
 - **原生菜单打开时不要按「点击外部关闭」处理**：文档头「更多」、右键菜单都挂在 `body` 下，属于窗口外部。若 `pointerdown` 时直接 detach leaf，菜单项的 click 就再也拿不到可用视图，表现为「菜单出来了，再点都没反应」。本实现在 `scheduleClose()` 与 `onDocumentPointerDown()` 里都先查 `.menu / .menu-container`，菜单存在就跳过关闭。
 - **「更多」按钮的 `has-active-menu` 是原生防重入标记**：Obsidian 的处理器开头就是 `if (currentTarget.hasClass("has-active-menu")) return;`，如果菜单已关但 class 残留，后续点击会被永久吞掉。窗口在捕获阶段监听 `click`，确认当前没有打开的菜单后清掉这个残留 class（只对我们窗内的 `.view-header .clickable-icon` 生效）。
 - **拖拽停靠要补回 view-header 图标**：Obsidian 1.6 起去掉了可拖拽的 `.view-header-icon`。在窗内 leaf 的 `.view-header` 最前面插入一个 `draggable` 图标，`dragstart` 调 `workspace.onDragLeaf(event, leaf)`（内部 API）即可获得原生拆分/停靠指示；`dragend` 时比较 `leaf.parentSplit` 与游离 split，若已被工作区接管就只拆窗口外壳、不要 detach。
+- **悬浮窗 z-index 必须低于菜单层**：Obsidian 的层级是 modal 50 / menu 65 / tooltip 70 / dragged-item 80。之前每次点击都 `++zIndex`，点几次就超过 65，原生「更多」菜单会被悬浮窗盖住，看起来像「只有第一次能打开菜单」。现在按窗口顺序固定分配 41 起（最多 6 个窗口也只到 46），点击只调整顺序、不再无限自增。
+- **每次悬停都新开窗口，不做同文件去重**：去重会让「再次 Ctrl + 悬停同一链接」只闪一下旧窗。现在 `manager.open()` 不再查找已存在窗口；上限内允许同一笔记多开，便于左右对照。
+- **悬浮窗之间拖拽分栏**：`window.ts` 用静态 `HoverWindow.dragging` 记录拖拽源，目标窗口在 `el` 的**捕获阶段**监听 `dragover/drop`（否则会被 CodeMirror 当作文本拖入），按落点算 left/right/top/bottom 并高亮；`drop` 时在目标窗口的游离 split 下插一层新的 `createDetachedSplit(workspace, sideBySide ? "vertical" : "horizontal")`，把两个 leaf 依次 `attachItem` 进去，并把拖入的 leaf 记到 `extraLeaves`，关闭 / 停靠时一起处理。源窗口的 `dragend` 发现 `leaf.parentSplit` 已变就只拆外壳（**不要 detach**）。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
 

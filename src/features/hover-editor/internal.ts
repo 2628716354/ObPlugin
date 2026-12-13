@@ -39,10 +39,14 @@ type SplitConstructor = new (workspace: Workspace, direction: "vertical" | "hori
 /**
  * 创建一个不参与工作区布局的 split：挂上 getRoot / getContainer 后，
  * 里面 createLeafInParent 出来的真实视图才能正常解析资源与快捷键。
+ * 注意 Obsidian 的方向命名：`vertical` 是左右分栏（flex-row），`horizontal` 是上下分栏。
  */
-export function createDetachedSplit(workspace: Workspace): WorkspaceSplit {
+export function createDetachedSplit(
+  workspace: Workspace,
+  direction: "vertical" | "horizontal" = "vertical",
+): WorkspaceSplit {
   const Split = WorkspaceSplit as unknown as SplitConstructor;
-  const split = new Split(workspace, "vertical");
+  const split = new Split(workspace, direction);
   const internal = split as unknown as {
     getRoot?: () => unknown;
     getContainer?: () => unknown;
@@ -107,6 +111,21 @@ type WorkspaceParentLike = {
   removeChild(item: WorkspaceLeaf): void;
 };
 
+/** 把 leaf 从当前父容器里摘下来（parent 为 null 时什么也不做） */
+export function detachItem(item: WorkspaceLeaf | WorkspaceSplit): void {
+  const parent = (item as unknown as { parent?: WorkspaceParentLike | null }).parent;
+  parent?.removeChild(item as WorkspaceLeaf);
+}
+
+/** 把 leaf 或嵌套 split 追加进父 split；index 为 -1 表示末尾 */
+export function attachItem(
+  parent: WorkspaceSplit,
+  index: number,
+  item: WorkspaceLeaf | WorkspaceSplit,
+): void {
+  (parent as unknown as WorkspaceParentLike).insertChild(index, item as WorkspaceLeaf);
+}
+
 type WorkspaceInternals = {
   activeLeaf: WorkspaceLeaf | null;
   iterateLeaves(
@@ -120,12 +139,13 @@ type WorkspaceInternals = {
  * `dockPopoverToWorkspace` 一致：先从游离 split 摘下，再追加到第一个标签组，
  * 最后按原生方式激活（激活时才把 leaf 的内容 DOM 挂进 tabs）。
  *
+ * `fromSplit` 不传时从 leaf 当前父容器自动摘除（用于嵌套分栏里的 leaf）。
  * 返回 false 表示找不到可停靠的标签组，调用方应保持窗口原样。
  */
 export function dockLeafToWorkspace(
   workspace: Workspace,
   leaf: WorkspaceLeaf,
-  fromSplit: WorkspaceSplit,
+  fromSplit?: WorkspaceSplit | null,
 ): boolean {
   const ws = workspace as unknown as WorkspaceInternals;
   const parents: WorkspaceParentLike[] = [];
@@ -137,7 +157,8 @@ export function dockLeafToWorkspace(
   if (parents.length === 0) return false;
   const target = parents[0];
 
-  (fromSplit as unknown as WorkspaceParentLike).removeChild(leaf);
+  if (fromSplit) (fromSplit as unknown as WorkspaceParentLike).removeChild(leaf);
+  else detachItem(leaf);
   target.insertChild(-1, leaf);
   // 先清空再激活：否则 setActiveLeaf 可能认为 leaf 已经是活动页而跳过 tab 切换
   ws.activeLeaf = null;

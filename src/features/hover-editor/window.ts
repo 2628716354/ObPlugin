@@ -24,8 +24,10 @@ import {
   type HoverRect,
 } from "./core";
 import {
+  attachItem,
   createDetachedSplit,
   createLeafQuietly,
+  detachItem,
   dockLeafToWorkspace,
   leafParentOf,
   splitContainerEl,
@@ -66,6 +68,10 @@ export class HoverWindow {
 
   private split: WorkspaceSplit | null = null;
   private leaf: WorkspaceLeaf | null = null;
+  /** 通过「拖到本窗口」并入的额外 leaf（分栏后的另一半） */
+  private extraLeaves: WorkspaceLeaf[] = [];
+  /** 当前正在拖拽的 leaf 来自哪个窗口；拖到另一个悬浮窗时由目标接管 */
+  private static dragging: { leaf: WorkspaceLeaf; from: HoverWindow } | null = null;
   private previousActiveLeaf: WorkspaceLeaf | null = null;
   private pinned: boolean;
   private closed = false;
@@ -133,6 +139,7 @@ export class HoverWindow {
 
     this.body = this.doc.createElement("div");
     this.body.className = "obplugin-hover-body";
+    this.bindDropTarget();
 
     this.el.append(title, this.body);
     this.createResizeHandles();
@@ -281,14 +288,6 @@ export class HoverWindow {
     return value;
   }
 
-  /** 已打开同一文件时把窗口提到最前 */
-  reveal(): void {
-    this.clearCloseTimer();
-    this.onRaise(this);
-    this.el.classList.add("is-flashing");
-    this.win.setTimeout(() => this.el.classList.remove("is-flashing"), 260);
-  }
-
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
@@ -298,17 +297,21 @@ export class HoverWindow {
 
     const workspace = this.host.app.workspace;
     const leaf = this.leaf;
-    if (leaf) {
-      if (workspace.activeLeaf === leaf) {
-        const previous = this.previousActiveLeaf;
-        try {
-          if (previous?.view) workspace.setActiveLeaf(previous, false, false);
-        } catch {
-          // 之前的 leaf 可能已被关闭，保持现状即可
-        }
-      }
+    if (leaf && workspace.activeLeaf === leaf) {
+      const previous = this.previousActiveLeaf;
       try {
-        leaf.detach();
+        if (previous?.view) workspace.setActiveLeaf(previous, false, false);
+      } catch {
+        // 之前的 leaf 可能已被关闭，保持现状即可
+      }
+    }
+
+    // 分栏后窗口里可能有多个 leaf，全部正常关闭（会保存内容）
+    const leaves = [...(leaf ? [leaf] : []), ...this.extraLeaves];
+    this.extraLeaves = [];
+    for (const item of leaves) {
+      try {
+        item.detach();
       } catch (error) {
         console.warn("[obplugin] 关闭悬浮编辑器 leaf 失败", error);
       }
@@ -446,6 +449,74 @@ export class HoverWindow {
   }
 
   /**
+   * 接受从**另一个悬浮窗**拖来的 leaf：悬停到本窗口左 / 右 / 上 / 下边缘时高亮，
+   * 松手就把本窗口拆成两栏，两个小窗的笔记并排 / 上下显示，仍然保持浮动预览形态。
+   */
+  private bindDropTarget(): void {
+    const over = (event: DragEvent): void => {
+      const drag = HoverWindow.dragging;
+      if (!drag || drag.from === this || this.closed) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      this.body.dataset.dropZone = this.dropZoneOf(event);
+    };
+    const leave = (event: DragEvent): void => {
+      const related = event.relatedTarget as Node | null;
+      if (related && this.body.contains(related)) return;
+      this.body.removeAttribute("data-drop-zone");
+    };
+    const drop = (event: DragEvent): void => {
+      const drag = HoverWindow.dragging;
+      if (!drag || drag.from === this || this.closed) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const zone = this.dropZoneOf(event);
+      this.body.removeAttribute("data-drop-zone");
+      this.adoptLeaf(drag.leaf, zone);
+    };
+    // 捕获阶段拦下，避免被 CodeMirror 当成拖入文本处理
+    this.el.addEventListener("dragover", over, true);
+    this.el.addEventListener("dragleave", leave, true);
+    this.el.addEventListener("drop", drop, true);
+    this.disposers.push(() => {
+      this.el.removeEventListener("dragover", over, true);
+      this.el.removeEventListener("dragleave", leave, true);
+      this.el.removeEventListener("drop", drop, true);
+    });
+  }
+
+  private dropZoneOf(event: DragEvent): "left" | "right" | "top" | "bottom" {
+    const rect = this.body.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / Math.max(1, rect.width);
+    const y = (event.clientY - rect.top) / Math.max(1, rect.height);
+    if (Math.abs(x - 0.5) > Math.abs(y - 0.5)) return x < 0.5 ? "left" : "right";
+    return y < 0.5 ? "top" : "bottom";
+  }
+
+  /** 将拖来的 leaf 并入本窗口：在游离 split 下再插一层 split，两栏都是真实视图 */
+  private adoptLeaf(leaf: WorkspaceLeaf, zone: string): void {
+    const split = this.split;
+    const ownLeaf = this.leaf;
+    if (!split || !ownLeaf || leaf === ownLeaf) return;
+
+    const sideBySide = zone === "left" || zone === "right";
+    // Obsidian 的命名方向：vertical = 左右（flex-row），horizontal = 上下
+    const nested = createDetachedSplit(
+      this.host.app.workspace,
+      sideBySide ? "vertical" : "horizontal",
+    );
+    const draggedFirst = zone === "left" || zone === "top";
+
+    detachItem(leaf);
+    detachItem(ownLeaf);
+    attachItem(nested, 0, draggedFirst ? leaf : ownLeaf);
+    attachItem(nested, 1, draggedFirst ? ownLeaf : leaf);
+    attachItem(split, 0, nested);
+    this.extraLeaves.push(leaf);
+  }
+
+  /**
    * 给原生 view-header 补一个可拖拽图标：Obsidian 1.6 起去掉了这个图标，
    * 原版 Hover Editor 也是补回它，才能把悬浮窗里的 leaf 拖进主区域分屏 / 停靠。
    */
@@ -460,20 +531,32 @@ export class HoverWindow {
     handle.draggable = true;
     const view = leaf.view as unknown as { getIcon?: () => string };
     setIcon(handle, view.getIcon?.() ?? "file");
-    attachTooltip(handle, "拖到工作区停靠 / 分屏");
+    attachTooltip(handle, "拖到工作区或另一个悬浮窗停靠");
     handle.addEventListener("dragstart", (event) => {
-      if (this.leaf) startLeafDrag(this.host.app.workspace, event, this.leaf);
+      HoverWindow.dragging = { leaf, from: this };
+      startLeafDrag(this.host.app.workspace, event, leaf);
     });
-    handle.addEventListener("dragend", () => this.finishDockIfMoved());
+    handle.addEventListener("dragend", () => {
+      HoverWindow.dragging = null;
+      this.finishDockIfMoved();
+    });
     header.prepend(handle);
   }
 
-  /** 拖拽结束后检查 leaf 是否已被工作区接管；是则只拆掉悬浮窗外壳 */
+  /** 拖拽结束后检查 leaf 是否已被工作区或别的悬浮窗接管；是则只拆掉外壳 */
   private finishDockIfMoved(): void {
     const leaf = this.leaf;
     const split = this.split;
     if (this.closed || !leaf || !split) return;
     if (leafParentOf(leaf) === split) return;
+    for (const extra of this.extraLeaves) {
+      try {
+        extra.detach();
+      } catch (error) {
+        console.warn("[obplugin] 关闭悬浮编辑器分栏 leaf 失败", error);
+      }
+    }
+    this.extraLeaves = [];
     this.disposeChrome(split);
   }
 
@@ -567,6 +650,11 @@ export class HoverWindow {
       console.warn("[obplugin] 悬浮编辑器：没有可停靠的标签组");
       return;
     }
+    // 分栏产生的另一半也一起停靠成标签页，避免留下孤儿视图
+    for (const extra of this.extraLeaves) {
+      dockLeafToWorkspace(this.host.app.workspace, extra);
+    }
+    this.extraLeaves = [];
 
     this.disposeChrome(split);
   }

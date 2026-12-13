@@ -4767,12 +4767,6 @@ body.tp-resizing {
   border-color: var(--interactive-accent);
 }
 
-/* 重复悬停同一链接时置顶并闪一下边框，提示「已经开着了」 */
-.obplugin-hover-window.is-flashing {
-  border-color: var(--interactive-accent);
-  box-shadow: 0 0 0 2px var(--interactive-accent), 0 10px 30px rgba(0, 0, 0, 0.18);
-}
-
 .obplugin-hover-title {
   display: flex;
   flex: 0 0 auto;
@@ -4853,9 +4847,43 @@ body.tp-resizing {
 }
 
 .obplugin-hover-body .workspace-leaf {
-  width: 100%;
-  height: 100%;
+  min-width: 0;
   min-height: 0;
+}
+
+/* 两个悬浮窗互相拖拽后会插一层嵌套 split：两栏各占一半，方向由 Obsidian 的 mod-* 决定 */
+.obplugin-hover-body .workspace-split > .workspace-leaf,
+.obplugin-hover-body .workspace-split > .workspace-split {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 拖动另一个悬浮窗到本窗口边缘时的高亮提示 */
+.obplugin-hover-body[data-drop-zone]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.obplugin-hover-body[data-drop-zone="left"]::after {
+  box-shadow: inset 4px 0 0 var(--interactive-accent);
+}
+
+.obplugin-hover-body[data-drop-zone="right"]::after {
+  box-shadow: inset -4px 0 0 var(--interactive-accent);
+}
+
+.obplugin-hover-body[data-drop-zone="top"]::after {
+  box-shadow: inset 0 4px 0 var(--interactive-accent);
+}
+
+.obplugin-hover-body[data-drop-zone="bottom"]::after {
+  box-shadow: inset 0 -4px 0 var(--interactive-accent);
 }
 
 .obplugin-hover-body .workspace-leaf-content,
