@@ -8,7 +8,7 @@
  * CSP 构建不支持任意 JS 表达式，模板里只绑定状态字段与组件方法。
  */
 import { GITEE_REPO_URL, GITHUB_RELEASES_URL, GITHUB_REPO_URL } from "../config";
-import { FEATURE_CATEGORIES } from "./categories";
+import { FAVORITES_CATEGORY, FEATURE_CATEGORIES } from "./categories";
 
 /** 设置面板中的一个功能块 */
 export interface FeatureCard {
@@ -124,6 +124,16 @@ export function buildTemplate(features: FeatureCard[]): string {
     cards: features.filter((feature) => feature.category === category.id),
   })).filter((group) => group.cards.length > 0);
 
+  // 「收藏」页固定排在最前：即使一张都没收藏也保留入口，避免用户找不到收藏功能
+  const favoritesTab = `
+    <button
+      type="button"
+      role="tab"
+      class="obplugin-tab"
+      x-bind:data-active="isTab('${FAVORITES_CATEGORY.id}')"
+      x-on:click="selectTab('${FAVORITES_CATEGORY.id}')"
+    >${FAVORITES_CATEGORY.name}</button>`;
+
   const tabs = groups
     .map(
       (group) => `
@@ -144,7 +154,7 @@ export function buildTemplate(features: FeatureCard[]): string {
 ${group.cards
   .map(
     (feature) => `
-    <div class="obplugin-feature-block" data-feature-id="${feature.id}" x-show="isFeatureOn('${feature.id}')">
+    <div class="obplugin-feature-block" data-feature-id="${feature.id}" data-category="${group.id}" x-show="isFeatureOn('${feature.id}')">
 ${feature.html}
     </div>`,
   )
@@ -153,11 +163,17 @@ ${feature.html}
     )
     .join("\n");
 
+  const favoritesPanel = `
+  <div class="obplugin-tab-panel" role="tabpanel" data-category="${FAVORITES_CATEGORY.id}" x-show="isTab('${FAVORITES_CATEGORY.id}')">
+    <div class="obplugin-fav-empty">还没有收藏的卡片：点卡片右上角的星标，就能把它钉到这一页。</div>
+  </div>`;
+
   return `
 <div class="obplugin-root" x-data="obpluginSettings">
 ${heroCard()}
-  <div class="obplugin-tabs" role="tablist">${tabs}
+  <div class="obplugin-tabs" role="tablist">${favoritesTab}${tabs}
   </div>
+${favoritesPanel}
 ${panels}
 </div>
 `;

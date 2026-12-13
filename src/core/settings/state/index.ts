@@ -8,6 +8,7 @@ import { SortableList } from "../../ui/sortable-list";
 import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
 import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
+import { createFavoritesState, type FavoritesState } from "./favorites";
 import { createFeatureState, type FeatureState } from "./features";
 import { createFloatingTocState, type FloatingTocState } from "./floating-toc";
 import { createHoverEditorState, type HoverEditorState } from "./hover-editor";
@@ -30,6 +31,7 @@ export type SettingsState = AlpineScope &
   FloatingTocState &
   HoverEditorState &
   TabsState &
+  FavoritesState &
   FeatureState & {
     init(): void;
   };
@@ -48,6 +50,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createFloatingTocState(ctx),
     ...createHoverEditorState(ctx),
     ...createTabsState(),
+    ...createFavoritesState(ctx),
     ...createFeatureState(ctx),
 
     init(this: SettingsState): void {

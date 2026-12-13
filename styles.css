@@ -11,6 +11,12 @@
   padding-bottom: var(--size-4-6);
 }
 
+/* 设置内容区固定预留滚动条槽位：各标签页内容高度不同，滚动条出现 / 消失
+   会让卡片可用宽度变化，切换标签时就会左右抖动 */
+.obplugin-settings-scroll {
+  scrollbar-gutter: stable;
+}
+
 /* 功能分类标签页：滚动时吸顶，方便随时切换 */
 .obplugin-tabs {
   position: sticky;
@@ -52,6 +58,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
+}
+
+/* 「收藏」页没有卡片时的提示 */
+.obplugin-fav-empty {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  padding: var(--size-4-4);
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  text-align: center;
 }
 
 /* 卡片 */
@@ -247,6 +263,41 @@
 .obplugin-card-title {
   font-weight: var(--font-semibold);
   font-size: var(--font-ui-medium);
+}
+
+/* 卡片右上角收藏星标：默认低调，收藏后变金色；靠 margin-left 顶到标题行右侧 */
+.obplugin-card-star {
+  appearance: none;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  color: var(--text-faint);
+  border-radius: var(--radius-s);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.obplugin-card-star:hover {
+  color: var(--text-muted);
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-card-star[data-active="true"] {
+  color: var(--color-yellow, #d9a521);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obplugin-card-star {
+    transition: none;
+  }
 }
 
 /* 模块卡片头部：标题 + 该模块自己的功能说明。

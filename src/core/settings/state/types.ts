@@ -20,4 +20,6 @@ export interface AlpineScope {
 export interface SettingsContext {
   plugin: ObPluginPlugin;
   features: FeatureModule[];
+  /** 收藏变化后的回调：设置面板用它把卡片挪进 / 挪出「收藏」页 */
+  onFavoritesChange?(favorites: string[]): void;
 }

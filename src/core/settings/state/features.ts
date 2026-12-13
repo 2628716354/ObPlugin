@@ -3,6 +3,7 @@
  */
 import { Notice } from "obsidian";
 import { CapabilityModal } from "../capability-modal";
+import { placeFeatureCards } from "../card-placement";
 import { normalizeFeatureOrder, orderFeatures } from "../config";
 import type { FeatureItem } from "../template";
 import { openStyleSettings } from "../../../features/style-settings";
@@ -110,16 +111,12 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
       plugin.settings.featureOrder = order;
       void plugin.saveSettings();
 
-      // 卡片由各功能自己的 settingsCard() 提供，这里只按 id 调整 DOM 顺序，
+      // 卡片由各功能自己的 settingsCard() 提供，这里只按 id 调整所在分页与先后，
       // 不重建 DOM：Alpine 的 x-show / x-model 绑定与开关状态都原样保留。
       const root = this.$root;
       if (!root) return;
-      for (const id of order) {
-        const block = root.querySelector<HTMLElement>(
-          `.obplugin-feature-block[data-feature-id="${id}"]`,
-        );
-        if (block) root.appendChild(block);
-      }
+      const sequence = orderFeatures(features, order).map((feature) => feature.id);
+      placeFeatureCards(root, sequence, plugin.settings.favoriteFeatures);
     },
   };
 }

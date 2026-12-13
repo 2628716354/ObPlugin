@@ -19,6 +19,12 @@ export const FEATURE_CATEGORIES: FeatureCategory[] = [
   { id: "system", name: "文件与系统" },
 ];
 
+/**
+ * 「收藏」页：不是一个真实分类（没有功能归到这里），模板固定生成这一个标签页；
+ * 收藏的卡片由 card-placement.ts 从原分类页整块移进来，取消收藏再移回去。
+ */
+export const FAVORITES_CATEGORY: FeatureCategory = { id: "favorites", name: "收藏" };
+
 /** 功能 id → 分类 id */
 const FEATURE_CATEGORY: Record<string, string> = {
   wiki: "writing",

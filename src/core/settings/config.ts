@@ -55,7 +55,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 33;
+export const SETTINGS_SCHEMA_VERSION = 34;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -150,6 +150,8 @@ export interface ObPluginSettings {
   /** 插件级：被停用的功能 id 列表；不在列表里的功能默认启用 */
   disabledFeatures: string[];  /** 插件级：功能管理菜单与设置卡片的显示顺序；未知 id 追加在末尾 */
   featureOrder: string[];
+  /** 插件级：收藏的功能 id，按收藏先后排列，「收藏」页按这个顺序展示（schema 34） */
+  favoriteFeatures: string[];
   /** 插件级：各功能注册的命令 / 功能区图标的隐藏与改名（schema 20） */
   capabilities: CapabilityPrefs;
   /** 「导出」工具模块的配置 */
@@ -245,6 +247,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
   // AnyToMd、表格增强默认停用：设置卡片与右键菜单都不出现，需要时在功能管理里手动开启
   disabledFeatures: ["any-to-md", "table-plus"],
   featureOrder: [],
+  favoriteFeatures: [],
   capabilities: {},
   anyToMd: {
     enabled: true,
@@ -550,6 +553,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     lastCheckAt: number(data.lastCheckAt, DEFAULT_SETTINGS.lastCheckAt),
     disabledFeatures: migratedDisabledFeatures(data.schemaVersion, data.disabledFeatures),
     featureOrder: normalizeFeatureOrder(data.featureOrder),
+    favoriteFeatures: normalizeFeatureOrder(data.favoriteFeatures),
     capabilities: normalizeCapabilities(data.capabilities),
     exportModule: {
       folder,

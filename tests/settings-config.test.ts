@@ -285,6 +285,16 @@ describe("normalizeSettings", () => {
     expect(settings.featureOrder).toEqual(["style-settings", "export", "wiki"]);
   });
 
+  it("favoriteFeatures 默认空，收藏顺序保留、非法项丢弃并去重", () => {
+    expect(normalizeSettings(null).favoriteFeatures).toEqual([]);
+
+    const settings = normalizeSettings({
+      favoriteFeatures: ["hover-editor", " hover-editor ", null, "", "export", "wiki"],
+    });
+    // 收藏页按这个顺序展示，不能像 featureOrder 那样被重新排序
+    expect(settings.favoriteFeatures).toEqual(["hover-editor", "export", "wiki"]);
+  });
+
   it("AnyToMd：默认全选两个转换器、AI 打分开启且分数线 7", () => {
     const fresh = normalizeSettings(null);
     expect(fresh.anyToMd).toEqual({

@@ -44,4 +44,18 @@ describe("设置面板分类", () => {
     const contentPanel = html.slice(html.indexOf(`data-category="content"`));
     expect(contentPanel).toContain("导出卡片");
   });
+
+  it("固定生成「收藏」页且排在最前，带空提示供卡片移入", () => {
+    const html = buildTemplate([
+      { id: "export", name: "导出", category: "content", html: "<div>导出卡片</div>" },
+    ]);
+    expect(html).toContain(`selectTab('favorites')`);
+    expect(html).toContain(`x-show="isTab('favorites')"`);
+    expect(html).toContain(`data-category="favorites"`);
+    expect(html).toContain("obplugin-fav-empty");
+    // 收藏页标签在第一个分类标签之前
+    expect(html.indexOf(`selectTab('favorites')`)).toBeLessThan(html.indexOf(`selectTab('content')`));
+    // 卡片块带上所属分类：取消收藏时要按它挪回原分页
+    expect(html).toContain(`data-feature-id="export" data-category="content"`);
+  });
 });
