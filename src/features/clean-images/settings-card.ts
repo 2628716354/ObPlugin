@@ -4,7 +4,7 @@
  * 卡片本身不发命令，只用来说明怎么用；实际清理走命令面板的两条命令（或功能区图标）。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow, switchRow } from "../../core/settings/setting-row";
+import { selectControl, settingRow, switchRow, textareaControl } from "../../core/settings/setting-row";
 import { IMAGE_EXTENSION_TEXT } from "./core";
 
 export function cleanImagesSettingsCard(): string {
@@ -33,11 +33,15 @@ export function cleanImagesSettingsCard(): string {
           "系统回收站：移到操作系统的回收站",
           "永久删除：直接删文件，不可恢复；执行前会弹窗确认并列出文件",
         ],
-        control: `<select class="dropdown" x-model="cleanImagesDeleteOption" x-on:change="persistCleanImages">
-        <option value="obsidian-trash">Obsidian 回收站</option>
-        <option value="system-trash">系统回收站</option>
-        <option value="permanent">永久删除</option>
-      </select>`,
+        control: selectControl({
+          model: "cleanImagesDeleteOption",
+          change: "persistCleanImages",
+          options: [
+            ["obsidian-trash", "Obsidian 回收站"],
+            ["system-trash", "系统回收站"],
+            ["permanent", "永久删除"],
+          ],
+        }),
       })}
       ${settingRow({
         title: "排除目录",
@@ -46,13 +50,12 @@ export function cleanImagesSettingsCard(): string {
           "路径从 Vault 根目录算起（例如「素材/待用」），不用写 Vault 名称；多个目录用逗号或换行分隔",
           "不区分大小写；留空表示不排除任何目录；路径填错不会报错，但也不会生效",
         ],
-        control: `<textarea
-        class="obplugin-textarea"
-        rows="3"
-        placeholder="例如：素材/待用&#10;attachments"
-        x-model="cleanImagesExcludedFolders"
-        x-on:change="persistCleanImages"
-      ></textarea>`,
+        control: textareaControl({
+          rows: 3,
+          placeholder: "例如：素材/待用\nattachments",
+          model: "cleanImagesExcludedFolders",
+          change: "persistCleanImages",
+        }),
       })}
       ${switchRow({
         title: "含子目录",

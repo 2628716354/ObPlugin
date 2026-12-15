@@ -12,6 +12,8 @@
 import { ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
+import { createIconButton } from "../../../core/ui/icon-button";
+import { writeClipboardText } from "../../../core/ui/clipboard";
 import { confirmAction } from "../../../core/ui/confirm-modal";
 import { startProgressNotice } from "../../../core/ui/progress-notice";
 import type { LLMModuleSettings } from "../../../core/settings/config";
@@ -285,21 +287,22 @@ export class LlmChatView extends ItemView {
     });
     this.backendMenu = model.createDiv({ cls: "obplugin-chat-backend-menu" });
 
-    const archive = model.createEl("button", { cls: "obplugin-chat-archive", type: "button" });
-    attachTooltip(archive, "总结当前会话，归档到 Wiki 原始素材，并新建会话");
-    setIcon(archive, "archive");
-    archive.createSpan({ cls: "obplugin-sr-only", text: "总结并归档会话" });
-    archive.addEventListener("click", () => void this.archiveSession());
+    const archive = createIconButton(model, {
+      icon: "archive",
+      tooltip: "总结当前会话，归档到 Wiki 原始素材，并新建会话",
+      baseClass: "obplugin-chat-archive",
+      label: "总结并归档会话",
+      onClick: () => void this.archiveSession(),
+    });
     this.archiveButton = archive;
 
-    const addFile = top.createEl("button", {
-      cls: "obplugin-chat-addfile",
-      type: "button",
+    createIconButton(top, {
+      icon: "paperclip",
+      tooltip: "附加笔记",
+      baseClass: "obplugin-chat-addfile",
+      label: "附加笔记",
+      onClick: () => this.pickNote(),
     });
-    attachTooltip(addFile, "附加笔记");
-    setIcon(addFile, "paperclip");
-    addFile.createSpan({ cls: "obplugin-sr-only", text: "附加笔记" });
-    addFile.addEventListener("click", () => this.pickNote());
 
     this.composerEl = card.createEl("textarea", { cls: "obplugin-chat-input" });
     this.composerEl.placeholder =
@@ -318,14 +321,16 @@ export class LlmChatView extends ItemView {
     this.buildStatsRow(footer);
     this.contextEl = footer.createDiv({ cls: "obplugin-chat-context" });
     this.tokensEl = footer.createDiv({ cls: "obplugin-chat-tokens" });
-    this.sendButton = footer.createEl("button", {
-      cls: "obplugin-chat-send",
-      type: "button",
-    });
-    this.sendButton.addEventListener("click", () => {
-      if (this.streaming) this.stop();
-      else if (this.ingesting) this.cancelTask();
-      else void this.send();
+    this.sendButton = createIconButton(footer, {
+      icon: "arrow-up",
+      tooltip: "发送",
+      baseClass: "obplugin-chat-send",
+      label: "发送",
+      onClick: () => {
+        if (this.streaming) this.stop();
+        else if (this.ingesting) this.cancelTask();
+        else void this.send();
+      },
     });
   }
 
@@ -336,13 +341,13 @@ export class LlmChatView extends ItemView {
     handler: () => void,
     danger = false,
   ): HTMLButtonElement {
-    const button = parent.createEl("button", { cls: "obplugin-chat-icon-btn", type: "button" });
-    if (danger) button.addClass("is-danger");
-    attachTooltip(button, tooltip);
-    setIcon(button, icon);
-    button.createSpan({ cls: "obplugin-sr-only", text: tooltip });
-    button.addEventListener("click", handler);
-    return button;
+    return createIconButton(parent, {
+      icon,
+      tooltip,
+      baseClass: "obplugin-chat-icon-btn",
+      danger,
+      onClick: handler,
+    });
   }
 
   // ---------- 渲染 ----------
@@ -807,10 +812,16 @@ export class LlmChatView extends ItemView {
   private updateSendButton(): void {
     if (!this.sendButton) return;
     const stoppable = this.streaming || this.ingesting;
-    this.sendButton.empty();
     const action = stoppable ? "停止" : "发送";
     setIcon(this.sendButton, stoppable ? "square" : "arrow-up");
-    this.sendButton.createSpan({ cls: "obplugin-sr-only", text: action });
+    // setIcon 可能重写按钮内容：读屏文案丢了就补回，保留更新
+    let sr = this.sendButton.querySelector<HTMLElement>(".obplugin-sr-only");
+    if (!sr) {
+      sr = this.sendButton.ownerDocument.createElement("span");
+      sr.className = "obplugin-sr-only";
+      this.sendButton.appendChild(sr);
+    }
+    sr.textContent = action;
     attachTooltip(this.sendButton, action);
     this.sendButton.toggleClass("obplugin-chat-stop", stoppable);
     this.sendButton.disabled = this.cancelling;
@@ -1544,12 +1555,8 @@ export class LlmChatView extends ItemView {
   // ---------- 消息操作 ----------
 
   private async copy(text: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      new Notice("已复制");
-    } catch {
-      new Notice("复制失败，请手动选择文本");
-    }
+    const copied = await writeClipboardText(text);
+    new Notice(copied ? "已复制" : "复制失败，请手动选择文本");
   }
 
   private insert(text: string): void {

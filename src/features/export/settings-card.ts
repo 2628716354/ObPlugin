@@ -1,5 +1,5 @@
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow } from "../../core/settings/setting-row";
+import { inputControl, settingRow } from "../../core/settings/setting-row";
 
 /** 「导出」功能在设置面板中的卡片（PDF 排版参数收在导出弹窗里，这里只留全局落盘选项） */
 export function exportSettingsCard(): string {
@@ -18,13 +18,11 @@ ${settingRow({
     "支持模板变量：导出/{{year}}/{{month}}、{{fileName}} 等（见下方说明）",
     "留空则每次弹出另存为对话框；目录不存在会自动创建",
   ],
-  control: `<input
-        class="obplugin-input"
-        type="text"
-        placeholder="留空 = 每次询问，例如：导出/{{year}} 或 D:\\导出"
-        x-model="exportFolder"
-        x-on:change="persistFolder"
-      />`,
+  control: inputControl({
+    placeholder: "留空 = 每次询问，例如：导出/{{year}} 或 D:\\导出",
+    model: "exportFolder",
+    change: "persistFolder",
+  }),
 })}
 ${settingRow({
   title: "文件名模板",
@@ -33,13 +31,11 @@ ${settingRow({
     "可用变量：{{fileName}}、{{date}}、{{time}}、{{datetime}}、{{timestamp}}、{{year}}、{{month}}、{{day}}、{{hour}}、{{minute}}、{{second}}、{{vaultName}}",
     "例：{{fileName}}-{{date}} 会得到「我的笔记-2026-12-13.pdf」；目录里也可以用同一套变量",
   ],
-  control: `<input
-        class="obplugin-input"
-        type="text"
-        placeholder="留空 = 笔记名，例如：{{fileName}}-{{date}}"
-        x-model="exportFileNameTemplate"
-        x-on:change="persistFileNameTemplate"
-      />`,
+  control: inputControl({
+    placeholder: "留空 = 笔记名，例如：{{fileName}}-{{date}}",
+    model: "exportFileNameTemplate",
+    change: "persistFileNameTemplate",
+  }),
 })}
 ${settingRow({
   title: "同名文件处理",

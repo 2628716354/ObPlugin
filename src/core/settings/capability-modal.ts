@@ -13,6 +13,7 @@ import type { CapabilityView } from "../capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "../capabilities";
 import { displayIconName } from "../icons";
 import { addInfoIcon, attachTooltip, enhanceTooltips } from "../ui/tooltip";
+import { createIconButton } from "../ui/icon-button";
 import { IconPickerModal } from "./icon-picker-modal";
 import { errorMessage } from "../errors";
 
@@ -89,13 +90,12 @@ export class CapabilityModal extends Modal {
       cls: "obplugin-advanced-note",
       text: "改名 / 换图标 / 隐藏立即生效；命令 id 不变，重新显示后之前绑定的快捷键仍然有效。",
     });
-    const restore = head.createEl("button", {
-      cls: "obplugin-icon-btn obplugin-capability-restore",
-      attr: { type: "button" },
+    createIconButton(head, {
+      icon: "rotate-ccw",
+      tooltip: "恢复默认：清掉该功能的隐藏 / 改名 / 换图标",
+      cls: "obplugin-capability-restore",
+      onClick: () => void this.reset(),
     });
-    setIcon(restore, "rotate-ccw");
-    attachTooltip(restore, "恢复默认：清掉该功能的隐藏 / 改名 / 换图标");
-    restore.addEventListener("click", () => void this.reset());
 
     const list = root.createDiv({ cls: "obplugin-capability-list" });
     const commands = views.filter((view) => view.kind === "command");

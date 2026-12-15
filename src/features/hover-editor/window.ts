@@ -18,6 +18,7 @@ import {
 } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { attachTooltip } from "../../core/ui/tooltip";
+import { createIconButton } from "../../core/ui/icon-button";
 import {
   placeHoverWindow,
   type HoverEditorModuleSettings,
@@ -781,22 +782,17 @@ export class HoverWindow {
   }
 
   private createButton(icon: string, label: string, onClick: () => void): HTMLElement {
-    const button = this.doc.createElement("button");
-    button.type = "button";
-    button.className = "obplugin-hover-btn";
-    setIcon(button, icon);
-    // 无障碍名称用隐藏文本，不用 aria-label（否则 Obsidian 会再叠一层原生提示）
-    const sr = this.doc.createElement("span");
-    sr.className = "obplugin-sr-only";
-    sr.textContent = label;
-    button.append(sr);
-    attachTooltip(button, label);
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onClick();
+    // 调用方会统一 append 到标题栏或动作区，先不自动挂载
+    return createIconButton(this.el, {
+      icon,
+      tooltip: label,
+      label,
+      baseClass: "obplugin-hover-btn",
+      preventDefault: true,
+      stopPropagation: true,
+      attach: false,
+      onClick,
     });
-    return button;
   }
 
   private onPointerEnter(): void {

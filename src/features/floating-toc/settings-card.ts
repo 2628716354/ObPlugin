@@ -4,7 +4,7 @@
  * 卡片只改外观；固定 / 显隐 / 左右切换 / 折叠 / 搜索都在命令面板里，不重复放入口。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow, switchRow } from "../../core/settings/setting-row";
+import { inputControl, selectControl, settingRow, switchRow } from "../../core/settings/setting-row";
 
 export function floatingTocSettingsCard(): string {
   return `
@@ -30,51 +30,57 @@ export function floatingTocSettingsCard(): string {
         title: "默认位置",
         inline: true,
         tip: ["左 / 右只影响新打开的面板", "命令「切换左右位置」会同步改这里"],
-        control: `<select class="dropdown" x-model="floatingTocPosition" x-on:change="persistFloatingToc">
-        <option value="left">左侧</option>
-        <option value="right">右侧</option>
-      </select>`,
+        control: selectControl({
+          model: "floatingTocPosition",
+          change: "persistFloatingToc",
+          options: [
+            ["left", "左侧"],
+            ["right", "右侧"],
+          ],
+        }),
       })}
       ${settingRow({
         title: "面板宽度",
         inline: true,
         tip: ["展开后标题区的最大宽度，单位 rem，范围 10~30", "宽度会随标题长度自适应，最长不超过这里的值"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="10"
-        max="30"
-        step="1"
-        x-model="floatingTocWidth"
-        x-on:change="persistFloatingToc"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 10,
+          max: 30,
+          step: 1,
+          model: "floatingTocWidth",
+          change: "persistFloatingToc",
+        }),
       })}
       ${settingRow({
         title: "标题字号",
         inline: true,
         tip: ["目录文字大小，单位 rem，范围 0.6~1.0", "字号调大会让面板变宽，正文让位也会跟着变"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="0.6"
-        max="1"
-        step="0.05"
-        x-model="floatingTocFontSize"
-        x-on:change="persistFloatingToc"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 0.6,
+          max: 1,
+          step: 0.05,
+          model: "floatingTocFontSize",
+          change: "persistFloatingToc",
+        }),
       })}
       ${settingRow({
         title: "最多显示到",
         inline: true,
         tip: ["只把指定级别及以上的标题放进大纲（Obsidian 只支持 H1~H6）", "选择 H1 时只看一级标题，笔记很长时更清爽"],
-        control: `<select class="dropdown" x-model="floatingTocMaxLevel" x-on:change="persistFloatingToc">
-        <option value="1">H1</option>
-        <option value="2">H1 ~ H2</option>
-        <option value="3">H1 ~ H3</option>
-        <option value="4">H1 ~ H4</option>
-        <option value="5">H1 ~ H5</option>
-        <option value="6">H1 ~ H6</option>
-      </select>`,
+        control: selectControl({
+          model: "floatingTocMaxLevel",
+          change: "persistFloatingToc",
+          options: [
+            ["1", "H1"],
+            ["2", "H1 ~ H2"],
+            ["3", "H1 ~ H3"],
+            ["4", "H1 ~ H4"],
+            ["5", "H1 ~ H5"],
+            ["6", "H1 ~ H6"],
+          ],
+        }),
       })}
       ${switchRow({
         title: "启动时固定展开",

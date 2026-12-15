@@ -7,6 +7,7 @@
 import { App, Modal, Notice } from "obsidian";
 import type { SettingsHost } from "../../../core/feature";
 import { clampLlmNumbers } from "../../../core/settings/llm-fields";
+import { addConfirmButtons } from "../../../core/ui/modal-actions";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
 export class AdvancedSettingsModal extends Modal {
@@ -67,18 +68,20 @@ export class AdvancedSettingsModal extends Modal {
     const systemPrompt = addTextarea(root, "系统提示词", llm.systemPrompt, 4);
 
     const actions = root.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
-    const save = actions.createEl("button", { text: "保存", cls: "mod-cta" });
-    save.addEventListener("click", () => {
-      void this.save({
-        protocol: protocol.value === "anthropic" ? "anthropic" : "openai",
-        baseUrl: baseUrl.value,
-        model: model.value,
-        temperature: temperature.value,
-        maxTokens: maxTokens.value,
-        budget: budget.value,
-        systemPrompt: systemPrompt.value,
-      });
+    addConfirmButtons(actions, {
+      onCancel: () => this.close(),
+      confirmText: "保存",
+      onConfirm: () => {
+        void this.save({
+          protocol: protocol.value === "anthropic" ? "anthropic" : "openai",
+          baseUrl: baseUrl.value,
+          model: model.value,
+          temperature: temperature.value,
+          maxTokens: maxTokens.value,
+          budget: budget.value,
+          systemPrompt: systemPrompt.value,
+        });
+      },
     });
   }
 

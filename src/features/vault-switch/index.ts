@@ -9,6 +9,7 @@
  */
 import { Notice, Platform } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
+import { writeClipboardText } from "../../core/ui/clipboard";
 import { getElectronBridge } from "./bridge";
 import { VaultSwitchController } from "./controller";
 import { openVaultPicker } from "./picker-modal";
@@ -43,10 +44,10 @@ export async function copyVaultSwitchDiagnostics(): Promise<void> {
     return;
   }
   const text = controller.describe();
-  try {
-    await navigator.clipboard.writeText(text);
+  const copied = await writeClipboardText(text);
+  if (copied) {
     new Notice("仓库切换诊断信息已复制到剪贴板", 4000);
-  } catch {
+  } else {
     new Notice(`仓库切换诊断信息：\n${text}`, 12000);
   }
   console.warn("[obplugin] 仓库切换诊断", text);

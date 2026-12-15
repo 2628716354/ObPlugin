@@ -4,8 +4,9 @@
  * 为什么不放进导出弹窗：导出的是一份已有配置的 JSON，而这里输出的是**当前主题
  * 解析出来的可配置项清单**（含类型、可选值、当前值）+ 给 AI 的指令，用途完全不同。
  */
-import { App, Modal, Notice, TextAreaComponent, setIcon } from "obsidian";
-import { attachTooltip } from "../../../core/ui/tooltip";
+import { App, Modal, TextAreaComponent } from "obsidian";
+import { addCopyButton } from "../../../core/ui/clipboard";
+import { addDownloadButton } from "../../../core/ui/download";
 import { buildThemeKeysText } from "../core/keys";
 import type { SettingValues, StyleSection } from "../core/types";
 import { SchemeJsonModal, type SchemeJsonHost } from "./scheme-json-modal";
@@ -40,35 +41,20 @@ export class ThemeKeysModal extends Modal {
       .setPlaceholder("当前主题没有可配置项");
     area.inputEl.addClass("obplugin-keys-text");
 
-    const copy = actions.createEl("button", {
-      cls: "clickable-icon",
-      attr: { type: "button" },
-    });
-    setIcon(copy, "copy");
-    attachTooltip(copy, "复制整段（含给 AI 的格式说明）");
-    copy.addEventListener("click", () => {
-      void navigator.clipboard
-        .writeText(area.inputEl.value)
-        .then(() => new Notice("已复制 Key 清单，可直接粘贴给 AI", 2500))
-        .catch(() => new Notice("复制失败，请手动全选复制", 3000));
+    addCopyButton(actions, {
+      text: () => area.inputEl.value,
+      tip: "复制整段（含给 AI 的格式说明）",
+      notice: "已复制 Key 清单，可直接粘贴给 AI",
+      noticeDuration: 2500,
+      failureNotice: "复制失败，请手动全选复制",
+      failureDuration: 3000,
     });
 
-    const download = actions.createEl("button", {
-      cls: "clickable-icon",
-      attr: { type: "button" },
-    });
-    setIcon(download, "download");
-    attachTooltip(download, "下载为 .txt");
-    download.addEventListener("click", () => {
-      const url = URL.createObjectURL(
-        new Blob([area.inputEl.value], { type: "text/plain;charset=utf-8" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "obplugin-theme-keys.txt";
-      link.click();
-      // 立刻 revoke 会让部分浏览器拿不到 Blob，留一小段时间再回收
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    addDownloadButton(actions, {
+      text: () => area.inputEl.value,
+      filename: "obplugin-theme-keys.txt",
+      mime: "text/plain;charset=utf-8",
+      tip: "下载为 .txt",
     });
 
     const footer = this.contentEl.createDiv({ cls: "obplugin-keys-footer" });

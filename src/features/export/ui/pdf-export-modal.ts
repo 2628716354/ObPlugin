@@ -11,6 +11,7 @@
 import { Modal } from "obsidian";
 import type { App } from "obsidian";
 import { errorMessage } from "../../../core/errors";
+import { addActionButton } from "../../../core/ui/modal-actions";
 import { enhanceTooltips } from "../../../core/ui/tooltip";
 import { parseMarkdown } from "../markdown/parse";
 import { ImageResolver } from "../images/resolve";
@@ -410,11 +411,11 @@ export class PdfExportModal extends Modal {
     this.hint = side.createDiv("obplugin-pdf-export-hint");
 
     const actions = side.createDiv("obplugin-pdf-export-actions");
-    const exportButton = actions.createEl("button", {
+    addActionButton(actions, {
       cls: "obplugin-btn mod-cta",
       text: "导出",
+      onClick: () => this.triggerExport(),
     });
-    exportButton.addEventListener("click", () => this.triggerExport());
   }
 
   /** PDF 的全部参数 */

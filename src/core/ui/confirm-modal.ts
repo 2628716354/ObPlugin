@@ -3,6 +3,7 @@
  * 不要用「点两次」或 `window.confirm`（前者容易误触，后者在 Electron 里样式割裂）。
  */
 import { App, Modal } from "obsidian";
+import { addConfirmButtons } from "./modal-actions";
 
 export interface ConfirmOptions {
   title: string;
@@ -37,26 +38,21 @@ export class ConfirmModal extends Modal {
     }
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-confirm-actions" });
-    const cancel = actions.createEl("button", {
-      text: this.options.cancel ?? "取消",
-      cls: "obplugin-btn",
-      attr: { type: "button" },
-    });
-    cancel.addEventListener("click", () => this.close());
-
-    const confirm = actions.createEl("button", {
-      text: this.options.cta ?? "确定",
-      cls: "obplugin-btn mod-warning",
-      attr: { type: "button" },
-    });
-    confirm.addEventListener("click", () => {
-      this.settled = true;
-      this.close();
-      this.options.onConfirm();
+    const { cancel } = addConfirmButtons(actions, {
+      cancelText: this.options.cancel ?? "取消",
+      cancelClass: "obplugin-btn",
+      onCancel: () => this.close(),
+      confirmText: this.options.cta ?? "确定",
+      confirmClass: "obplugin-btn mod-warning",
+      onConfirm: () => {
+        this.settled = true;
+        this.close();
+        this.options.onConfirm();
+      },
     });
 
     // 默认焦点给取消，避免顺手回车把东西删了
-    cancel.focus();
+    cancel?.focus();
   }
 
   onClose(): void {

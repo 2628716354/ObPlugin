@@ -1,5 +1,5 @@
 /** 自研样式设置控件：每种 @settings 类型对应一个 Obsidian Setting 行。 */
-import { Component, MarkdownRenderer, Setting, debounce, setIcon } from "obsidian";
+import { Component, MarkdownRenderer, Setting, debounce } from "obsidian";
 import {
   isValidColor,
   isValidSavedColor,
@@ -30,6 +30,7 @@ import {
 } from "../core/schemes";
 import { isDividerOption } from "../core/palettes";
 import { addInfoIcon, attachTooltip } from "../../../core/ui/tooltip";
+import { createIconButton } from "../../../core/ui/icon-button";
 import { closeColorPickers, openColorPicker } from "./color-picker";
 
 const markdownHost = new Component();
@@ -60,15 +61,13 @@ function addInlineReset(row: Setting, onReset: () => void): void {
   Array.from(controlEl.children).forEach((child) => {
     if (child !== wrap) wrap.appendChild(child);
   });
-  const button = wrap.createEl("button", {
-    cls: "obplugin-reset-btn clickable-icon",
-    attr: { type: "button" },
-  });
-  setIcon(button, "reset");
-  attachTooltip(button, label("Restore default"));
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    onReset();
+  createIconButton(wrap, {
+    icon: "reset",
+    tooltip: label("Restore default"),
+    baseClass: "clickable-icon",
+    cls: "obplugin-reset-btn",
+    preventDefault: true,
+    onClick: onReset,
   });
 }
 
@@ -408,15 +407,15 @@ export function renderControl(
           swatches,
           onSave: (hex) => store.set(sectionId, key, hex),
         });
-        const reset = slot.createEl("button", {
-          cls: "obplugin-reset-btn clickable-icon",
-          attr: { type: "button" },
-        });
-        setIcon(reset, "reset");
-        attachTooltip(reset, label("Restore default"));
-        reset.addEventListener("click", () => {
-          picker.setColor(fallback);
-          store.clear(sectionId, key);
+        createIconButton(slot, {
+          icon: "reset",
+          tooltip: label("Restore default"),
+          baseClass: "clickable-icon",
+          cls: "obplugin-reset-btn",
+          onClick: () => {
+            picker.setColor(fallback);
+            store.clear(sectionId, key);
+          },
         });
       }
       break;

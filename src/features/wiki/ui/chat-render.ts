@@ -5,10 +5,10 @@
  * `ChatRenderHost` 取（同样的数据在别处也有用途，不在这里复制一份状态）。
  * 比较规则仍在 `message-row.ts`（纯逻辑、可单测）。
  */
-import { App, Component, MarkdownRenderer, setIcon } from "obsidian";
+import { App, Component, MarkdownRenderer } from "obsidian";
 import type { ChatMessage, ChatRole } from "../llm/types";
 import type { SessionStore } from "../llm/sessions";
-import { attachTooltip } from "../../../core/ui/tooltip";
+import { createIconButton } from "../../../core/ui/icon-button";
 import { formatMessageTime, type IngestChange } from "./chat-utils";
 import { DiffModal } from "./modals";
 import { messageRowState, sameRowState, type MessageRowState } from "./message-row";
@@ -409,20 +409,26 @@ export class ChatRenderer {
         record && (historyPaths.has(href) ? href : historyPaths.has(fullPath) ? fullPath : null);
       if (!memoryChange && !historyPath) return;
 
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "obplugin-chat-diff-btn";
-      attachTooltip(button, "查看本次改动");
-      setIcon(button, "eye");
-      button.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (record && historyPath) {
-          this.host.onGitDiff(record, historyPath);
-          return;
-        }
-        if (!memoryChange) return;
-        new DiffModal(this.host.app(), memoryChange.path, memoryChange.before, memoryChange.after).open();
+      const button = createIconButton(anchor, {
+        icon: "eye",
+        tooltip: "查看本次改动",
+        baseClass: "obplugin-chat-diff-btn",
+        attach: false,
+        preventDefault: true,
+        stopPropagation: true,
+        onClick: () => {
+          if (record && historyPath) {
+            this.host.onGitDiff(record, historyPath);
+            return;
+          }
+          if (!memoryChange) return;
+          new DiffModal(
+            this.host.app(),
+            memoryChange.path,
+            memoryChange.before,
+            memoryChange.after,
+          ).open();
+        },
       });
 
       if (item) {

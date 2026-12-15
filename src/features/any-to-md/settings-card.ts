@@ -16,7 +16,7 @@ import {
   runtimeRow,
   runtimeSection,
 } from "../../core/settings/runtime-block";
-import { settingRow } from "../../core/settings/setting-row";
+import { inputControl, settingRow, switchControl, switchRow } from "../../core/settings/setting-row";
 import { converterList, type Converter } from "./converters";
 
 /** 一行运行时：左勾选 + 状态胶囊 + 行尾主图标 + 展开面板，动作都按转换器 id 传参 */
@@ -94,9 +94,8 @@ function converterRow(converter: Converter): string {
 
 /** AI 打分那一段：开关 + 达标分数线（复用 Wiki 模块的服务商配置，不单独存密钥） */
 function aiSection(): string {
-  return `${settingRow({
+  return `${switchRow({
     title: "AI 打分",
-    inline: true,
     tip: [
       "每个转换结果先用本地规则查结构：代码没围栏 / 页码页脚残留 / 段落被硬换行拆碎 / 标题没 # 分级，命中就直接换下一个转换器",
       "结构干净时才让 AI 复核语义并打 1~10 分，达到分数线就采用（这步能省掉大部分 token）",
@@ -106,10 +105,8 @@ function aiSection(): string {
       "用的就是「Wiki 维护」里的服务商与密钥，没配 Key 时结构不合格的稿子会原样落盘并在提示里说明",
       "关掉则不调用模型：直接用第一个转换成功的转换器结果，不消耗 token",
     ],
-    control: `<label class="obplugin-switch" data-tip="AI 打分">
-        <input type="checkbox" x-model="anyToMdAiEnabled" x-on:change="persistAnyToMd" />
-        <span class="obplugin-slider"></span>
-      </label>`,
+    model: "anyToMdAiEnabled",
+    change: "persistAnyToMd",
   })}
 ${settingRow({
   title: "达标分数线",
@@ -118,14 +115,13 @@ ${settingRow({
     "范围 1~10，默认 7：结构干净时 AI 分数 ≥ 该值才直接采用",
     "调高更挑剔（更容易走到 AI 修复），调低更省钱",
   ],
-  control: `<input
-        class="obplugin-input"
-        type="number"
-        min="1"
-        max="10"
-        x-model="anyToMdAiThreshold"
-        x-on:change="persistAnyToMd"
-      />`,
+  control: inputControl({
+    type: "number",
+    min: 1,
+    max: 10,
+    model: "anyToMdAiThreshold",
+    change: "persistAnyToMd",
+  }),
 })}`;
 }
 
@@ -153,10 +149,11 @@ export function anyToMdSettingsCard(): string {
 ${runtimeSection({
   title: "运行时管理",
   desc: "下载到运行时根目录（Windows 为 D:\\.obplugin）下的 anydoc / docling 目录，不改系统环境、不需要单独装 Node。仅桌面端可用。",
-  aside: `<label class="obplugin-switch" data-tip="启用右键转换">
-        <input type="checkbox" x-model="anyToMdEnabled" x-on:change="persistAnyToMd" />
-        <span class="obplugin-slider"></span>
-      </label>`,
+  aside: switchControl({
+    model: "anyToMdEnabled",
+    change: "persistAnyToMd",
+    tip: "启用右键转换",
+  }),
   show: "anyToMdEnabled",
   rows: converterList().map(converterRow),
   progress: {

@@ -1,9 +1,9 @@
 /** 样式设置的导入 / 导出弹窗（自研实现）。 */
-import { App, ButtonComponent, Modal, Notice, Setting, TextAreaComponent, setIcon } from "obsidian";
+import { App, ButtonComponent, Modal, Setting, TextAreaComponent } from "obsidian";
 import type { SettingValue, SettingValues } from "../core/types";
 import { label } from "../core/locale";
-import { attachTooltip } from "../../../core/ui/tooltip";
-import { addPasteButton } from "../../../core/ui/clipboard";
+import { addPasteButton, addCopyButton } from "../../../core/ui/clipboard";
+import { addDownloadButton } from "../../../core/ui/download";
 import { errorMessage } from "../../../core/errors";
 
 export class StyleSettingsExportModal extends Modal {
@@ -27,36 +27,15 @@ export class StyleSettingsExportModal extends Modal {
 
     // 复制 / 下载做成标题行右上角两个图标；操作的是输入框当前内容（可能已被改过）
     const actions = header.createDiv({ cls: "obplugin-export-actions" });
-
-    const copy = actions.createEl("button", {
-      cls: "clickable-icon",
-      attr: { type: "button" },
+    addCopyButton(actions, {
+      text: () => area.inputEl.value,
+      tip: label("Copy to clipboard"),
     });
-    setIcon(copy, "copy");
-    attachTooltip(copy, label("Copy to clipboard"));
-    copy.addEventListener("click", () => {
-      void navigator.clipboard
-        .writeText(area.inputEl.value)
-        .then(() => new Notice("已复制到剪贴板", 2000))
-        .catch(() => new Notice("复制失败，请手动选择文本复制", 3000));
-    });
-
-    const download = actions.createEl("button", {
-      cls: "clickable-icon",
-      attr: { type: "button" },
-    });
-    setIcon(download, "download");
-    attachTooltip(download, label("Download"));
-    download.addEventListener("click", () => {
-      const url = URL.createObjectURL(
-        new Blob([area.inputEl.value], { type: "application/json" }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "style-settings.json";
-      link.click();
-      // 立刻 revoke 会让部分浏览器拿不到 Blob，留一小段时间再回收
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    addDownloadButton(actions, {
+      text: () => area.inputEl.value,
+      filename: "style-settings.json",
+      mime: "application/json",
+      tip: label("Download"),
     });
   }
 

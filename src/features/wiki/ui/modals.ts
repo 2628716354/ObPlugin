@@ -6,6 +6,7 @@
  * 二次确认统一走 core/ui/confirm-modal.ts，不要在这里另写一份。
  */
 import { App, Modal, SuggestModal, TFile } from "obsidian";
+import { addActionButton, addConfirmButtons } from "../../../core/ui/modal-actions";
 import { diffLines, diffStat, type DiffHunk } from "../llm/diff";
 
 /** 单行文本输入弹窗 */
@@ -29,11 +30,15 @@ export class TextPromptModal extends Modal {
     input.style.width = "100%";
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
-    const submit = actions.createEl("button", { text: "确定", cls: "mod-cta" });
-    submit.addEventListener("click", () => {
-      this.onSubmit(input.value);
-      this.close();
+    const { confirm: submit } = addConfirmButtons(actions, {
+      cancelClass: "",
+      onCancel: () => this.close(),
+      confirmText: "确定",
+      confirmClass: "mod-cta",
+      onConfirm: () => {
+        this.onSubmit(input.value);
+        this.close();
+      },
     });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
@@ -98,14 +103,13 @@ export class QuestionsModal extends Modal {
     }
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "取消" }).addEventListener("click", () => this.close());
-    const submit = actions.createEl("button", {
-      text: this.options.submitLabel,
-      cls: "mod-cta",
-    });
-    submit.addEventListener("click", () => {
-      this.onSubmit(this.inputs.map((input) => input.value));
-      this.close();
+    addConfirmButtons(actions, {
+      onCancel: () => this.close(),
+      confirmText: this.options.submitLabel,
+      onConfirm: () => {
+        this.onSubmit(this.inputs.map((input) => input.value));
+        this.close();
+      },
     });
 
     window.setTimeout(() => this.inputs[0]?.focus(), 0);
@@ -196,15 +200,24 @@ export class ApprovalModal extends Modal {
     }
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    actions.createEl("button", { text: "拒绝" }).addEventListener("click", () => {
-      this.decide("reject");
+    addActionButton(actions, {
+      text: "拒绝",
+      onClick: () => {
+        this.decide("reject");
+      },
     });
-    actions.createEl("button", { text: "仅本次允许" }).addEventListener("click", () => {
-      this.decide("once");
+    addActionButton(actions, {
+      text: "仅本次允许",
+      onClick: () => {
+        this.decide("once");
+      },
     });
     if (this.options.allowAlways !== false) {
-      const always = actions.createEl("button", { text: "本会话始终允许", cls: "mod-cta" });
-      always.addEventListener("click", () => this.decide("always"));
+      addActionButton(actions, {
+        text: "本会话始终允许",
+        cls: "mod-cta",
+        onClick: () => this.decide("always"),
+      });
     }
   }
 

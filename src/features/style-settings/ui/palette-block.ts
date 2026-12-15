@@ -19,6 +19,7 @@ import {
   type PaletteSource,
 } from "../core/palettes";
 import { attachTooltip } from "../../../core/ui/tooltip";
+import { createIconButton } from "../../../core/ui/icon-button";
 import { SchemeEditModal } from "./scheme-edit-modal";
 import { ThemeKeysModal } from "./keys-modal";
 
@@ -77,7 +78,7 @@ function describe(entry: PaletteEntry): string {
   return [`${kind} ${value}`, entry.from].filter(Boolean).join(" · ");
 }
 
-/** 行尾图标按钮：统一走共享即时提示，不用 Obsidian 的 `title` / `aria-label` */
+/** 行尾图标按钮：统一走图标按钮组件（共享即时提示，不用 Obsidian 的 `title` / `aria-label`） */
 function iconButton(
   row: Setting,
   icon: string,
@@ -85,17 +86,14 @@ function iconButton(
   onClick: () => void,
   className = "",
 ): HTMLButtonElement {
-  const button = row.controlEl.createEl("button", {
-    cls: ["clickable-icon", "obplugin-palette-icon", className].filter(Boolean).join(" "),
-    attr: { type: "button" },
+  return createIconButton(row.controlEl, {
+    icon,
+    tooltip: tip,
+    baseClass: "clickable-icon",
+    cls: ["obplugin-palette-icon", className].filter(Boolean).join(" "),
+    preventDefault: true,
+    onClick,
   });
-  setIcon(button, icon);
-  attachTooltip(button, tip);
-  button.addEventListener("click", (event) => {
-    event.preventDefault();
-    onClick();
-  });
-  return button;
 }
 
 /**
@@ -117,13 +115,13 @@ export function renderPaletteBody(
     attr: { placeholder: "给这套配色起个名字", spellcheck: "false" },
   });
   // 顶部保存也用图标（＋），文字走即时提示与隐藏可读文本，避免按钮把输入行撑宽
-  const saveButton = create.createEl("button", {
-    cls: "clickable-icon mod-cta obplugin-palette-save",
-    attr: { type: "button" },
+  const saveButton = createIconButton(create, {
+    icon: "plus",
+    tooltip: "保存当前配色",
+    baseClass: "clickable-icon",
+    cls: "mod-cta obplugin-palette-save",
+    label: "保存当前配色",
   });
-  setIcon(saveButton, "plus");
-  saveButton.createSpan({ cls: "obplugin-sr-only", text: "保存当前配色" });
-  attachTooltip(saveButton, "保存当前配色");
   // 说明文字收进 tab 栏的即时提示：那一行把冻结区撑高，滚动时正好压住第一行
   // tabs 外面再包一行，右侧放「当前主题 Key」入口：role=tablist 里不能塞非 tab 按钮
   const tabsRow = frozen.createDiv({ cls: "obplugin-palette-tabs-row" });
@@ -135,13 +133,13 @@ export function renderPaletteBody(
     tabsEl,
     "「我的方案」整批替换全部设置；「主题配色」只切「整体配色」这一个开关。",
   );
-  const keysButton = tabsRow.createEl("button", {
-    cls: "clickable-icon obplugin-palette-keys",
-    attr: { type: "button" },
+  const keysButton = createIconButton(tabsRow, {
+    icon: "key",
+    tooltip: "查看当前主题的全部 Key（整段复制给 AI 生成配色）",
+    baseClass: "clickable-icon",
+    cls: "obplugin-palette-keys",
+    label: "查看当前主题的 Key 清单",
   });
-  setIcon(keysButton, "key");
-  keysButton.createSpan({ cls: "obplugin-sr-only", text: "查看当前主题的 Key 清单" });
-  attachTooltip(keysButton, "查看当前主题的全部 Key（整段复制给 AI 生成配色）");
   const tabButtons = {} as Record<PaletteTab, HTMLButtonElement>;
   for (const tab of ["custom", "theme"] as const) {
     const button = tabsEl.createEl("button", {

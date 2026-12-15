@@ -14,7 +14,8 @@
  */
 import { MarkdownView, Notice, setIcon } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
-import { attachTooltip } from "../../core/ui/tooltip";
+import { createIconButton } from "../../core/ui/icon-button";
+import { writeClipboardText } from "../../core/ui/clipboard";
 import { createSearchInput, type SearchInputHandle } from "../../core/ui/search-input";
 import {
   activeIndexAt,
@@ -96,18 +97,18 @@ export class FloatingTocPanel {
 
     this.toolbar = doc.createElement("div");
     this.toolbar.className = "obplugin-toc-toolbar";
-    this.pinButton = this.createToolbarButton(doc, "pin", "固定 / 取消固定", () => {
+    this.pinButton = this.createToolbarButton("pin", "固定 / 取消固定", () => {
       this.togglePinned();
     });
-    this.collapseButton = this.createToolbarButton(doc, "chevron-down", "折叠 / 展开全部标题", () => {
+    this.collapseButton = this.createToolbarButton("chevron-down", "折叠 / 展开全部标题", () => {
       this.toggleCollapseAll();
     });
     this.toolbar.append(
       this.pinButton,
-      this.createToolbarButton(doc, "search", "搜索标题", () => this.toggleSearch()),
-      this.createToolbarButton(doc, "chevrons-up", "回到顶部", () => this.scrollToEdge("top")),
-      this.createToolbarButton(doc, "chevrons-down", "跳到末尾", () => this.scrollToEdge("bottom")),
-      this.createToolbarButton(doc, "copy", "复制目录到剪贴板", () => void this.copyToc()),
+      this.createToolbarButton("search", "搜索标题", () => this.toggleSearch()),
+      this.createToolbarButton("chevrons-up", "回到顶部", () => this.scrollToEdge("top")),
+      this.createToolbarButton("chevrons-down", "跳到末尾", () => this.scrollToEdge("bottom")),
+      this.createToolbarButton("copy", "复制目录到剪贴板", () => void this.copyToc()),
       this.collapseButton,
     );
 
@@ -298,22 +299,20 @@ export class FloatingTocPanel {
   /* ------------------------------------------------------------ 工具栏 */
 
   private createToolbarButton(
-    doc: Document,
     icon: string,
     label: string,
     onClick: () => void,
   ): HTMLElement {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.className = "obplugin-toc-button";
-    setIcon(button, icon);
-    attachTooltip(button, label);
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onClick();
+    // 工具栏按钮先建出来再统一 append 到 toolbar，所以不自动挂载
+    return createIconButton(this.root, {
+      icon,
+      tooltip: label,
+      baseClass: "obplugin-toc-button",
+      preventDefault: true,
+      stopPropagation: true,
+      attach: false,
+      onClick,
     });
-    return button;
   }
 
   private scrollToEdge(edge: "top" | "bottom"): void {
@@ -331,18 +330,16 @@ export class FloatingTocPanel {
     const text = this.outline
       .map((heading) => `${"    ".repeat(heading.level - 1)}- [[#${heading.text}]]`)
       .join("\n");
-    const clipboard = this.root.ownerDocument.defaultView?.navigator.clipboard;
-    if (!clipboard) {
-      new Notice("当前环境不支持剪贴板");
+    const copied = await writeClipboardText(
+      text,
+      this.root.ownerDocument.defaultView ?? undefined,
+    );
+    if (!copied) {
+      console.warn("[obplugin] 复制目录失败：剪贴板不可用");
+      new Notice("复制目录失败");
       return;
     }
-    try {
-      await clipboard.writeText(text);
-      new Notice("已复制目录（Markdown 列表）");
-    } catch (error) {
-      console.warn("[obplugin] 复制目录失败", error);
-      new Notice("复制目录失败");
-    }
+    new Notice("已复制目录（Markdown 列表）");
   }
 
   /* ------------------------------------------------------------ 渲染 */

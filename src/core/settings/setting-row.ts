@@ -4,6 +4,7 @@
  * 之前四张卡片各自手写这段 HTML（label / help / 控件），结构相同但顺序与缩进常有出入，
  * 改一次样式要改十几处。统一从这里生成；说明走真实换行（`data-tip` 是纯文本，写 `&#10;` 会原样显示）。
  */
+import { escapeHtml } from "../escape";
 
 export interface SettingRowOptions {
   title: string;
@@ -70,9 +71,98 @@ export function switchRow(options: SwitchRowOptions): string {
     tip: options.tip,
     note: options.note,
     inline: true,
-    control: `<label class="obplugin-switch">
-        <input type="checkbox" x-model="${escapeAttr(options.model)}" x-on:change="${escapeAttr(options.change)}" />
-        <span class="obplugin-slider"></span>
-      </label>`,
+    control: switchControl({ model: options.model, change: options.change }),
   });
+}
+
+export interface InputControlOptions {
+  /** Alpine x-model 绑定的设置字段 */
+  model: string;
+  /** Alpine x-on:change 处理器 */
+  change: string;
+  type?: "text" | "password" | "number";
+  placeholder?: string;
+  min?: number | string;
+  max?: number | string;
+  step?: number | string;
+  /** 额外类名，默认 `obplugin-input` */
+  cls?: string;
+}
+
+/** 设置卡片里的文本 / 数字输入框 HTML */
+export function inputControl(options: InputControlOptions): string {
+  const attrs = [
+    `class="${escapeAttr(options.cls ?? "obplugin-input")}"`,
+    `type="${options.type ?? "text"}"`,
+  ];
+  if (options.min !== undefined) attrs.push(`min="${escapeAttr(String(options.min))}"`);
+  if (options.max !== undefined) attrs.push(`max="${escapeAttr(String(options.max))}"`);
+  if (options.step !== undefined) attrs.push(`step="${escapeAttr(String(options.step))}"`);
+  if (options.placeholder !== undefined) {
+    attrs.push(`placeholder="${escapeAttr(options.placeholder)}"`);
+  }
+  attrs.push(`x-model="${escapeAttr(options.model)}"`, `x-on:change="${escapeAttr(options.change)}"`);
+  return `<input\n        ${attrs.join("\n        ")}\n      />`;
+}
+
+export interface SelectControlOptions {
+  model: string;
+  change: string;
+  /** [值, 显示文案] 列表 */
+  options: readonly (readonly [value: string, label: string])[];
+  /** 额外类名，默认 `dropdown` */
+  cls?: string;
+}
+
+/** 设置卡片里的下拉框 HTML */
+export function selectControl(options: SelectControlOptions): string {
+  const lines = options.options.map(
+    ([value, label]) =>
+      `        <option value="${escapeAttr(value)}">${escapeHtml(label)}</option>`,
+  );
+  return `<select class="${escapeAttr(options.cls ?? "dropdown")}" x-model="${escapeAttr(
+    options.model,
+  )}" x-on:change="${escapeAttr(options.change)}">
+${lines.join("\n")}
+      </select>`;
+}
+
+export interface TextareaControlOptions {
+  model: string;
+  change: string;
+  rows?: number;
+  placeholder?: string;
+  /** 额外类名，默认 `obplugin-textarea` */
+  cls?: string;
+}
+
+/** 设置卡片里的多行文本框 HTML */
+export function textareaControl(options: TextareaControlOptions): string {
+  const attrs = [
+    `class="${escapeAttr(options.cls ?? "obplugin-textarea")}"`,
+    `rows="${options.rows ?? 3}"`,
+  ];
+  if (options.placeholder !== undefined) {
+    attrs.push(`placeholder="${escapeAttr(options.placeholder)}"`);
+  }
+  attrs.push(`x-model="${escapeAttr(options.model)}"`, `x-on:change="${escapeAttr(options.change)}"`);
+  return `<textarea\n        ${attrs.join("\n        ")}\n      ></textarea>`;
+}
+
+export interface SwitchControlOptions {
+  model: string;
+  change: string;
+  /** 可选短提示（例如运行时区块标题栏里的开关） */
+  tip?: string;
+}
+
+/** 仅开关控件本身（不带标题行），用于运行时区块标题栏等自定义容器 */
+export function switchControl(options: SwitchControlOptions): string {
+  const tip = options.tip ? ` data-tip="${escapeAttr(options.tip)}"` : "";
+  return `<label class="obplugin-switch"${tip}>
+        <input type="checkbox" x-model="${escapeAttr(options.model)}" x-on:change="${escapeAttr(
+          options.change,
+        )}" />
+        <span class="obplugin-slider"></span>
+      </label>`;
 }

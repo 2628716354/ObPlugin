@@ -12,6 +12,7 @@ import {
   type IconChoice,
 } from "../icons";
 import { attachTooltip } from "../ui/tooltip";
+import { createIconButton } from "../ui/icon-button";
 import { createSearchInput } from "../ui/search-input";
 
 export class IconPickerModal extends Modal {
@@ -51,15 +52,13 @@ export class IconPickerModal extends Modal {
     head.append(search.el);
     search.focus();
 
-    const restore = head.createEl("button", {
-      cls: "obplugin-icon-btn",
-      attr: { type: "button" },
-    });
-    setIcon(restore, "rotate-ccw");
-    attachTooltip(restore, `恢复默认图标（${displayIconName(this.defaultIcon)}）`);
-    restore.addEventListener("click", () => {
-      this.onPick(null);
-      this.close();
+    createIconButton(head, {
+      icon: "rotate-ccw",
+      tooltip: `恢复默认图标（${displayIconName(this.defaultIcon)}）`,
+      onClick: () => {
+        this.onPick(null);
+        this.close();
+      },
     });
 
     this.gridEl = root.createDiv({ cls: "obplugin-icon-grid" });

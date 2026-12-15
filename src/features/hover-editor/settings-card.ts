@@ -2,7 +2,7 @@
  * 「悬浮编辑器」设置卡片：窗口尺寸、打开模式、钉住 / 聚焦与关闭行为。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow, switchRow } from "../../core/settings/setting-row";
+import { inputControl, selectControl, settingRow, switchRow } from "../../core/settings/setting-row";
 
 export function hoverEditorSettingsCard(): string {
   return `
@@ -29,29 +29,27 @@ export function hoverEditorSettingsCard(): string {
         title: "默认宽度",
         inline: true,
         tip: ["新窗口的初始宽度，单位 px，范围 360~1200", "窗口右下角可随时缩放；超出屏幕时会自动收缩"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="360"
-        max="1200"
-        step="10"
-        x-model="hoverWidth"
-        x-on:change="persistHoverEditor"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 360,
+          max: 1200,
+          step: 10,
+          model: "hoverWidth",
+          change: "persistHoverEditor",
+        }),
       })}
       ${settingRow({
         title: "默认高度",
         inline: true,
         tip: ["新窗口的初始高度，单位 px，范围 260~1000", "超出屏幕高度时会自动收缩到可用范围"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="260"
-        max="1000"
-        step="10"
-        x-model="hoverHeight"
-        x-on:change="persistHoverEditor"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 260,
+          max: 1000,
+          step: 10,
+          model: "hoverHeight",
+          change: "persistHoverEditor",
+        }),
       })}
       ${settingRow({
         title: "打开模式",
@@ -60,10 +58,14 @@ export function hoverEditorSettingsCard(): string {
           "实时预览：默认可编辑模式，适合一边看一边改",
           "阅读视图：只读，适合对照引用内容；可点标题栏的「停靠到工作区」转成原生标签页再编辑",
         ],
-        control: `<select class="dropdown" x-model="hoverMode" x-on:change="persistHoverEditor">
-        <option value="source">实时预览（可编辑）</option>
-        <option value="preview">阅读视图</option>
-      </select>`,
+        control: selectControl({
+          model: "hoverMode",
+          change: "persistHoverEditor",
+          options: [
+            ["source", "实时预览（可编辑）"],
+            ["preview", "阅读视图"],
+          ],
+        }),
       })}
       ${switchRow({
         title: "悬停即钉住",
@@ -81,29 +83,27 @@ export function hoverEditorSettingsCard(): string {
         title: "关闭延迟",
         inline: true,
         tip: ["指针离开未钉住窗口后，等待多久关闭，单位 ms，范围 100~1500", "延迟太短容易来不及把鼠标移进窗口；太长会挡住视线"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="100"
-        max="1500"
-        step="50"
-        x-model="hoverCloseDelay"
-        x-on:change="persistHoverEditor"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 100,
+          max: 1500,
+          step: 50,
+          model: "hoverCloseDelay",
+          change: "persistHoverEditor",
+        }),
       })}
       ${settingRow({
         title: "最多窗口",
         inline: true,
         tip: ["同时存在的悬浮窗上限，范围 1~6", "超出时优先关掉最早打开、且未钉住的窗口"],
-        control: `<input
-        class="obplugin-input"
-        type="number"
-        min="1"
-        max="6"
-        step="1"
-        x-model="hoverMaxWindows"
-        x-on:change="persistHoverEditor"
-      />`,
+        control: inputControl({
+          type: "number",
+          min: 1,
+          max: 6,
+          step: 1,
+          model: "hoverMaxWindows",
+          change: "persistHoverEditor",
+        }),
       })}
     </div>
   </div>`;

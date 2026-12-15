@@ -14,7 +14,7 @@ import {
   runtimeProgress,
   runtimeRow as runtimeCardRow,
 } from "../../core/settings/runtime-block";
-import { settingRow } from "../../core/settings/setting-row";
+import { inputControl, selectControl, settingRow, switchControl, switchRow } from "../../core/settings/setting-row";
 
 interface RuntimeRow {
   /** 运行时 id，命令都带这个参数 */
@@ -122,23 +122,26 @@ ${settingRow({
     "OpenAI / Anthropic：使用各自官方接口",
     "自定义：请在「高级设置」里填写 Base URL 与模型",
   ],
-  control: `<select class="dropdown" x-model="llmPreset" x-on:change="onPresetChange">
-        <option value="deepseek">DeepSeek</option>
-        <option value="openai">OpenAI</option>
-        <option value="anthropic">Anthropic</option>
-        <option value="custom">自定义</option>
-      </select>`,
+  control: selectControl({
+    model: "llmPreset",
+    change: "onPresetChange",
+    options: [
+      ["deepseek", "DeepSeek"],
+      ["openai", "OpenAI"],
+      ["anthropic", "Anthropic"],
+      ["custom", "自定义"],
+    ],
+  }),
 })}
 ${settingRow({
   title: "API Key",
   tip: ["仅保存在本机 data.json，不会上传到任何第三方服务", "DeepSeek Key 形如 sk-..."],
-  control: `<input
-        class="obplugin-input"
-        type="password"
-        placeholder="粘贴 API Key，例如 sk-..."
-        x-model="llmApiKey"
-        x-on:change="persistLlm"
-      />`,
+  control: inputControl({
+    type: "password",
+    placeholder: "粘贴 API Key，例如 sk-...",
+    model: "llmApiKey",
+    change: "persistLlm",
+  }),
 })}
 
     <div class="obplugin-card-desc" x-show="llmPreset === 'custom'">
@@ -165,39 +168,33 @@ ${settingRow({
     "留空表示直接使用 Vault 根目录（raw / wiki / drafts / legacy 会建在库根）",
   ],
   note: "留空 = Vault 根目录；注意与库里已有的同名文件夹或笔记冲突。",
-  control: `<input
-        class="obplugin-input"
-        type="text"
-        placeholder="AWiki"
-        x-model="wikiRoot"
-        x-on:change="persistPolicies"
-      />`,
+  control: inputControl({
+    placeholder: "AWiki",
+    model: "wikiRoot",
+    change: "persistPolicies",
+  }),
 })}
-${settingRow({
+${switchRow({
   title: "自动打标签",
-  inline: true,
   tip: [
     "开启后 /ingest 会让模型为每个页面生成 2~N 个标签",
     "标签写入页面 frontmatter 的 tags 字段，小写、不带 #、支持 主题/子主题",
     "关闭后只维护 Wiki 链接，不生成标签",
   ],
-  control: `<label class="obplugin-switch" data-tip="自动打标签">
-        <input type="checkbox" x-model="tagsEnabled" x-on:change="persistTags" />
-        <span class="obplugin-slider"></span>
-      </label>`,
+  model: "tagsEnabled",
+  change: "persistTags",
 })}
 ${settingRow({
   title: "每页最多标签",
   inline: true,
   tip: ["范围 1~20，默认 5", "标签索引会写入 Wiki 根目录的 tags.md"],
-  control: `<input
-        class="obplugin-input"
-        type="number"
-        min="1"
-        max="20"
-        x-model="tagsMax"
-        x-on:change="persistTags"
-      />`,
+  control: inputControl({
+    type: "number",
+    min: 1,
+    max: 20,
+    model: "tagsMax",
+    change: "persistTags",
+  }),
 })}
 ${settingRow({
   title: "斜杠命令",
@@ -220,10 +217,11 @@ ${settingRow({
         <div class="obplugin-section-title">运行时管理</div>
         <div class="obplugin-card-desc">安装后自动复用当前服务商密钥；同一时间只启用一个运行时。仅桌面端可用。</div>
       </div>
-      <label class="obplugin-switch" data-tip="启用 ACP">
-        <input type="checkbox" x-model="acpEnabled" x-on:change="persistAcpMode" />
-        <span class="obplugin-slider"></span>
-      </label>
+      ${switchControl({
+        model: "acpEnabled",
+        change: "persistAcpMode",
+        tip: "启用 ACP",
+      })}
     </div>
 
     <div x-show="acpEnabled">

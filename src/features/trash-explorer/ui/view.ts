@@ -8,7 +8,7 @@
  * - 空回收站给出提示（以及「需选择移到 Obsidian 回收站」的说明）。
  */
 import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
-import { attachTooltip } from "../../../core/ui/tooltip";
+import { createIconButton } from "../../../core/ui/icon-button";
 import { confirmAction } from "../../../core/ui/confirm-modal";
 import { formatFileSize } from "../../../core/format";
 import { createSearchInput } from "../../../core/ui/search-input";
@@ -100,11 +100,9 @@ export class TrashExplorerView extends ItemView {
       },
     });
 
-    toolbar.append(
-      search.el,
-      this.iconButton("refresh-cw", "刷新", () => void this.refresh()),
-      this.iconButton("trash-2", "清空回收站", () => this.confirmEmpty(), true),
-    );
+    toolbar.append(search.el);
+    this.iconButton(toolbar, "refresh-cw", "刷新", () => void this.refresh());
+    this.iconButton(toolbar, "trash-2", "清空回收站", () => this.confirmEmpty(), true);
 
     this.statusEl = doc.createElement("div");
     this.statusEl.className = "obplugin-trash-status";
@@ -117,34 +115,32 @@ export class TrashExplorerView extends ItemView {
   }
 
   private iconButton(
+    parent: HTMLElement,
     icon: string,
     label: string,
     onClick: () => void,
     danger = false,
   ): HTMLElement {
-    return this.itemButton(icon, label, danger, onClick, "obplugin-trash-btn");
+    return this.itemButton(parent, icon, label, danger, onClick, "obplugin-trash-btn");
   }
 
   private itemButton(
+    parent: HTMLElement,
     icon: string,
     label: string,
     danger: boolean,
     onClick: () => void,
     className = "obplugin-trash-action",
   ): HTMLElement {
-    const doc = this.contentEl.ownerDocument;
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.className = danger ? `${className} is-danger` : className;
-    setIcon(button, icon);
-    button.setAttribute("aria-label", label);
-    attachTooltip(button, label);
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      onClick();
+    return createIconButton(parent, {
+      icon,
+      tooltip: label,
+      baseClass: className,
+      danger,
+      preventDefault: true,
+      stopPropagation: true,
+      onClick,
     });
-    return button;
   }
 
   /* ------------------------------------------------------------ 列表 */
@@ -224,10 +220,8 @@ export class TrashExplorerView extends ItemView {
 
     const actions = doc.createElement("div");
     actions.className = "obplugin-trash-actions";
-    actions.append(
-      this.itemButton("rotate-ccw", "恢复", false, () => void this.restoreItem(item)),
-      this.itemButton("trash-2", "永久删除", true, () => this.confirmDelete(item)),
-    );
+    this.itemButton(actions, "rotate-ccw", "恢复", false, () => void this.restoreItem(item));
+    this.itemButton(actions, "trash-2", "永久删除", true, () => this.confirmDelete(item));
 
     row.append(icon, text, actions);
     container.append(row);
