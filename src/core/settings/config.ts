@@ -28,6 +28,7 @@ import {
 } from "../../features/style-settings/core/schemes";
 import { normalizeCapabilities, type CapabilityPrefs } from "../capabilities";
 import { clampNumber } from "../number";
+import { asRecord } from "../object";
 import {
   normalizeConverterIds,
   type ConverterId,
@@ -347,14 +348,6 @@ export interface UpdateCheckResult {
   message?: string;
 }
 
-type Dict = Record<string, unknown>;
-
-function record(value: unknown): Dict {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Dict)
-    : {};
-}
-
 function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
@@ -380,7 +373,7 @@ function llmMode(value: unknown): LLMMode {
 }
 
 function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
-  const data = record(value);
+  const data = asRecord(value);
   return {
     baseUrl: string(data.baseUrl, defaults.baseUrl),
     apiKey: string(data.apiKey, defaults.apiKey),
@@ -390,7 +383,7 @@ function apiSettings(value: unknown, defaults: LLMApiSettings): LLMApiSettings {
 
 function acpSettings(value: unknown): LLMAcpSettings {
   const defaults = DEFAULT_SETTINGS.llm.acp;
-  const data = record(value);
+  const data = asRecord(value);
   return {
     agentId: string(data.agentId, defaults.agentId),
     command: string(data.command, defaults.command),
@@ -407,7 +400,7 @@ function acpSettings(value: unknown): LLMAcpSettings {
 
 function tagSettings(value: unknown): LLMTagSettings {
   const defaults = DEFAULT_SETTINGS.llm.tags;
-  const data = record(value);
+  const data = asRecord(value);
   return {
     enabled: bool(data.enabled, defaults.enabled),
     max: clampNumber(data.max, { fallback: defaults.max, min: 1, max: 20, round: true }),
@@ -422,7 +415,7 @@ function tagSettings(value: unknown): LLMTagSettings {
  * 结构存过一批自研实现的值，那批键在新实现里读不到，这里直接丢掉。
  */
 function styleSettings(value: unknown): StyleSettingsModuleSettings {
-  const data = record(value);
+  const data = asRecord(value);
   const rawColumns = number(data.gridColumns, DEFAULT_SETTINGS.styleSettings.gridColumns);
   return {
     values: sanitizeSettingValues(data.values),
@@ -502,9 +495,9 @@ function migratedContextBudget(schemaVersion: unknown, value: unknown): unknown 
  * 无论 data.json 损坏、缺字段还是旧结构，返回值都是完整可用的 ObPluginSettings。
  */
 export function normalizeSettings(raw: unknown): ObPluginSettings {
-  const data = record(raw);
-  const module_ = record(data.exportModule);
-  const llm = record(data.llm);
+  const data = asRecord(raw);
+  const module_ = asRecord(data.exportModule);
+  const llm = asRecord(data.llm);
 
   // 旧版扁平字段作为兜底；新版优先读命名空间内字段
   const folder = string(module_.folder ?? data.exportFolder, DEFAULT_SETTINGS.exportModule.folder);
@@ -521,7 +514,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
     : inferPreset(provider, activeBaseUrl);
 
   // 每个服务商独立保存密钥；旧配置没有 keys 时，把当前协议的密钥迁到当前预设下
-  const rawKeys = record(llm.keys);
+  const rawKeys = asRecord(llm.keys);
   const hasKeys = Object.keys(rawKeys).length > 0;
   const keys: Record<LLMPreset, string> = {
     deepseek: string(rawKeys.deepseek, ""),
@@ -562,7 +555,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
       preset,
       keys,
       mode: llmMode(llm.mode),
-      runtimeId: string(llm.runtimeId, string(record(llm.acp).agentId, "claude-code")),
+      runtimeId: string(llm.runtimeId, string(asRecord(llm.acp).agentId, "claude-code")),
       provider,
       openai,
       anthropic,
@@ -616,7 +609,7 @@ function floatingTocSettings(
   value: unknown,
   schemaVersion: unknown,
 ): FloatingTocModuleSettings {
-  const data = record(value);
+  const data = asRecord(value);
   const defaults = DEFAULT_SETTINGS.floatingToc;
   const version = number(schemaVersion, 0);
   return {
@@ -634,7 +627,7 @@ function floatingTocSettings(
 
 /** 清理附件：缺字段回落到默认值（schema 27 新增，老 data.json 无需显式迁移） */
 function cleanImagesSettings(value: unknown): CleanImagesModuleSettings {
-  const data = record(value);
+  const data = asRecord(value);
   const defaults = DEFAULT_SETTINGS.cleanImages;
   return {
     deleteOption: normalizeDeleteOption(data.deleteOption),
@@ -646,7 +639,7 @@ function cleanImagesSettings(value: unknown): CleanImagesModuleSettings {
 
 /** 表格增强：缺字段回落到默认值（schema 25 新增，老 data.json 无需显式迁移） */
 function tablePlusSettings(value: unknown): TablePlusModuleSettings {
-  const data = record(value);
+  const data = asRecord(value);
   const defaults = DEFAULT_SETTINGS.tablePlus;
   return {
     enabled: bool(data.enabled, defaults.enabled),
@@ -663,10 +656,10 @@ function tablePlusSettings(value: unknown): TablePlusModuleSettings {
  * 勾选列表交给 `normalizeConverterIds` 去重并按固定顺序排好。
  */
 function anyToMdSettings(value: unknown): AnyToMdModuleSettings {
-  const data = record(value);
+  const data = asRecord(value);
   const legacy = typeof data.converter === "string" ? [data.converter] : [];
   const rawConverters = Array.isArray(data.converters) ? data.converters : legacy;
-  const ai = record(data.ai);
+  const ai = asRecord(data.ai);
   return {
     enabled: bool(data.enabled, true),
     // 一格都没填（全新安装 / 手改坏了）时按默认全选；只要有一项就按该项走

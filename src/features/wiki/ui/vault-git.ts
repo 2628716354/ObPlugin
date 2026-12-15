@@ -10,6 +10,7 @@
  */
 import { App } from "obsidian";
 import { getNodeRequire } from "../../../core/node";
+import { vaultBasePath } from "../../../core/vault-fs";
 import { normalizeVaultPath } from "../logic/paths";
 
 const LAST_INGEST_FILE = "last-ingest.json";
@@ -58,10 +59,7 @@ interface FsModule {
 }
 
 /** Vault 在磁盘上的绝对路径；移动端没有 getBasePath 时返回空串 */
-export function resolveBasePath(app: App): string {
-  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
-  return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
-}
+export { vaultBasePath as resolveBasePath };
 
 export class VaultGit {
   private repoPrefix: string | null = null;

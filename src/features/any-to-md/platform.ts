@@ -4,6 +4,7 @@
  * 转换器本身的元数据（说明 / 支持格式 / 自检 / 转换）在 `converters.ts` 里按 id 组织；
  * 这里保留 anydoc 的那一套常量与映射，不碰 obsidian / Node / Electron，可单测。
  */
+import { fileExtension } from "../../core/paths";
 import { nextAvailableName, splitName } from "../file-ops/paths";
 
 /** GitHub Release 资产根地址（版本号前要补 v） */
@@ -98,18 +99,14 @@ export function versionFromTag(tag: unknown): string {
 }
 
 /** 路径或文件名里的扩展名（小写、不含点；没有扩展名返回空串） */
-export function extensionOf(path: string): string {
-  const name = path.split(/[\\/]/).pop() ?? "";
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-}
+export { fileExtension as extensionOf };
 
 /**
  * 路径是否属于给定扩展名清单（`.PDF` 这类大小写混写也认）。
  * 扩展名清单由转换器提供（见 `converters.ts`），这里只做判断。
  */
 export function isConvertiblePath(path: string, extensions: readonly string[]): boolean {
-  return extensions.includes(extensionOf(path));
+  return extensions.includes(fileExtension(path));
 }
 
 /** 用 / 拼接并去掉多余的重复分隔符（Windows 下 Node 也认 /） */

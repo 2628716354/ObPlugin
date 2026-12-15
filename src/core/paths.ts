@@ -15,3 +15,20 @@ export function unifySlashes(path: string): string {
 export function trimTrailingSlashes(path: string): string {
   return path.replace(/\/+$/, "");
 }
+
+/** URL 百分号解码；未编码或编码非法时原样返回（不抛错） */
+export function safeDecodeUri(value: string): string {
+  if (!value.includes("%")) return value;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** 路径或文件名的扩展名（小写、不含点）；没有扩展名或以点开头时返回空串 */
+export function fileExtension(path: string): string {
+  const name = String(path ?? "").split(/[\\/]/).pop() ?? "";
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}

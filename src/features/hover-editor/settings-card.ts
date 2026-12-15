@@ -2,19 +2,7 @@
  * 「悬浮编辑器」设置卡片：窗口尺寸、打开模式、钉住 / 聚焦与关闭行为。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow } from "../../core/settings/setting-row";
-
-function switchRow(title: string, tip: string | string[], model: string): string {
-  return settingRow({
-    title,
-    tip,
-    inline: true,
-    control: `<label class="obplugin-switch">
-        <input type="checkbox" x-model="${model}" x-on:change="persistHoverEditor" />
-        <span class="obplugin-slider"></span>
-      </label>`,
-  });
-}
+import { settingRow, switchRow } from "../../core/settings/setting-row";
 
 export function hoverEditorSettingsCard(): string {
   return `
@@ -77,16 +65,18 @@ export function hoverEditorSettingsCard(): string {
         <option value="preview">阅读视图</option>
       </select>`,
       })}
-      ${switchRow(
-        "悬停即钉住",
-        "开启后，悬停打开的窗口默认处于钉住状态，不会因为指针移开而关闭；仍可用图钉取消",
-        "hoverPinByDefault",
-      )}
-      ${switchRow(
-        "打开后自动聚焦",
-        "适合键盘操作：窗口一出现焦点就在编辑器里，可以直接打字；代价是主编辑器的光标会被抢走",
-        "hoverAutoFocus",
-      )}
+      ${switchRow({
+        title: "悬停即钉住",
+        tip: "开启后，悬停打开的窗口默认处于钉住状态，不会因为指针移开而关闭；仍可用图钉取消",
+        model: "hoverPinByDefault",
+        change: "persistHoverEditor",
+      })}
+      ${switchRow({
+        title: "打开后自动聚焦",
+        tip: "适合键盘操作：窗口一出现焦点就在编辑器里，可以直接打字；代价是主编辑器的光标会被抢走",
+        model: "hoverAutoFocus",
+        change: "persistHoverEditor",
+      })}
       ${settingRow({
         title: "关闭延迟",
         inline: true,

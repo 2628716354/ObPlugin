@@ -4,6 +4,8 @@
  * `/ingest [笔记]`、`/query 问题`、`/lint`、`/init`、`/explore [主题]`；
  * 不认识或没有 `/` 开头时返回 null，按普通对话处理。
  */
+import { stringArray } from "../../../core/array";
+import { isRecord } from "../../../core/object";
 
 export type WikiCommandName = "init" | "ingest" | "query" | "lint" | "explore";
 
@@ -75,21 +77,12 @@ export function defaultSlashCommandPrefs(): SlashCommandPrefs {
   return { hidden: [], order: [...COMMANDS] };
 }
 
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 /** v1.33.2 之前写进 data.json 的默认顺序；只迁移「完全等于旧默认」的配置，不覆盖用户手动排序 */
 const LEGACY_DEFAULT_ORDER: WikiCommandName[] = ["ingest", "query", "lint", "explore", "init"];
 
 /** 规整持久化数据：丢弃未知命令、去重，并把漏掉的命令按默认顺序补齐 */
 export function normalizeSlashCommandPrefs(value: unknown): SlashCommandPrefs {
-  const data =
-    value !== null && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
+  const data = isRecord(value) ? value : {};
 
   const hidden: WikiCommandName[] = [];
   for (const name of stringArray(data.hidden)) {

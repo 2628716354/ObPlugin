@@ -8,6 +8,7 @@
 import { type App, type PluginManifest, type TFile } from "obsidian";
 import { errorMessage } from "../../core/errors";
 import { folderOfVaultPath, joinVaultPath } from "../file-ops/paths";
+import { vaultBasePath } from "../../core/vault-fs";
 import { supportsPath, type Converter, type InstalledRuntime } from "./converters";
 import { isAnyToMdOutput, markdownTargetName, withMarker } from "./platform";
 import { installedRuntime } from "./runtime";
@@ -26,8 +27,7 @@ export interface PreparedConversion {
 
 /** Vault 相对路径 → 磁盘绝对路径（移动端 / 非文件系统适配器返回 null） */
 function absoluteVaultPath(app: App, vaultPath: string): string | null {
-  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
-  const base = typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
+  const base = vaultBasePath(app);
   if (!base) return null;
   return `${base.replace(/[\\/]+$/, "")}/${vaultPath}`;
 }

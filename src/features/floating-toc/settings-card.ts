@@ -4,20 +4,7 @@
  * 卡片只改外观；固定 / 显隐 / 左右切换 / 折叠 / 搜索都在命令面板里，不重复放入口。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow } from "../../core/settings/setting-row";
-
-/** 开关行：标签 + 说明 + 悬浮提示，改动即时保存 */
-function switchRow(title: string, tip: string | string[], model: string): string {
-  return settingRow({
-    title,
-    tip,
-    inline: true,
-    control: `<label class="obplugin-switch">
-        <input type="checkbox" x-model="${model}" x-on:change="persistFloatingToc" />
-        <span class="obplugin-slider"></span>
-      </label>`,
-  });
-}
+import { settingRow, switchRow } from "../../core/settings/setting-row";
 
 export function floatingTocSettingsCard(): string {
   return `
@@ -89,31 +76,36 @@ export function floatingTocSettingsCard(): string {
         <option value="6">H1 ~ H6</option>
       </select>`,
       })}
-      ${switchRow(
-        "启动时固定展开",
-        "打开笔记就显示完整标题列表；关掉则平时只显示指示条，指针移上去才展开",
-        "floatingTocPinned",
-      )}
-      ${switchRow(
-        "同步高亮上级标题",
-        "滚动时除当前标题外，也强调它所在的那一级父标题，便于判断读到哪一章",
-        "floatingTocHighlightParent",
-      )}
-      ${switchRow(
-        "按标题样式显示",
-        "每一级目录用主题里对应标题的颜色 / 字重 / 字号显示，层级一眼可辨；关闭时统一用正文灰色",
-        "floatingTocHeadingStyle",
-      )}
-      ${switchRow(
-        "缩进竖线",
-        "子级标题左侧画一条浅色竖线，长目录里更容易看清缩进层级",
-        "floatingTocIndentGuides",
-      )}
-      ${switchRow(
-        "只展开当前标题",
-        "只展开当前读到的这一支，其它层级自动收起；滚动时跟随当前标题切换，手动展开的层级会在下次滚动时收回",
-        "floatingTocCurrentPathOnly",
-      )}
+      ${switchRow({
+        title: "启动时固定展开",
+        tip: "打开笔记就显示完整标题列表；关掉则平时只显示指示条，指针移上去才展开",
+        model: "floatingTocPinned",
+        change: "persistFloatingToc",
+      })}
+      ${switchRow({
+        title: "同步高亮上级标题",
+        tip: "滚动时除当前标题外，也强调它所在的那一级父标题，便于判断读到哪一章",
+        model: "floatingTocHighlightParent",
+        change: "persistFloatingToc",
+      })}
+      ${switchRow({
+        title: "按标题样式显示",
+        tip: "每一级目录用主题里对应标题的颜色 / 字重 / 字号显示，层级一眼可辨；关闭时统一用正文灰色",
+        model: "floatingTocHeadingStyle",
+        change: "persistFloatingToc",
+      })}
+      ${switchRow({
+        title: "缩进竖线",
+        tip: "子级标题左侧画一条浅色竖线，长目录里更容易看清缩进层级",
+        model: "floatingTocIndentGuides",
+        change: "persistFloatingToc",
+      })}
+      ${switchRow({
+        title: "只展开当前标题",
+        tip: "只展开当前读到的这一支，其它层级自动收起；滚动时跟随当前标题切换，手动展开的层级会在下次滚动时收回",
+        model: "floatingTocCurrentPathOnly",
+        change: "persistFloatingToc",
+      })}
     </div>
   </div>`;
 }

@@ -14,6 +14,7 @@ import type { Root } from "mdast";
 import { createHtmlRenderer } from "../render/html";
 import { imageDataUri } from "../render/image";
 import { escapeHtml } from "../../../core/escape";
+import { safeDecodeUri } from "../../../core/paths";
 import { walkRoot, type MissingImageReport, type WalkContext } from "../render/walk";
 import { buildHeadingAnchors, headingAnchorKey, type HeadingAnchorPlan } from "../render/anchors";
 import type { ImageResolver } from "../images/resolve";
@@ -120,7 +121,7 @@ function resolveHtmlLink(
 
   // Markdown 页内链接 [文字](#标题)
   if (url.startsWith("#")) {
-    const id = anchors.byText.get(headingAnchorKey(safeDecode(url.slice(1))));
+    const id = anchors.byText.get(headingAnchorKey(safeDecodeUri(url.slice(1))));
     return id ? `#${id}` : null;
   }
 
@@ -133,15 +134,6 @@ function resolveHtmlLink(
 
   const id = anchors.byText.get(headingAnchorKey(wiki.heading));
   return id ? `#${id}` : null;
-}
-
-function safeDecode(value: string): string {
-  if (!value.includes("%")) return value;
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
 }
 
 /** 读取 Vault 内的本地资源并转成 data URI；读不到返回 null */

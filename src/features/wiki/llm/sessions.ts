@@ -4,6 +4,8 @@
  * 持久化交给调用方（对话视图写到插件目录的 llm-sessions.json），
  * 这样单测不需要文件系统，也能自由替换时钟与 id 生成器。
  */
+import { randomId } from "../../../core/id";
+import { isRecord } from "../../../core/object";
 import {
   cloneExploreMeta,
   LEGACY_EXPLORE_ENTRY_MARK,
@@ -32,10 +34,6 @@ export interface SessionSnapshot {
 
 export const DEFAULT_SESSION_TITLE = "新对话";
 const TITLE_LIMIT = 24;
-
-function randomId(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
 
 function isRole(value: unknown): value is ChatRole {
   return value === "system" || value === "user" || value === "assistant";
@@ -121,12 +119,11 @@ function normalizeSession(value: unknown): ChatSession | null {
   }
 
   const fork = data.forkFrom;
-  if (fork !== null && typeof fork === "object" && !Array.isArray(fork)) {
-    const record = fork as Record<string, unknown>;
-    if (typeof record.sessionId === "string" && typeof record.messageIndex === "number") {
+  if (isRecord(fork)) {
+    if (typeof fork.sessionId === "string" && typeof fork.messageIndex === "number") {
       session.forkFrom = {
-        sessionId: record.sessionId,
-        messageIndex: Math.max(0, Math.round(record.messageIndex)),
+        sessionId: fork.sessionId,
+        messageIndex: Math.max(0, Math.round(fork.messageIndex)),
       };
     }
   }
@@ -146,9 +143,9 @@ export class SessionStore {
   /** 从磁盘快照恢复；任何非法数据都被安全丢弃，不会抛错 */
   static fromSnapshot(raw: unknown, now = Date.now, makeId = randomId): SessionStore {
     const store = new SessionStore(now, makeId);
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return store;
+    if (!isRecord(raw)) return store;
 
-    const data = raw as Record<string, unknown>;
+    const data = raw;
     const list = Array.isArray(data.sessions) ? data.sessions : [];
     for (const item of list) {
       const session = normalizeSession(item);

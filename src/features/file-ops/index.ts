@@ -16,6 +16,7 @@
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { getNodeRequire } from "../../core/node";
+import { vaultBasePath } from "../../core/vault-fs";
 import { installDragOut, absoluteVaultPath } from "./drag-out";
 import { readClipboardFilePaths, writeClipboardFilePaths } from "./os-clipboard";
 import { isPathWithin, normalizeVaultPath, samePath } from "./paths";
@@ -121,8 +122,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
     );
 
     const folder = resolveTargetFolder(plugin.app);
-    const adapter = plugin.app.vault.adapter as unknown as { getBasePath?: () => string };
-    const base = typeof adapter.getBasePath === "function" ? adapter.getBasePath() : null;
+    const base = vaultBasePath(plugin.app) || null;
 
     const sources: TransferSource[] = paths.map((absolute) => {
       // 已经在 Vault 里：走 Obsidian 自己的复制 / 移动（移动会自动更新双链）

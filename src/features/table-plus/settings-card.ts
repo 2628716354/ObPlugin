@@ -1,24 +1,6 @@
 /** 「表格增强」设置卡片：全局默认样式；单表配置在阅读视图里直接操作 */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow } from "../../core/settings/setting-row";
-
-function switchRow(
-  title: string,
-  tip: string,
-  model: string,
-  note?: string,
-): string {
-  return settingRow({
-    title,
-    tip,
-    note,
-    inline: true,
-    control: `<label class="obplugin-switch">
-        <input type="checkbox" x-model="${model}" x-on:change="persistTablePlus" />
-        <span class="obplugin-slider"></span>
-      </label>`,
-  });
-}
+import { switchRow } from "../../core/settings/setting-row";
 
 export function tablePlusSettingsCard(): string {
   return `
@@ -38,20 +20,42 @@ export function tablePlusSettingsCard(): string {
 
     <div class="obplugin-divider"></div>
     <div class="obplugin-settings-rows">
-      ${switchRow(
-        "启用表格增强",
-        "关闭后阅读视图恢复 Obsidian 原生表格；已写入的注释保留，重新打开即可恢复",
-        "tablePlusEnabled",
-      )}
-      ${switchRow("斑马纹", "默认给偶数行加浅底色；单表可在悬浮工具条里覆盖", "tablePlusZebra")}
-      ${switchRow("三线表", "只保留顶线、表头下线与底线，适合正式文档", "tablePlusThreeLine")}
-      ${switchRow("紧凑行高", "减小单元格上下内边距，一屏显示更多行", "tablePlusCompact")}
-      ${switchRow("粘性表头", "长表格在阅读视图里滚动时表头保持可见（导出 PDF 自动重复表头）", "tablePlusSticky")}
-      ${switchRow(
-        "冻结首列",
-        "宽表横向滚动时第一列保持可见；EPUB 等不支持的阅读器会自动降级为普通表格",
-        "tablePlusFreeze",
-      )}
+      ${switchRow({
+        title: "启用表格增强",
+        tip: "关闭后阅读视图恢复 Obsidian 原生表格；已写入的注释保留，重新打开即可恢复",
+        model: "tablePlusEnabled",
+        change: "persistTablePlus",
+      })}
+      ${switchRow({
+        title: "斑马纹",
+        tip: "默认给偶数行加浅底色；单表可在悬浮工具条里覆盖",
+        model: "tablePlusZebra",
+        change: "persistTablePlus",
+      })}
+      ${switchRow({
+        title: "三线表",
+        tip: "只保留顶线、表头下线与底线，适合正式文档",
+        model: "tablePlusThreeLine",
+        change: "persistTablePlus",
+      })}
+      ${switchRow({
+        title: "紧凑行高",
+        tip: "减小单元格上下内边距，一屏显示更多行",
+        model: "tablePlusCompact",
+        change: "persistTablePlus",
+      })}
+      ${switchRow({
+        title: "粘性表头",
+        tip: "长表格在阅读视图里滚动时表头保持可见（导出 PDF 自动重复表头）",
+        model: "tablePlusSticky",
+        change: "persistTablePlus",
+      })}
+      ${switchRow({
+        title: "冻结首列",
+        tip: "宽表横向滚动时第一列保持可见；EPUB 等不支持的阅读器会自动降级为普通表格",
+        model: "tablePlusFreeze",
+        change: "persistTablePlus",
+      })}
     </div>
   </div>`;
 }

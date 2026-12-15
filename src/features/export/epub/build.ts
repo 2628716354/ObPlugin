@@ -9,6 +9,7 @@
  */
 import { App, TFile } from "obsidian";
 import type { Root } from "mdast";
+import { safeDecodeUri } from "../../../core/paths";
 import { parseMarkdown } from "../markdown/parse";
 import { parseWikiUrl } from "../markdown/wiki-link";
 import { ImageResolver } from "../images/resolve";
@@ -145,20 +146,11 @@ function createEpubLinkResolver(
     const rawPath = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
     const rawHash = hashIndex >= 0 ? url.slice(hashIndex + 1) : "";
     // Markdown 页内链接 [文字](#标题)：直接落到当前章锚点
-    if (!rawPath) return rawHash ? anchorOf(source, safeDecode(rawHash)) : null;
+    if (!rawPath) return rawHash ? anchorOf(source, safeDecodeUri(rawHash)) : null;
 
     const targetFile = resolveNoteFile(app, rawPath, source.file.path);
     const target = targetFile ? chapters.get(targetFile.path) : undefined;
     if (!target) return null;
-    return anchorOf(target, safeDecode(rawHash));
+    return anchorOf(target, safeDecodeUri(rawHash));
   };
-}
-
-function safeDecode(value: string): string {
-  if (!value.includes("%")) return value;
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
 }

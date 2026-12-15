@@ -4,21 +4,8 @@
  * 卡片本身不发命令，只用来说明怎么用；实际清理走命令面板的两条命令（或功能区图标）。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
-import { settingRow } from "../../core/settings/setting-row";
+import { settingRow, switchRow } from "../../core/settings/setting-row";
 import { IMAGE_EXTENSION_TEXT } from "./core";
-
-/** 开关行：标签 + 说明 + 悬浮提示，改动即时保存 */
-function switchRow(title: string, tip: string | string[], model: string): string {
-  return settingRow({
-    title,
-    tip,
-    inline: true,
-    control: `<label class="obplugin-switch">
-        <input type="checkbox" x-model="${model}" x-on:change="persistCleanImages" />
-        <span class="obplugin-slider"></span>
-      </label>`,
-  });
-}
 
 export function cleanImagesSettingsCard(): string {
   return `
@@ -67,16 +54,18 @@ export function cleanImagesSettingsCard(): string {
         x-on:change="persistCleanImages"
       ></textarea>`,
       })}
-      ${switchRow(
-        "含子目录",
-        "勾上后，排除目录下的所有子目录也一起跳过；不勾只排除该目录里的直接文件",
-        "cleanImagesExcludeSubfolders",
-      )}
-      ${switchRow(
-        "删除后显示清单",
-        "删除完成后弹窗列出这次删掉的文件与体积，方便核对；文件很多时弹窗可滚动",
-        "cleanImagesLogsModal",
-      )}
+      ${switchRow({
+        title: "含子目录",
+        tip: "勾上后，排除目录下的所有子目录也一起跳过；不勾只排除该目录里的直接文件",
+        model: "cleanImagesExcludeSubfolders",
+        change: "persistCleanImages",
+      })}
+      ${switchRow({
+        title: "删除后显示清单",
+        tip: "删除完成后弹窗列出这次删掉的文件与体积，方便核对；文件很多时弹窗可滚动",
+        model: "cleanImagesLogsModal",
+        change: "persistCleanImages",
+      })}
     </div>
   </div>`;
 }

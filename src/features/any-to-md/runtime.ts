@@ -19,6 +19,7 @@ import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { versionUpdateState } from "../../core/settings/update";
+import { vaultBasePath } from "../../core/vault-fs";
 import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
 import { extractArchive, isSafeArchiveEntry } from "../wiki/runtime/node";
 import { nodeApi } from "../../core/node-api";
@@ -88,12 +89,6 @@ interface NodeFs {
 /** 当前平台对应的资产名；不支持时返回 null */
 function assetFor(converter: Converter, version: string): string | null {
   return converter.assetName(process.platform, process.arch, version);
-}
-
-/** Vault 在磁盘上的绝对路径（移动端 / 非文件系统适配器返回空串） */
-function vaultBasePath(app: App): string {
-  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
-  return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
 }
 
 /**

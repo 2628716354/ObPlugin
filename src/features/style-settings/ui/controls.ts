@@ -4,7 +4,7 @@ import {
   isValidColor,
   isValidSavedColor,
 } from "../core/colors";
-import { label, localizedDescription, localizedTitle } from "../core/locale";
+import { label, localizedDescription, localizedTitle, sanitizeText } from "../core/locale";
 import { parseNumericInput } from "../core/numbers";
 import { SettingType } from "../core/types";
 import type {
@@ -307,7 +307,7 @@ export function renderControl(
               const parsed = parseNumericInput(raw);
               if (parsed !== null) store.set(sectionId, setting.id, parsed);
             } else {
-              store.set(sectionId, setting.id, sanitizeVariableText(raw));
+              store.set(sectionId, setting.id, sanitizeText(raw));
             }
           }, 250, true),
         );
@@ -428,6 +428,3 @@ export function renderControl(
   }
 }
 
-function sanitizeVariableText(value: string): string {
-  return value === "" ? '""' : value.replace(/[;<>]/g, "");
-}

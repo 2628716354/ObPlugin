@@ -61,9 +61,8 @@ export function formatChangeStat(change?: { added: number; removed: number }): s
   return change ? ` \`+${change.added} / -${change.removed}\`` : "";
 }
 
-export function makeIngestId(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-}
+/** 一次 ingest 记录的唯一 id；与其它本地短 id 共用 core/id 的实现 */
+export { randomId as makeIngestId } from "../../../core/id";
 
 /**
  * 消息时间标签：始终 `YYYY-MM-DD HH:mm`。

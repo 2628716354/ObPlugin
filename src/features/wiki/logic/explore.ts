@@ -5,6 +5,7 @@
  * 闭环：生成短篇 → ask 提问 → grill me 拷打 → 把问答复盘追加回短篇。
  */
 import type { ExploreMeta, ExploreRound } from "../llm/types";
+import { stringArray } from "../../../core/array";
 import { hasParentSegment, slugifyTitle } from "./paths";
 import { formatCompactDate, formatDateTime } from "../../../core/time";
 
@@ -299,8 +300,8 @@ export function normalizeExploreMeta(value: unknown): ExploreMeta | null {
       rounds.push({
         kind: round.kind,
         at: typeof round.at === "number" && Number.isFinite(round.at) ? round.at : 0,
-        questions: toStringArray(round.questions).slice(0, MAX_EXPLORE_QUESTIONS),
-        answers: toStringArray(round.answers).slice(0, MAX_EXPLORE_QUESTIONS),
+        questions: stringArray(round.questions).slice(0, MAX_EXPLORE_QUESTIONS),
+        answers: stringArray(round.answers).slice(0, MAX_EXPLORE_QUESTIONS),
         ai: typeof round.ai === "string" ? round.ai : "",
       });
     }
@@ -324,8 +325,4 @@ export function cloneExploreMeta(meta: ExploreMeta): ExploreMeta {
       answers: [...round.answers],
     })),
   };
-}
-
-function toStringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }

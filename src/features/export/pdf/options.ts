@@ -9,6 +9,7 @@
  *   Chromium 认得的 span，避免用户直接面对 Electron 的模板规则
  */
 import { escapeHtml } from "../../../core/escape";
+import { asRecord, type UnknownRecord } from "../../../core/object";
 
 /** 支持的纸张尺寸（与 Electron printToPDF 的 pageSize 取值一致） */
 export const PDF_PAGE_SIZES = ["A4", "A3", "A5", "Letter", "Legal"] as const;
@@ -51,14 +52,6 @@ const MARGIN_MAX = 60;
 
 /** 一毫米等于多少英寸（Electron 的 margins 单位是英寸） */
 const MM_PER_INCH = 25.4;
-
-type Dict = Record<string, unknown>;
-
-function record(value: unknown): Dict {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Dict)
-    : {};
-}
 
 /**
  * 解析页边距：支持纯数字（毫米）、`12mm`、`1.2cm`、`0.5in`。
@@ -115,7 +108,7 @@ function text(value: unknown, fallback: string): string {
  * 每次都返回新对象，不与 DEFAULT_PDF_SETTINGS 共享引用。
  */
 export function normalizePdfSettings(value: unknown): PdfSettings {
-  const data = record(value);
+  const data = asRecord(value);
   return {
     pageSize: normalizePageSize(data.pageSize),
     margin: parseMargin(data.margin) ?? DEFAULT_PDF_SETTINGS.margin,
@@ -143,7 +136,7 @@ const FRONTMATTER_KEYS: Record<keyof PdfSettings, string[]> = {
 };
 
 /** 按别名顺序取第一个存在的值 */
-function pick(frontmatter: Dict, keys: string[]): unknown {
+function pick(frontmatter: UnknownRecord, keys: string[]): unknown {
   for (const key of keys) {
     if (key in frontmatter && frontmatter[key] !== null && frontmatter[key] !== undefined) {
       return frontmatter[key];
@@ -158,7 +151,7 @@ function pick(frontmatter: Dict, keys: string[]): unknown {
  */
 export function resolvePdfSettings(settings: PdfSettings, frontmatter: unknown): PdfSettings {
   const base = normalizePdfSettings(settings);
-  const data = record(frontmatter);
+  const data = asRecord(frontmatter);
 
   const rawPageSize = matchPageSize(pick(data, FRONTMATTER_KEYS.pageSize));
   if (rawPageSize) base.pageSize = rawPageSize;

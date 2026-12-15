@@ -9,20 +9,13 @@
  * 出于同样的理由，凡是看不懂的结构（压缩交叉引用流、加密文档、缺 /Root）一律**原样返回**
  * 并打一条警告：宁可没有元数据，也不能交付打不开的 PDF。
  */
+import { asRecord } from "../../../core/object";
 
 export interface PdfMetadata {
   title?: string;
   author?: string;
   subject?: string;
   keywords?: string;
-}
-
-type Dict = Record<string, unknown>;
-
-function record(value: unknown): Dict {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Dict)
-    : {};
 }
 
 /** 取第一个非空字符串；数组按 `, ` 拼起来 */
@@ -40,7 +33,7 @@ function textField(value: unknown): string {
 
 /** 从 front matter 收集要写进 PDF 的文档属性（全部为空表示不必改写文件） */
 export function metadataFromFrontmatter(frontmatter: unknown): PdfMetadata {
-  const data = record(frontmatter);
+  const data = asRecord(frontmatter);
   const metadata: PdfMetadata = {};
 
   const title = textField(data.title);

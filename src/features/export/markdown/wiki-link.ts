@@ -12,35 +12,14 @@
  */
 import type { Plugin } from "unified";
 import type { Root } from "mdast";
+import { rewriteTextNodes } from "./tree";
 
 /** `[[...]]`，内容中不允许出现 ] 或换行 */
 const WIKI_LINK_RE = /\[\[([^\]\n]+)\]\]/g;
 
 export const remarkWikiLinks: Plugin<[], Root> = () => (tree: Root) => {
-  splitInTree(tree);
+  rewriteTextNodes(tree, splitTextValue);
 };
-
-/** 递归处理所有 children，text 节点做切分，其余节点继续下钻 */
-function splitInTree(parent: { children?: unknown[] }): void {
-  if (!Array.isArray(parent.children)) return;
-
-  const next: unknown[] = [];
-  for (const child of parent.children as Array<{ type?: string; value?: string; children?: unknown[] }>) {
-    if (child.type === "text" && typeof child.value === "string") {
-      const parts = splitTextValue(child.value);
-      if (parts) {
-        next.push(...parts);
-        continue;
-      }
-      next.push(child);
-      continue;
-    }
-    splitInTree(child);
-    next.push(child);
-  }
-
-  parent.children = next;
-}
 
 /** 把一段文本按 wiki 链接切成多个纯文本节点；没有普通链接时返回 null */
 function splitTextValue(value: string): unknown[] | null {

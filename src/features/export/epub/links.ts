@@ -7,6 +7,8 @@
  * 因此渲染前要用 removeNoteEmbeds() 把这些「其实是笔记」的图片节点剔除，避免误报图片缺失。
  */
 import { App, TFile } from "obsidian";
+import { uniqueStrings } from "../../../core/array";
+import { safeDecodeUri } from "../../../core/paths";
 
 /** ![[...]] 或 [[...]]，第二组为内部内容 */
 const WIKI_LINK_RE = /(!?)\[\[([^\]\n]+?)\]\]/g;
@@ -25,7 +27,7 @@ export function resolveNoteFile(app: App, linkpath: string, sourcePath: string):
   if (!raw) return null;
   if (/^(https?:|mailto:|data:|tel:)/i.test(raw)) return null;
 
-  for (const variant of unique([raw, safeDecodeUri(raw)])) {
+  for (const variant of uniqueStrings([raw, safeDecodeUri(raw)])) {
     const cleaned = variant
       .replace(/^<|>$/g, "")
       .split("#")[0]
@@ -96,17 +98,4 @@ export function removeNoteEmbeds(tree: { children?: unknown[] }, app: App, sourc
   };
 
   walk(tree);
-}
-
-function safeDecodeUri(value: string): string {
-  if (!value.includes("%")) return value;
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-function unique(values: string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
 }

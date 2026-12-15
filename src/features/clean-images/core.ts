@@ -3,6 +3,7 @@
  *
  * 这里完全不碰 obsidian / DOM，方便单测。删除动作、提示与弹窗都在 index.ts。
  */
+import { fileExtension } from "../../core/paths";
 
 /** 图片扩展名（与常见 Obsidian 用法一致，全部小写、不带点） */
 export const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "svg", "bmp", "webp"] as const;
@@ -32,16 +33,11 @@ export interface UnusedOptions {
   includeSubfolders?: boolean;
 }
 
-/** 取小写扩展名（不带点）；没有扩展名或只有点开头（如 `.gitignore`）返回空串 */
-export function extensionOf(path: string): string {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  const dot = name.lastIndexOf(".");
-  return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
-}
+export { fileExtension as extensionOf };
 
 /** 是否是图片 */
 export function isImagePath(path: string): boolean {
-  return (IMAGE_EXTENSIONS as readonly string[]).includes(extensionOf(path));
+  return (IMAGE_EXTENSIONS as readonly string[]).includes(fileExtension(path));
 }
 
 /**
@@ -50,7 +46,7 @@ export function isImagePath(path: string): boolean {
  * 只要还被双链或嵌入引用就不会进未引用列表。
  */
 export function isAttachmentPath(path: string): boolean {
-  const extension = extensionOf(path);
+  const extension = fileExtension(path);
   return extension !== "" && extension !== "md" && extension !== "markdown";
 }
 

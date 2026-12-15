@@ -11,7 +11,9 @@
  */
 import { App, TFile, normalizePath } from "obsidian";
 import { readImageMeta, type ImageMeta } from "./meta";
+import { uniqueStrings } from "../../../core/array";
 import { errorMessage } from "../../../core/errors";
+import { safeDecodeUri } from "../../../core/paths";
 
 export interface ResolvedImage {
   file: TFile;
@@ -94,7 +96,7 @@ export class ImageResolver {
   /** 在 Vault 中定位图片文件 */
   private findFile(linkpath: string): TFile | null {
     const dir = dirOf(this.sourcePath);
-    const variants = unique([
+    const variants = uniqueStrings([
       linkpath,
       safeDecodeUri(linkpath),
       linkpath.replace(/\\/g, "/"),
@@ -147,15 +149,6 @@ function sanitizeLinkpath(raw: string): string {
   return path;
 }
 
-function safeDecodeUri(value: string): string {
-  if (!value.includes("%")) return value;
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
 /** Vault 路径使用 / 分隔，取目录部分 */
 function dirOf(path: string): string {
   const index = path.lastIndexOf("/");
@@ -166,8 +159,4 @@ function baseName(path: string): string {
   const normalized = path.replace(/\\/g, "/");
   const index = normalized.lastIndexOf("/");
   return index >= 0 ? normalized.slice(index + 1) : normalized;
-}
-
-function unique(values: string[]): string[] {
-  return Array.from(new Set(values.filter(Boolean)));
 }

@@ -8,6 +8,7 @@
  * 修复是**分段**做的：PDF 转出来的长文常常上万字，整篇回写会撞模型输出上限、
  * 后半截直接丢；分段修复既能覆盖全文，单段失败也只影响那一段。
  */
+import { isRecord } from "../../core/object";
 
 /** 打分时看开头多少字符（够看清标题 / 段落 / 代码被拍平的样子） */
 export const SCORE_HEAD_CHARS = 8_000;
@@ -250,9 +251,7 @@ function firstJsonObject(raw: string): Record<string, unknown> | null {
   if (!match) return null;
   try {
     const parsed: unknown = JSON.parse(match[0]);
-    return parsed !== null && typeof parsed === "object"
-      ? (parsed as Record<string, unknown>)
-      : null;
+    return isRecord(parsed) ? parsed : null;
   } catch {
     return null;
   }

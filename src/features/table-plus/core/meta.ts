@@ -14,6 +14,7 @@
  * - 未知键收进 `extra` 并在写回时保留，避免旧版本插件抹掉新字段；
  * - 只序列化非默认值，注释尽量短。
  */
+import { isRecord } from "../../../core/object";
 import {
   H_ALIGNS,
   TABLE_COLORS,
@@ -30,10 +31,6 @@ export const META_COMMENT_PREFIX = "obplugin-table:";
 const COMMENT_RE = /%%\s*obplugin-table\s*:\s*([\s\S]*?)\s*%%/i;
 /** v1.54.0 及更早版本写出的格式，仅用于读取 */
 const LEGACY_COMMENT_RE = /<!--\s*obplugin-table\s*:\s*([\s\S]*?)-->/i;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function asColor(value: unknown): TableColor | undefined {
   return typeof value === "string" && (TABLE_COLORS as readonly string[]).includes(value)

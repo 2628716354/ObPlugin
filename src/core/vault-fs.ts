@@ -8,6 +8,12 @@
 import type { App } from "obsidian";
 import { unifySlashes } from "./paths";
 
+/** Vault 在磁盘上的绝对路径（移动端 / 非文件系统适配器返回空串） */
+export function vaultBasePath(app: App): string {
+  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
+  return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
+}
+
 function normalizeDir(dir: string): string {
   return unifySlashes(dir)
     .split("/")

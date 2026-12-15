@@ -9,6 +9,7 @@
  */
 import type { Plugin } from "unified";
 import type { Root } from "mdast";
+import { rewriteTextNodes } from "./tree";
 
 /** 自定义节点：wiki 图片 */
 export interface WikiImageNode {
@@ -30,32 +31,8 @@ const WIKI_IMAGE_RE = /!\[\[([^\]\n]+)\]\]/g;
  * 插件本体：遍历整棵树，把含 wiki 图片的 text 节点就地切开。
  */
 export const remarkWikiImages: Plugin<[], Root> = () => (tree: Root) => {
-  splitInTree(tree);
+  rewriteTextNodes(tree, splitTextValue);
 };
-
-/** 递归处理所有 children，text 节点做切分，其余节点继续下钻 */
-function splitInTree(parent: { children?: unknown[] }): void {
-  if (!Array.isArray(parent.children)) return;
-
-  const next: unknown[] = [];
-  for (const child of parent.children as Array<{ type?: string; value?: string; children?: unknown[] }>) {
-    // 代码块/行内代码里的 ![[...]] 属于字面内容，不做转换
-    if (child.type === "text" && typeof child.value === "string") {
-      const parts = splitTextValue(child.value);
-      if (parts) {
-        next.push(...parts);
-        continue;
-      }
-      next.push(child);
-      continue;
-    }
-
-    splitInTree(child);
-    next.push(child);
-  }
-
-  parent.children = next;
-}
 
 /** 把一段文本按 wiki 图片语法切成 [text | wikiImage] 序列；没有匹配时返回 null */
 function splitTextValue(value: string): unknown[] | null {

@@ -5,6 +5,7 @@
  * 保证面板仍能显示；真正的 YAML 语法错误在解析层作为 error 单独上报。
  */
 import { SettingType } from "./types";
+import { isValidColor } from "./colors";
 export type { ValidationResult, ValidationWarning } from "./types";
 
 import type {
@@ -36,10 +37,6 @@ const COLOR_FORMATS = new Set<ColorFormat>([
   "rgb-split",
 ]);
 const GRADIENT_FORMATS = new Set<ColorGradient["format"]>(["hex", "hsl", "rgb"]);
-
-export function isColorLike(value: unknown): value is string {
-  return typeof value === "string" && /^(#|rgb|hsl)/i.test(value);
-}
 
 function optionValues(options: unknown): string[] {
   if (!Array.isArray(options)) return [];
@@ -170,7 +167,7 @@ export function validateSetting(input: StyleSetting): ValidationResult {
     case SettingType.VARIABLE_COLOR: {
       const color = result as VariableColor;
       color.format = normalizeColorFormat(color.format, warnings, id, "Variable color");
-      if (color.default !== undefined && !isColorLike(color.default)) {
+      if (color.default !== undefined && !isValidColor(color.default)) {
         warn(warnings, "INVALID_DEFAULT", "Variable color default is not a valid color.", id);
       }
       break;
@@ -187,10 +184,10 @@ export function validateSetting(input: StyleSetting): ValidationResult {
         themed["default-dark"] = "#000000";
         warn(warnings, "MISSING_THEMED_COLOR_FIELDS", "Themed color default-dark is missing; defaulting to #000000.", id);
       }
-      if (!isColorLike(themed["default-light"])) {
+      if (!isValidColor(themed["default-light"])) {
         warn(warnings, "INVALID_DEFAULT", "Themed color default-light is not a valid color.", id);
       }
-      if (!isColorLike(themed["default-dark"])) {
+      if (!isValidColor(themed["default-dark"])) {
         warn(warnings, "INVALID_DEFAULT", "Themed color default-dark is not a valid color.", id);
       }
       break;

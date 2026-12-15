@@ -50,3 +50,29 @@ export function settingRow(options: SettingRowOptions): string {
       ${options.control}${note ? `\n      ${note}` : ""}
     </div>`;
 }
+
+export interface SwitchRowOptions {
+  title: string;
+  /** 悬浮说明：数组每项一行；不传则不渲染 ⓘ */
+  tip?: string | string[];
+  /** Alpine x-model 绑定的设置字段 */
+  model: string;
+  /** Alpine x-on:change 处理器 */
+  change: string;
+  /** 控件下方的补充说明 */
+  note?: string;
+}
+
+/** 开关行：标签 + 说明 + 悬浮提示，改动即时保存；各设置卡片共用 */
+export function switchRow(options: SwitchRowOptions): string {
+  return settingRow({
+    title: options.title,
+    tip: options.tip,
+    note: options.note,
+    inline: true,
+    control: `<label class="obplugin-switch">
+        <input type="checkbox" x-model="${escapeAttr(options.model)}" x-on:change="${escapeAttr(options.change)}" />
+        <span class="obplugin-slider"></span>
+      </label>`,
+  });
+}

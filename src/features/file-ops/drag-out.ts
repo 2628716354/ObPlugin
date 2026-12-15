@@ -15,6 +15,7 @@
 import type { App } from "obsidian";
 import type { HostScope } from "../../core/host/scope";
 import { getNodeRequire } from "../../core/node";
+import { vaultBasePath } from "../../core/vault-fs";
 
 /** 拖拽时跟随鼠标的小图标（1×1 透明 PNG，系统会显示文件自身的图标） */
 const DRAG_ICON =
@@ -47,8 +48,7 @@ function currentWebContents(): any | null {
 
 /** Vault 相对路径 → 磁盘绝对路径（移动端 / 非文件系统适配器返回 null） */
 export function absoluteVaultPath(app: App, vaultPath: string): string | null {
-  const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
-  const base = typeof adapter.getBasePath === "function" ? adapter.getBasePath() : null;
+  const base = vaultBasePath(app);
   if (!base) return null;
 
   const req = getNodeRequire();
