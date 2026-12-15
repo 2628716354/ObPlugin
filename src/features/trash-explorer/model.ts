@@ -153,7 +153,7 @@ export class Trash {
   ): Promise<TrashItem[]> {
     const items: TrashItem[] = [];
 
-    for (const path of [...listed.folders].sort(compareName)) {
+    for (const path of listed.folders.toSorted(compareName)) {
       const stat = await adapter.stat(path).catch(() => null);
       const folder = new TrashedFolder(this.vault, path, parent, stat);
       const children = await adapter.list(path);
@@ -161,7 +161,7 @@ export class Trash {
       items.push(folder);
     }
 
-    for (const path of [...listed.files].sort(compareName)) {
+    for (const path of listed.files.toSorted(compareName)) {
       const stat = await adapter.stat(path).catch(() => null);
       items.push(new TrashedFile(this.vault, path, parent, stat));
     }

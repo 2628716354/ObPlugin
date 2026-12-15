@@ -42,7 +42,7 @@ function register(plugin: FeatureHost): FeatureRegistration {
           return;
         }
         // 从后往前替换，避免行号因删除注释而错位
-        for (const table of [...tables].reverse()) {
+        for (const table of tables.toReversed()) {
           source = updateTableMeta(source, table, emptyTableMeta()).source;
         }
         await plugin.app.vault.modify(file, source);

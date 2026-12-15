@@ -170,7 +170,7 @@ export class HoverEditorManager {
 
   /** 关闭最上层的窗口（Esc） */
   closeTopmost(): void {
-    const window = [...this.windows].reverse().find((item) => !item.isClosed);
+    const window = this.windows.findLast((item) => !item.isClosed);
     if (window) void window.close();
   }
 

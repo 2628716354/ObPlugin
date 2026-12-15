@@ -312,5 +312,5 @@ export function orderVaultsForPicker(
     if (last && path === last) return 0;
     return isOpen(path) ? 1 : 2;
   };
-  return [...entries].sort((a, b) => score(a) - score(b));
+  return entries.toSorted((a, b) => score(a) - score(b));
 }

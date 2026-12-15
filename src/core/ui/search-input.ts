@@ -10,6 +10,7 @@
  * 回车走 `onSubmit`。
  */
 import { setIcon } from "obsidian";
+import { attachTooltip } from "./tooltip";
 
 export interface SearchInputOptions {
   /** 多窗口支持：DOM 必须从目标窗口的 document 创建 */
@@ -57,8 +58,12 @@ export function createSearchInput(options: SearchInputOptions): SearchInputHandl
   const clear = doc.createElement("button");
   clear.type = "button";
   clear.className = "obplugin-search-clear";
-  clear.setAttribute("aria-label", "清空搜索");
   setIcon(clear, "x");
+  const clearLabel = doc.createElement("span");
+  clearLabel.className = "obplugin-sr-only";
+  clearLabel.textContent = "清空搜索";
+  clear.appendChild(clearLabel);
+  attachTooltip(clear, "清空搜索");
 
   const syncClear = (): void => {
     el.classList.toggle("is-empty", input.value === "");

@@ -10,6 +10,7 @@
  */
 import { TFile, type MarkdownPostProcessorContext } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
+import { attachTooltip, enhanceTooltips } from "../../core/ui/tooltip";
 import { columnLetter, pruneMetaToColumns } from "./core/meta";
 import { locateAllTables, type SourceTable } from "./core/source";
 import { resolveTableView } from "./core/style";
@@ -185,8 +186,8 @@ export class TableEnhancer {
           const handle = document.createElement("span");
           handle.className = "tp-resize";
           handle.dataset.tpColumn = String(index);
-          handle.title = "拖动调整列宽，双击恢复自动";
           handle.setAttribute("aria-hidden", "true");
+          attachTooltip(handle, "拖动调整列宽，双击恢复自动");
           cell.append(handle);
         });
       }
@@ -196,13 +197,14 @@ export class TableEnhancer {
     toolbar.className = "tp-toolbar";
     toolbar.contentEditable = "false";
     toolbar.innerHTML = `
-      <button type="button" data-tp-action="zebra" title="斑马纹">斑</button>
-      <button type="button" data-tp-action="three-line" title="三线表">线</button>
-      <button type="button" data-tp-action="compact" title="紧凑行高">紧</button>
-      <button type="button" data-tp-action="sticky" title="粘性表头">吸</button>
-      <button type="button" data-tp-action="freeze" title="冻结首列">冻</button>
-      <button type="button" data-tp-action="reset" title="清除本表增强">×</button>
+      <button type="button" data-tp-action="zebra" data-tip="斑马纹"><span aria-hidden="true">斑</span><span class="obplugin-sr-only">斑马纹</span></button>
+      <button type="button" data-tp-action="three-line" data-tip="三线表"><span aria-hidden="true">线</span><span class="obplugin-sr-only">三线表</span></button>
+      <button type="button" data-tp-action="compact" data-tip="紧凑行高"><span aria-hidden="true">紧</span><span class="obplugin-sr-only">紧凑行高</span></button>
+      <button type="button" data-tp-action="sticky" data-tip="粘性表头"><span aria-hidden="true">吸</span><span class="obplugin-sr-only">粘性表头</span></button>
+      <button type="button" data-tp-action="freeze" data-tip="冻结首列"><span aria-hidden="true">冻</span><span class="obplugin-sr-only">冻结首列</span></button>
+      <button type="button" data-tp-action="reset" data-tip="清除本表增强"><span aria-hidden="true">×</span><span class="obplugin-sr-only">清除本表增强</span></button>
     `;
+    enhanceTooltips(toolbar);
     host.append(toolbar);
   }
 
@@ -348,6 +350,7 @@ export class TableEnhancer {
       </div>
       <div class="tp-menu-row"><button type="button" data-tp-action="clear-cell">清除本格颜色</button></div>
     `;
+    enhanceTooltips(menu);
     document.body.append(menu);
     const close = (): void => menu.remove();
     const onAway = (away: MouseEvent): void => {
@@ -393,7 +396,7 @@ export class TableEnhancer {
     return colors
       .map(
         (color) =>
-          `<button type="button" class="tp-swatch tp-bg-${color}" data-tp-color-kind="${kind}" data-tp-color="${color}" title="${color}"></button>`,
+          `<button type="button" class="tp-swatch tp-bg-${color}" data-tp-color-kind="${kind}" data-tp-color="${color}" data-tip="${color}"><span class="obplugin-sr-only">${color}</span></button>`,
       )
       .join("");
   }
