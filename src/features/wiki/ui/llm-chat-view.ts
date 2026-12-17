@@ -41,16 +41,15 @@ import {
 import { SessionStore, type ChatSession } from "../llm/sessions";
 import { ChatRenderer } from "./chat-render";
 import { cacheHitRate, contextRatio, tokensPerSecond } from "../llm/stats";
-import type { ChatMessage, StreamUsage } from "../llm/types";
+import type { ChatMessage, ExploreMeta, StreamUsage } from "../llm/types";
 import {
   ARCHIVE_PROMPT,
   archiveFileName,
   buildArchiveTranscript,
   renderArchiveNote,
 } from "../logic/archive";
-import {
-  diffPageSnapshots,
-} from "../logic/ingest";
+import { diffPageSnapshots } from "../logic/ingest";
+import { renderExploreChatEntry } from "../logic/explore";
 import {
   joinVaultPath,
   wikiDir,
@@ -83,6 +82,23 @@ import {
 import { WikiService } from "./wiki-service";
 
 export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
+
+/** 打开（或聚焦）右侧 LLM 对话面板；文档内追问与命令面板共用 */
+export async function openLlmChatView(plugin: FeatureHost): Promise<LlmChatView | null> {
+  const { workspace } = plugin.app;
+  const existing = workspace.getLeavesOfType(VIEW_TYPE_LLM_CHAT)[0];
+  let leaf: WorkspaceLeaf;
+  if (existing) {
+    leaf = existing;
+  } else {
+    const right = workspace.getRightLeaf(false);
+    if (!right) return null;
+    leaf = right;
+    await leaf.setViewState({ type: VIEW_TYPE_LLM_CHAT, active: true });
+  }
+  await workspace.revealLeaf(leaf);
+  return leaf.view instanceof LlmChatView ? leaf.view : null;
+}
 
 const SESSIONS_FILE = "llm-sessions.json";
 /** 单篇笔记带入上下文的最大字符数，避免一篇长文直接撑爆预算 */
@@ -1129,6 +1145,56 @@ export class LlmChatView extends ItemView {
     const runner = COMMAND_RUNNERS[command.name];
     if (!runner) return;
     await runner(this, session, command.arg);
+  }
+
+  /**
+   * 文档内追问 / 拷打：找到或创建短篇在会话里的 explore 入口。
+   * 优先复用任意会话里已有的同路径入口（保持轮次连续），都在的话优先当前会话；
+   * 找不到时新建一个「探索：标题」会话，旧会话被删后文档仍可独立追问。
+   */
+  ensureExploreEntry(path: string): { session: ChatSession; message: ChatMessage } | null {
+    const existing = this.findExploreEntry(path);
+    if (existing) {
+      if (this.store.active()?.id !== existing.session.id) {
+        this.store.setActive(existing.session.id);
+        this.renderAll();
+        void this.saveSessions();
+      }
+      return existing;
+    }
+
+    const file = this.app.vault.getAbstractFileByPath(path);
+    const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
+    const heading = cache?.headings?.find((item) => item.level === 1)?.heading?.trim();
+    const fallback = file instanceof TFile ? file.basename : path.split("/").pop()?.replace(/\.md$/i, "") ?? "";
+    const title = heading || fallback || "探索短篇";
+    const session = this.store.create(`探索：${title}`.slice(0, 24), this.currentBackendId());
+    const meta: ExploreMeta = { path, title, rounds: [], written: 0 };
+    const message = this.store.append(session.id, {
+      role: "assistant",
+      content: renderExploreChatEntry(meta),
+      kind: "explore",
+      explore: meta,
+    });
+    if (!message) return null;
+    this.renderAll();
+    void this.saveSessions();
+    return { session, message };
+  }
+
+  private findExploreEntry(
+    path: string,
+  ): { session: ChatSession; message: ChatMessage } | null {
+    const active = this.store.active();
+    const ordered = active
+      ? [active, ...this.store.list().filter((session) => session.id !== active.id)]
+      : this.store.list();
+    for (const session of ordered) {
+      for (const message of session.messages) {
+        if (message.explore?.path === path) return { session, message };
+      }
+    }
+    return null;
   }
 
   finishLocal(session: ChatSession, content: string, kind?: "ingest"): void {

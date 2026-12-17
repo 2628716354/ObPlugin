@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   appendExploreReview,
+  appendExploreReviewRounds,
   buildAskPrompt,
   buildExplorePrompt,
   buildGrillEvaluatePrompt,
   buildGrillPrompt,
   cloneExploreMeta,
+  countExploreReviewRounds,
+  EXPLORE_PROPERTY,
   EXPLORE_REVIEW_MARKER,
   exploreDraftFileName,
+  extractExploreReview,
   formatWikiTopics,
   MAX_EXPLORE_QUESTIONS,
   normalizeExploreMeta,
+  hasExploreMarker,
+  isExploreFrontmatter,
   parseExploreEssay,
   parseQuestions,
   renderExploreChatEntry,
@@ -110,14 +116,31 @@ describe("/explore 短篇生成", () => {
     expect(essay).toEqual({ title: "探索：黑洞", body: "正文没有标题。" });
   });
 
-  it("生成草稿笔记与可排序的文件名", () => {
+  it("生成草稿笔记与可排序的文件名，并带可识别的 frontmatter 属性", () => {
     const note = renderExploreNote({ title: "潮汐", body: "月球引力。" }, "", AT);
+    expect(note.startsWith(`---\n${EXPLORE_PROPERTY}: true\n---\n`)).toBe(true);
     expect(note).toContain("# 潮汐");
     expect(note).toContain("探索主题：随机探索");
     expect(note).toContain("2026-12-08 17:45");
     expect(note).toContain("月球引力。");
+    expect(hasExploreMarker(note)).toBe(true);
 
     expect(exploreDraftFileName("为什么天空是蓝的？", AT)).toBe("20261208-为什么天空是蓝的.md");
+  });
+
+  it("识别探索标记属性，普通笔记与关闭的标记不识别", () => {
+    expect(hasExploreMarker("---\nobplugin-explore: true\n---\n# 标题")).toBe(true);
+    expect(hasExploreMarker("---\nobplugin-explore: TRUE\n---\n# 标题")).toBe(true);
+    expect(hasExploreMarker("---\nobplugin-explore: false\n---\n# 标题")).toBe(false);
+    expect(hasExploreMarker("---\nobplugin-explore: true\n---\n# 标题")).toBe(true);
+    expect(hasExploreMarker("# 标题\n\n没有属性")).toBe(false);
+    expect(hasExploreMarker("---\ntitle: 标题\n---\n# 标题")).toBe(false);
+
+    expect(isExploreFrontmatter({ [EXPLORE_PROPERTY]: true })).toBe(true);
+    expect(isExploreFrontmatter({ [EXPLORE_PROPERTY]: "true" })).toBe(true);
+    expect(isExploreFrontmatter({ [EXPLORE_PROPERTY]: "false" })).toBe(false);
+    expect(isExploreFrontmatter({})).toBe(false);
+    expect(isExploreFrontmatter(null)).toBe(false);
   });
 });
 
@@ -182,6 +205,26 @@ describe("/explore 复盘写回", () => {
     const second = appendExploreReview(first, rounds);
     expect(second.split("## 学与问（探索闭环）")).toHaveLength(2);
     expect(second).toContain("### 第 2 轮 · 拷打");
+  });
+
+  it("只追加新轮次时保留已有复盘段并续编号，不依赖旧会话", () => {
+    const note = renderExploreNote({ title: "潮汐", body: "月球引力。" }, "", AT);
+    const first = appendExploreReviewRounds(note, rounds.slice(0, 1));
+    expect(first).toContain(EXPLORE_REVIEW_MARKER);
+    expect(first).toContain("### 第 1 轮 · 提问");
+    expect(first).toContain("因为这样。");
+    expect(first).toContain(`${EXPLORE_PROPERTY}: true`);
+
+    const second = appendExploreReviewRounds(first, rounds.slice(1));
+    expect(second.split("## 学与问（探索闭环）")).toHaveLength(2);
+    expect(second).toContain("### 第 1 轮 · 提问");
+    expect(second).toContain("### 第 2 轮 · 拷打");
+    expect(second).toContain("因为这样。");
+    expect(second).toContain("有遗漏：还差一个例子。");
+    expect(countExploreReviewRounds(extractExploreReview(second) ?? "")).toBe(2);
+
+    // 空轮次不改动原文
+    expect(appendExploreReviewRounds(second, [])).toBe(second);
   });
 });
 

@@ -159,5 +159,8 @@
 - **拖拽时不要调 `workspace.onDragLeaf`**：它会把 leaf 交给 Obsidian 的拖拽管理器，在主界面画出整块分栏预览阴影（用户明确不想要）。`dragstart` 里只设置 `application/x-obplugin-hover-leaf` 自定义类型并 `stopPropagation()`：CodeMirror 不会插入文本、Obsidian 也不会出现原生投放区，只有我们自己的悬浮窗边缘会高亮。进入主区域统一走标题栏「停靠到工作区」。
 - **不要继承 `HoverPopover`**：原版基于 Obsidian 未公开的 `HoverPopover` 子类、interact.js 与 GraphEngine / MarkdownPreviewRenderer patch；本实现改成自建 fixed 窗口 + 真实 leaf，内部依赖只剩 Page Preview 的 `onLinkHover` 与 `WorkspaceSplit`，失效时关闭功能即可完全退回原生预览。
 
+## 探索短篇文档内入口（2026-12-17）
 
-
+- **文档内挂件按窗格一份，挂在 `MarkdownView.contentEl`**：悬浮追问条（`features/wiki/ui/explore-doc.ts`）参考悬浮大纲的宿主模式，DOM 用窗格自己的 document（`contentEl` 创建）以兼容弹窗窗口；`contentEl` 临时加 `.obplugin-explore-host`（`position: relative`）作定位宿主，销毁时摘掉；不要做成全局面板或 `document.querySelector` 找当前窗格。
+- **识别只看 frontmatter 属性 `obplugin-explore: true`**：走 `metadataCache.getFileCache(file).frontmatter`（同步，菜单回调可用），并监听 `metadataCache.changed` 补「刚写入 / 属性刚编辑」的场景；不要靠路径或文件名猜短篇。菜单项在 `editor-menu` 与 `file-menu` 各挂一份，同一份菜单用 `claimMenuItem` 按 id 去重（`explore-doc-ask` / `explore-doc-grill`）。
+- **文档内触发必须自动写回**：原会话可能已被删除，`ensureExploreEntry()` 用同路径找旧入口，找不到就新建「探索：标题」会话；`exploreAsk` / `exploreGrill` 传 `{commit:true}`，答完立即写回，不能只留在会话里等用户再找。写回用 `appendExploreReviewRounds()` 只追加未写轮次并续编号；**不要用全量重建的 `appendExploreReview()` 覆盖文档**，否则会丢掉旧会话之前已经写回的「学与问」段。

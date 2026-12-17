@@ -6,6 +6,7 @@
  */
 import type { ExploreMeta, ExploreRound } from "../llm/types";
 import { stringArray } from "../../../core/array";
+import { splitFrontmatter } from "../../../core/frontmatter";
 import { hasParentSegment, slugifyTitle } from "./paths";
 import { formatCompactDate, formatDateTime } from "../../../core/time";
 
@@ -13,6 +14,11 @@ import { formatCompactDate, formatDateTime } from "../../../core/time";
 export const EXPLORE_REVIEW_MARKER = "<!-- obplugin:explore-review -->";
 /** 每轮提问 / 拷打的上限 */
 export const MAX_EXPLORE_QUESTIONS = 3;
+/**
+ * 探索短篇的 frontmatter 标记属性：文档内右键追问与底部悬浮输入条据此识别短篇。
+ * 只用于 `/explore` 生成的 drafts 短篇，普通笔记不要带这个属性。
+ */
+export const EXPLORE_PROPERTY = "obplugin-explore";
 
 /** 短篇正文送进提示词的最大字符数，避免长文挤占预算 */
 const ESSAY_MAX_CHARS = 8000;
@@ -161,6 +167,10 @@ export const LEGACY_EXPLORE_ENTRY_MARK = "\n\n---\n📄 已写入 [[";
 export function renderExploreNote(essay: ExploreEssay, topic: string, at: number): string {
   const source = topic.trim() || "随机探索";
   return [
+    "---",
+    `${EXPLORE_PROPERTY}: true`,
+    "---",
+    "",
     `# ${essay.title}`,
     "",
     `> 探索主题：${source} ｜ 生成于 ${formatDateTime(at)}`,
@@ -168,6 +178,29 @@ export function renderExploreNote(essay: ExploreEssay, topic: string, at: number
     essay.body.trim(),
     "",
   ].join("\n");
+}
+
+/** metadataCache 的 frontmatter 值 → 是否探索短篇（兼容 YAML 布尔与 TRUE/1 字符串） */
+export function isExploreFrontmatter(frontmatter: Record<string, unknown> | null | undefined): boolean {
+  if (!frontmatter) return false;
+  const value = frontmatter[EXPLORE_PROPERTY];
+  if (value === true) return true;
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().replace(/^['"]|['"]$/g, "").toLowerCase();
+  return normalized === "true" || normalized === "yes" || normalized === "1";
+}
+
+/** 从文件原文判断 frontmatter 是否带探索标记（不依赖 metadataCache） */
+export function hasExploreMarker(content: string): boolean {
+  const { frontmatter } = splitFrontmatter(content);
+  if (frontmatter === null) return false;
+  for (const line of frontmatter.split(/\r?\n/)) {
+    const match = line.match(new RegExp(`^${EXPLORE_PROPERTY}\\s*:\\s*(.*)$`, "i"));
+    if (!match) continue;
+    const value = match[1].trim().replace(/^['"]|['"]$/g, "");
+    return /^(true|yes|1)$/i.test(value);
+  }
+  return false;
 }
 
 /**
@@ -250,25 +283,61 @@ export function parseQuestions(raw: string, limit = MAX_EXPLORE_QUESTIONS): stri
   return result;
 }
 
-/** 复盘段落（幂等：每次按完整轮次重建） */
-export function renderExploreReview(rounds: ExploreRound[]): string {
-  const lines = [EXPLORE_REVIEW_MARKER, "", "## 学与问（探索闭环）", ""];
-  for (const [index, round] of rounds.entries()) {
-    const label = round.kind === "ask" ? "提问" : "拷打";
-    lines.push(`### 第 ${index + 1} 轮 · ${label}`, "");
-    for (const question of round.questions) lines.push(`- 问：${question}`);
-    if (round.answers.length > 0) {
-      lines.push("", "**我的作答**", "");
-      round.answers.forEach((answer, i) => {
-        lines.push(`${i + 1}. ${answer || "（未作答）"}`);
-      });
-    }
-    if (round.ai.trim()) {
-      lines.push("", `**AI ${round.kind === "ask" ? "解答" : "点评"}**`, "", round.ai.trim());
-    }
-    lines.push("");
+/** 单轮复盘块；index 从 0 开始，用于跨多次写回保持「第 N 轮」连续 */
+function renderExploreRound(round: ExploreRound, index: number): string {
+  const label = round.kind === "ask" ? "提问" : "拷打";
+  const lines = [`### 第 ${index + 1} 轮 · ${label}`, ""];
+  for (const question of round.questions) lines.push(`- 问：${question}`);
+  if (round.answers.length > 0) {
+    lines.push("", "**我的作答**", "");
+    round.answers.forEach((answer, i) => {
+      lines.push(`${i + 1}. ${answer || "（未作答）"}`);
+    });
+  }
+  if (round.ai.trim()) {
+    lines.push("", `**AI ${round.kind === "ask" ? "解答" : "点评"}**`, "", round.ai.trim());
   }
   return lines.join("\n").trimEnd();
+}
+
+/** 复盘段落（幂等：每次按完整轮次重建） */
+export function renderExploreReview(rounds: ExploreRound[]): string {
+  const lines = [EXPLORE_REVIEW_MARKER, "", "## 学与问（探索闭环）"];
+  for (const [index, round] of rounds.entries()) {
+    lines.push("", renderExploreRound(round, index));
+  }
+  return lines.join("\n").trimEnd();
+}
+
+/** 取出已有的复盘段（从锚点到文末）；没有锚点返回 null */
+export function extractExploreReview(content: string): string | null {
+  const index = content.lastIndexOf(EXPLORE_REVIEW_MARKER);
+  return index >= 0 ? content.slice(index).trimEnd() : null;
+}
+
+/** 已有复盘段里的轮次数（`### 第 N 轮` 个数），用于追加时续编号 */
+export function countExploreReviewRounds(review: string): number {
+  return (review.match(/^### 第 \d+ 轮 /gm) ?? []).length;
+}
+
+/**
+ * 只追加待写回的轮次，保留文末已有复盘段。
+ * 用于「旧会话丢了、从文档重新建立入口」的情况：不能因为新元数据里只有新轮次
+ * 就把用户之前已经写回短篇的问答覆盖掉。
+ */
+export function appendExploreReviewRounds(content: string, rounds: ExploreRound[]): string {
+  if (rounds.length === 0) return content;
+  const base = stripExploreReview(content);
+  const existing = extractExploreReview(content);
+  if (!existing) {
+    const review = renderExploreReview(rounds);
+    return base ? `${base}\n\n${review}\n` : `${review}\n`;
+  }
+  const offset = countExploreReviewRounds(existing);
+  const appended = rounds
+    .map((round, index) => renderExploreRound(round, offset + index))
+    .join("\n\n");
+  return `${existing}\n\n${appended}\n`;
 }
 
 /** 剥掉旧的复盘段落，只保留短篇原文 */

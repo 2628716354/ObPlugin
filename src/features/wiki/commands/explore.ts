@@ -10,9 +10,9 @@ import {
   errorMessage,
 } from "../ui/chat-utils";
 import type { ChatSession } from "../llm/sessions";
-import type { ChatMessage } from "../llm/types";
+import type { ChatMessage, ExploreMeta } from "../llm/types";
 import {
-  appendExploreReview,
+  appendExploreReviewRounds,
   buildAskPrompt,
   buildExplorePrompt,
   buildGrillEvaluatePrompt,
@@ -36,6 +36,11 @@ import {
 import { runWikiTask } from "./task";
 
 import type { LlmChatView } from "../ui/llm-chat-view";
+
+/** 文档内入口触发的提问 / 拷打：答完立即把这一轮写回短篇，避免再次找不到原会话 */
+export interface ExploreRunOptions {
+  commit?: boolean;
+}
 
 export function runExplore(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
   return runWikiTask(host, {
@@ -156,7 +161,11 @@ export async function readExploreBody(host: LlmChatView, path: string): Promise<
     }
   }
 
-export async function exploreAsk(host: LlmChatView, message: ChatMessage): Promise<void> {
+export async function exploreAsk(
+  host: LlmChatView,
+  message: ChatMessage,
+  options: ExploreRunOptions = {},
+): Promise<void> {
     const session = host.store.active();
     const meta = message.explore;
     if (!session || !meta) return;
@@ -181,20 +190,23 @@ export async function exploreAsk(host: LlmChatView, message: ChatMessage): Promi
           new Notice("请至少输入一个问题");
           return;
         }
-        void runExploreAsk(host, session, message, questions);
+        void runExploreAsk(host, session, message, questions, options);
       },
     ).open();
   }
 
-export async function runExploreAsk(host: LlmChatView, 
+export async function runExploreAsk(
+    host: LlmChatView,
     session: ChatSession,
     message: ChatMessage,
     questions: string[],
+    options: ExploreRunOptions = {},
   ): Promise<void> {
     const meta = message.explore;
     if (!meta || !host.store.get(session.id) || host.streaming || host.ingesting) return;
     const body = await readExploreBody(host, meta.path);
     if (body === null) return;
+    if (host.streaming || host.ingesting) return;
 
     host.beginTask();
     try {
@@ -217,9 +229,14 @@ export async function runExploreAsk(host: LlmChatView,
       host.endTask();
       host.renderMessages();
     }
+    if (options.commit) await autoWriteExploreRounds(host, message, "提问");
   }
 
-export async function exploreGrill(host: LlmChatView, message: ChatMessage): Promise<void> {
+export async function exploreGrill(
+  host: LlmChatView,
+  message: ChatMessage,
+  options: ExploreRunOptions = {},
+): Promise<void> {
     const session = host.store.active();
     const meta = message.explore;
     if (!session || !meta || host.streaming || host.ingesting) return;
@@ -256,21 +273,24 @@ export async function exploreGrill(host: LlmChatView, message: ChatMessage): Pro
         submitLabel: "提交作答",
       },
       (values) => {
-        void runExploreGrillEvaluate(host, session, message, questions, values);
+        void runExploreGrillEvaluate(host, session, message, questions, values, options);
       },
     ).open();
   }
 
-export async function runExploreGrillEvaluate(host: LlmChatView, 
+export async function runExploreGrillEvaluate(
+    host: LlmChatView,
     session: ChatSession,
     message: ChatMessage,
     questions: string[],
     values: string[],
+    options: ExploreRunOptions = {},
   ): Promise<void> {
     const meta = message.explore;
     if (!meta || !host.store.get(session.id) || host.streaming || host.ingesting) return;
     const body = await readExploreBody(host, meta.path);
     if (body === null) return;
+    if (host.streaming || host.ingesting) return;
 
     const answers = questions.map((_, index) => (values[index] ?? "").trim());
     const qa: ExploreQA[] = questions.map((question, index) => ({
@@ -304,29 +324,62 @@ export async function runExploreGrillEvaluate(host: LlmChatView,
       host.endTask();
       host.renderMessages();
     }
+    if (options.commit) await autoWriteExploreRounds(host, message, "拷打");
   }
 
-  /** 把尚未写回的问答追加到短篇末尾；重复调用幂等 */
-export async function exploreCommit(host: LlmChatView, message: ChatMessage): Promise<void> {
-    const meta = message.explore;
-    if (!meta) return;
-    const pending = meta.rounds.length - meta.written;
-    if (pending <= 0) {
-      new Notice("还没有新的问答可以写回短篇");
-      return;
+/** 把尚未写回的轮次追加到短篇末尾（保留已有复盘段）；返回本次写回轮次数 */
+export async function writePendingExploreRounds(
+  host: LlmChatView,
+  meta: ExploreMeta,
+): Promise<number> {
+  const pending = meta.rounds.length - meta.written;
+  if (pending <= 0) return 0;
+  const raw = await host.wiki.readDraft(meta.path);
+  if (raw === null) throw new Error("短篇文件已不存在");
+  await host.wiki.writeDraft(
+    meta.path,
+    appendExploreReviewRounds(raw, meta.rounds.slice(meta.written)),
+  );
+  meta.written = meta.rounds.length;
+  void host.saveSessions();
+  host.renderMessages();
+  await host.wiki.appendLog("explore", `复盘写回：${meta.title}（${pending} 轮问答）`);
+  return pending;
+}
+
+/** 文档内入口触发的自动写回：失败只提示，不影响已经生成的回答 */
+async function autoWriteExploreRounds(
+  host: LlmChatView,
+  message: ChatMessage,
+  label: string,
+): Promise<void> {
+  const meta = message.explore;
+  if (!meta) return;
+  try {
+    const written = await writePendingExploreRounds(host, meta);
+    if (written > 0) {
+      new Notice(`已将 ${written} 轮${label}写回 ${meta.path}`, 5000);
     }
-    try {
-      const raw = await host.wiki.readDraft(meta.path);
-      if (raw === null) throw new Error("短篇文件已不存在");
-      await host.wiki.writeDraft(meta.path, appendExploreReview(raw, meta.rounds));
-      meta.written = meta.rounds.length;
-      void host.saveSessions();
-      host.renderMessages();
-      await host.wiki.appendLog("explore", `复盘写回：${meta.title}（${pending} 轮问答）`);
-      new Notice(`已将 ${pending} 轮问答写回 ${meta.path}`, 5000);
-    } catch (error) {
-      new Notice(`写回失败：${errorMessage(error)}`, 8000);
-    }
+  } catch (error) {
+    new Notice(`写回短篇失败：${errorMessage(error)}`, 8000);
   }
+}
+
+/** 把尚未写回的问答追加到短篇末尾；重复调用幂等 */
+export async function exploreCommit(host: LlmChatView, message: ChatMessage): Promise<void> {
+  const meta = message.explore;
+  if (!meta) return;
+  const pending = meta.rounds.length - meta.written;
+  if (pending <= 0) {
+    new Notice("还没有新的问答可以写回短篇");
+    return;
+  }
+  try {
+    const written = await writePendingExploreRounds(host, meta);
+    new Notice(`已将 ${written} 轮问答写回 ${meta.path}`, 5000);
+  } catch (error) {
+    new Notice(`写回失败：${errorMessage(error)}`, 8000);
+  }
+}
 
   /** /lint：本地检查 + AI 全局结构整理（删除页面前二次确认，前后记录快照，可中途停止） */

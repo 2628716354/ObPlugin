@@ -7,7 +7,10 @@
  * 现在统一走 scope，功能作者不需要记得在 dispose 里逐个 `off`。
  */
 import type {
+  Editor,
   EventRef,
+  MarkdownFileInfo,
+  MarkdownView,
   Menu,
   TAbstractFile,
   TFile,
@@ -25,6 +28,14 @@ export interface WorkspaceEventCallbacks {
   "file-menu": (menu: Menu, file: TAbstractFile, source: string, leaf?: WorkspaceLeaf) => unknown;
   /** 打开文件后；关闭 / 切换标签时不带参数或带 null */
   "file-open": (file: TFile | null) => unknown;
+  /** 活动窗格切换（含 pane 获得焦点）；关闭时为 null */
+  "active-leaf-change": (leaf: WorkspaceLeaf | null) => unknown;
+  /** 编辑器右键菜单（阅读视图走 `file-menu` 或文档内悬浮条） */
+  "editor-menu": (
+    menu: Menu,
+    editor: Editor,
+    info: MarkdownView | MarkdownFileInfo,
+  ) => unknown;
   /** 布局变化：分屏、切换视图、切换阅读 / 编辑模式都会触发 */
   "layout-change": () => unknown;
   /** 打开弹窗（popout）窗口 */

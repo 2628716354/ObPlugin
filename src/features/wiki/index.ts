@@ -6,7 +6,8 @@
 import { Notice } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { selectMovesBack } from "./logic/paths";
-import { LlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
+import { LlmChatView, openLlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
+import { setupExploreDocUi } from "./ui/explore-doc";
 import { VaultGit, readLastIngest, resolveBasePath } from "./ui/vault-git";
 import { WikiService } from "./ui/wiki-service";
 import { wikiSettingsCard } from "./settings-card";
@@ -75,20 +76,7 @@ async function rollbackLastWikiChange(plugin: FeatureHost): Promise<void> {
 
 /** 打开（或聚焦）右侧 LLM 对话面板 */
 async function openLlmChat(plugin: FeatureHost): Promise<void> {
-  const { workspace } = plugin.app;
-  const existing = workspace.getLeavesOfType(VIEW_TYPE_LLM_CHAT);
-  if (existing.length > 0) {
-    await workspace.revealLeaf(existing[0]);
-    return;
-  }
-
-  const leaf = workspace.getRightLeaf(false);
-  if (!leaf) {
-    new Notice("无法打开右侧面板");
-    return;
-  }
-  await leaf.setViewState({ type: VIEW_TYPE_LLM_CHAT, active: true });
-  await workspace.revealLeaf(leaf);
+  if (!(await openLlmChatView(plugin))) new Notice("无法打开右侧面板");
 }
 
 function register(plugin: FeatureHost): FeatureRegistration {
@@ -108,11 +96,14 @@ function register(plugin: FeatureHost): FeatureRegistration {
     name: "回滚最近一次 Wiki 指令",
     callback: () => void rollbackLastWikiChange(plugin),
   });
+  // 探索短篇文档内入口：属性识别 + 右键问 / 拷打 + 底部悬浮追问条
+  const cleanupExploreDoc = setupExploreDocUi(plugin);
 
   return {
     dispose: () => {
       plugin.removeCommand(command.id);
       plugin.removeCommand(rollback.id);
+      cleanupExploreDoc();
       ribbon.remove();
       // 停用后关闭已打开的面板，避免继续占用侧边栏
       for (const leaf of plugin.app.workspace.getLeavesOfType(VIEW_TYPE_LLM_CHAT)) {
