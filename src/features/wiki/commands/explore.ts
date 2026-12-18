@@ -254,7 +254,7 @@ function openGrillModal(
     {
       heading: "grill me · 请作答",
       hint: resumed
-        ? `上次生成的 ${questions.length} 道题还没提交；先作答，想换一组点「换一组题」。`
+        ? `上次生成的 ${questions.length} 道题还没提交；先作答，想换一组点左下角图标。`
         : "先自己想清楚再写，AI 会逐题判断你是否真的理解。最多写 3 题的答案。",
       fields: questions.map((question) => ({
         label: question,
@@ -271,6 +271,7 @@ function openGrillModal(
       },
       extraAction: {
         text: "换一组题",
+        icon: "refresh-cw",
         onClick: () => {
           // 旧题先留着：新题生成成功才覆盖；失败或取消时还能回到旧题
           window.setTimeout(() => void startGrillGeneration(host, session, message, options), 0);

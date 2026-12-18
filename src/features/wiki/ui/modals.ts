@@ -7,6 +7,7 @@
  */
 import { App, Modal, SuggestModal, TFile } from "obsidian";
 import { addActionButton, addConfirmButtons } from "../../../core/ui/modal-actions";
+import { createIconButton } from "../../../core/ui/icon-button";
 import { diffLines, diffStat, type DiffHunk } from "../llm/diff";
 
 /** 单行文本输入弹窗 */
@@ -76,8 +77,8 @@ export interface QuestionsModalOptions {
   initialValues?: string[];
   /** 取消 / Esc / 点外部关闭时回传当前输入；提交或点击额外动作时不触发 */
   onDismiss?: (values: string[]) => void;
-  /** 在取消 / 提交左侧追加的次级动作（例如 grill 的「换一组题」） */
-  extraAction?: { text: string; onClick: () => void };
+  /** 在取消 / 提交左侧追加的次级动作（例如 grill 的「换一组题」）；提供 icon 时渲染为图标按钮，text 作为悬浮提示 */
+  extraAction?: { text: string; icon?: string; onClick: () => void };
 }
 
 /** ask 提问 / grill me 作答共用的多行输入弹窗 */
@@ -119,15 +120,25 @@ export class QuestionsModal extends Modal {
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
     if (this.options.extraAction) {
       const extra = this.options.extraAction;
-      addActionButton(actions, {
-        text: extra.text,
-        cls: "obplugin-modal-extra-action",
-        onClick: () => {
-          this.skipDismiss = true;
-          extra.onClick();
-          this.close();
-        },
-      });
+      const run = (): void => {
+        this.skipDismiss = true;
+        extra.onClick();
+        this.close();
+      };
+      if (extra.icon) {
+        createIconButton(actions, {
+          icon: extra.icon,
+          tooltip: extra.text,
+          cls: "obplugin-modal-extra-action",
+          onClick: run,
+        });
+      } else {
+        addActionButton(actions, {
+          text: extra.text,
+          cls: "obplugin-modal-extra-action",
+          onClick: run,
+        });
+      }
     }
     addConfirmButtons(actions, {
       onCancel: () => this.close(),

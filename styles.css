@@ -2447,6 +2447,7 @@
 
 .obplugin-chat-modal-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--size-4-2);
   margin-top: var(--size-4-3);
@@ -2498,7 +2499,7 @@
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   gap: var(--size-4-4);
-  height: min(56vh, 440px);
+  height: min(54vh, 420px);
   max-height: none;
   overflow: hidden;
 }
@@ -2517,22 +2518,22 @@
 
 .obplugin-q-tab {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   flex-shrink: 0;
-  align-items: stretch;
+  align-items: center;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 10px 10px 10px 12px;
+  padding: 7px 10px 7px 12px;
   border: none;
   border-radius: var(--radius-s);
   background-color: transparent;
   color: var(--text-normal);
   box-shadow: inset 2px 0 0 transparent;
   text-align: left;
-  white-space: normal;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, box-shadow 120ms ease;
 }
@@ -2557,8 +2558,9 @@
 
 .obplugin-q-tab-head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .obplugin-q-tab-num {
@@ -2598,15 +2600,15 @@
 }
 
 .obplugin-q-tab-text {
-  display: -webkit-box;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   line-height: 1.5;
-  white-space: pre-wrap;
-  word-break: break-word;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .obplugin-q-tab:hover .obplugin-q-tab-text,
