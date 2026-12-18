@@ -89,6 +89,8 @@ export class QuestionsModal extends Modal {
   private splitInput: HTMLTextAreaElement | null = null;
   private splitTabs: HTMLButtonElement[] = [];
   private splitActive = 0;
+  /** 标题栏里的作答进度（如「已答 1/3」）；单题或旧版无标题栏时为 null */
+  private splitMeta: HTMLElement | null = null;
   /** 提交或点「换一组题」而关闭时不算误关，不触发 onDismiss */
   private skipDismiss = false;
 
@@ -107,15 +109,24 @@ export class QuestionsModal extends Modal {
     this.splitInput = null;
     this.splitTabs = [];
     this.splitActive = 0;
+    this.splitMeta = null;
     this.titleEl.setText(this.options.heading);
-    this.contentEl.createDiv({
-      cls: "obplugin-chat-branch-hint",
-      text: this.options.hint,
-    });
-
     const split = this.options.fields.length >= 2;
-    if (split) this.renderSplitQuestions();
-    else this.renderSingleQuestion();
+    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
+    // 多题弹窗把提示收进标题栏的进度徽标，不在标题下再堆一整行灰字；
+    // 单题或旧版无 .modal-header（无法放标题栏控件）才保留提示行。
+    if (!split || !header) {
+      this.contentEl.createDiv({
+        cls: "obplugin-chat-branch-hint",
+        text: this.options.hint,
+      });
+    }
+    if (split) {
+      if (header) this.mountHeaderMeta(header, this.options.fields.length);
+      this.renderSplitQuestions();
+    } else {
+      this.renderSingleQuestion();
+    }
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
     const extra = this.options.extraAction;
@@ -167,6 +178,7 @@ export class QuestionsModal extends Modal {
     const close = header.querySelector<HTMLElement>(".modal-close-button");
     const closeInsideHeader = close?.parentElement === header;
     const button = createIconButton(header, {
+      baseClass: "clickable-icon",
       icon: extra.icon,
       tooltip: extra.text,
       cls: closeInsideHeader
@@ -181,6 +193,17 @@ export class QuestionsModal extends Modal {
     });
     header.insertBefore(button, closeInsideHeader ? close : null);
     return true;
+  }
+
+  /** 多题弹窗在标题旁显示作答进度（已答 N/M），代替标题下方那行说明文字 */
+  private mountHeaderMeta(header: HTMLElement, total: number): void {
+    header.querySelectorAll(".obplugin-q-header-meta").forEach((el) => el.remove());
+    const meta = header.createSpan({
+      cls: "obplugin-q-header-meta",
+      text: `已答 0/${total}`,
+    });
+    this.titleEl.insertAdjacentElement("afterend", meta);
+    this.splitMeta = meta;
   }
 
   /** 单题（ask）：沿用上下结构 */
@@ -220,15 +243,23 @@ export class QuestionsModal extends Modal {
     this.splitInput = input;
 
     const paintTabs = (): void => {
+      const answered: boolean[] = [];
       this.splitTabs.forEach((tab, index) => {
         const value =
           index === this.splitActive && this.splitInput
             ? this.splitInput.value
             : (this.splitValues[index] ?? "");
+        const hasAnswer = value.trim().length > 0;
+        answered.push(hasAnswer);
         tab.classList.toggle("is-active", index === this.splitActive);
-        tab.classList.toggle("is-answered", value.trim().length > 0);
+        tab.classList.toggle("is-answered", hasAnswer);
         tab.setAttribute("aria-selected", index === this.splitActive ? "true" : "false");
       });
+      if (this.splitMeta) {
+        this.splitMeta.setText(
+          `已答 ${answered.filter(Boolean).length}/${this.splitTabs.length}`,
+        );
+      }
     };
     const select = (index: number): void => {
       if (index < 0 || index >= fields.length) return;
@@ -273,6 +304,8 @@ export class QuestionsModal extends Modal {
       this.options.onDismiss?.(this.currentValues());
     }
     this.modalEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
+    this.modalEl.querySelectorAll(".obplugin-q-header-meta").forEach((el) => el.remove());
+    this.splitMeta = null;
     this.modalEl.removeClass("obplugin-questions-modal--split");
     this.contentEl.empty();
   }
