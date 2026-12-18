@@ -16,7 +16,7 @@
 | `src/core/ui/notice.ts` | 自研右上角轻提示 `Notice`（替代 Obsidian `Notice`）：自动消失 / `duration=0` 常驻、`setMessage` / `hide`、无 DOM 环境安全 no-op |
 | `src/core/ui/suggest-modal.ts` | 自研选择器 `SuggestModal` / `FuzzySuggestModal` 与 `fuzzyScore`：输入过滤、↑↓ / Enter / Esc、指令栏、空结果提示 |
 | `src/core/ui/setting.ts` | 自研设置行 `Setting`（替代 Obsidian `Setting`）：`addToggle` / `addDropdown` / `addText` / `addSlider` / `addButton`，沿用 `setting-item` 类名兼容现有样式；`addDropdown` 委托 `Dropdown` |
-| `src/core/ui/dropdown.ts` | 自研下拉组件 `Dropdown`（替代原生 `<select>`）：收起态按钮复用宿主 `.dropdown` 外观，展开层挂在 body 的 listbox，支持键盘（↑↓ / Home / End / Enter / Esc）、点击外部与视口变化收起、`addOption` / `addDivider` / `clearOptions` / `setValue` / `getValue` / `onChange` / `setDisabled`；避免原生弹层快速点击时闪烁 |
+| `src/core/ui/dropdown.ts` | 自研下拉组件 `Dropdown`（替代原生 `<select>`）：收起态按钮复用宿主 `.dropdown` 外观，展开层挂在 body 的 listbox，支持键盘（↑↓ / Home / End / Enter / Esc）、点击外部与视口变化收起、`addOption` / `addDivider` / `clearOptions` / `setValue` / `getValue` / `onChange` / `setDisabled`；`enhanceNativeSelects(root)` 把设置面板 Alpine 模板里遗留的原生 `select.dropdown` 原地升级（隐藏原生 select、保留 `x-model` / `x-on:change` 绑定并转发 change）；避免原生弹层快速点击时闪烁 |
 | `src/core/ui/form.ts` | 自研表单小件 `ButtonComponent` / `TextAreaComponent`（替代 Obsidian 同名组件） |
 | `src/core/ui/menu.ts` | 自研轻量右键菜单 `Menu`（用于插件自建菜单；宿主文件菜单仍用 Obsidian `Menu`） |
 | `src/core/capabilities.ts` | 功能能力偏好纯逻辑：`capabilityKey` / `normalizeCapabilities` / `resolveCapabilityLabel` / `capabilitySummary`（不依赖 obsidian，可单测） |

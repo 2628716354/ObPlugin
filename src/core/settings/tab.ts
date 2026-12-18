@@ -7,6 +7,7 @@ import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
 import type { FeatureModule } from "../feature";
 import { attachTooltip, enhanceTooltips, hideTooltip } from "../ui/tooltip";
+import { enhanceNativeSelects } from "../ui/dropdown";
 import { capabilitySummary } from "../capabilities";
 import { orderFeatures } from "./config";
 import { categoryOf } from "./categories";
@@ -101,6 +102,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
       }),
     );
     Alpine.initTree(root);
+    // 设置卡片模板里的原生 select 统一升级成自研 Dropdown（保留 Alpine 绑定）
+    enhanceNativeSelects(root);
     // 收藏的卡片挪进「收藏」页，其余按全局顺序留在原分类页
     placeFeatureCards(root, orderedIds, this.plugin.settings.favoriteFeatures);
     // 模板里所有 `[data-tip]` 统一接上共享的即时悬浮提示

@@ -464,6 +464,28 @@
   padding-right: 26px;
 }
 
+/* 设置卡片行里的自研下拉：尺寸 / 配色与同排输入框一致 */
+.obplugin-field--row > .obplugin-select {
+  flex: 0 0 auto;
+  width: var(--obplugin-control-width);
+  min-width: var(--obplugin-control-width);
+}
+.obplugin-field--row > .obplugin-select .obplugin-select-btn,
+.obplugin-field--row > .obplugin-select .obplugin-select-btn:hover,
+.obplugin-field--row > .obplugin-select.is-open .obplugin-select-btn {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 26px 0 10px;
+  font-size: var(--font-ui-small);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-modifier-form-field);
+  color: var(--text-normal);
+}
+.obplugin-native-select-hidden {
+  display: none !important;
+}
+
 .obplugin-field--row > .obplugin-input:focus,
 .obplugin-field--row > select.dropdown:focus {
   border-color: var(--interactive-accent);
