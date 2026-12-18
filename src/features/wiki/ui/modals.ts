@@ -209,6 +209,9 @@ export class QuestionsModal extends Modal {
   /** 多题（grill）：左边题目列表，点击某题后右边显示该题的回答区 */
   private renderSplitQuestions(): void {
     this.modalEl.addClass("obplugin-questions-modal--split");
+    // 多题弹窗去掉右上角关闭 ×（DOM 层移除，不依赖 CSS 加载顺序）：
+    // 底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保存草稿。
+    this.modalEl.querySelector(".modal-close-button")?.remove();
     const fields = this.options.fields;
     this.splitValues = fields.map((_, index) => this.options.initialValues?.[index] ?? "");
     const layout = this.contentEl.createDiv({
