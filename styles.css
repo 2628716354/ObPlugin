@@ -1102,6 +1102,21 @@ body.obplugin-modal-open {
   cursor: pointer;
   white-space: nowrap;
 }
+/* 宿主 `button:not(.clickable-icon)` 与主题 `.modal button:hover` 的优先级高于
+   单个类名，这里显式压回下拉框外观，避免按钮在弹窗里变蓝、菜单项变成灰按钮 */
+.obplugin-select > button.obplugin-select-btn {
+  color: var(--text-normal);
+  background-color: var(--dropdown-background);
+}
+.obplugin-select > button.obplugin-select-btn:hover,
+.obplugin-select > button.obplugin-select-btn:active,
+.obplugin-select.is-open > button.obplugin-select-btn,
+.obplugin-modal .obplugin-select > button.obplugin-select-btn:not(.clickable-icon):hover,
+.obplugin-modal .obplugin-select > button.obplugin-select-btn:not(.clickable-icon):active,
+.obplugin-modal .obplugin-select.is-open > button.obplugin-select-btn:not(.clickable-icon) {
+  color: var(--text-normal);
+  background-color: var(--dropdown-background-hover);
+}
 .obplugin-select-btn:disabled {
   cursor: not-allowed;
   opacity: 0.5;
@@ -1132,7 +1147,11 @@ body.obplugin-modal-open {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.obplugin-select-item {
+/* 菜单项在 flex 列里禁止被压缩，否则内容超过 max-height 时条目会被挤扁 */
+.obplugin-select-menu > * {
+  flex: 0 0 auto;
+}
+.obplugin-select-menu .obplugin-select-item {
   display: block;
   width: 100%;
   height: auto;
@@ -1154,16 +1173,17 @@ body.obplugin-modal-open {
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.obplugin-select-item:hover,
-.obplugin-select-item.is-active {
+.obplugin-select-menu .obplugin-select-item:hover,
+.obplugin-select-menu .obplugin-select-item.is-active {
   background-color: var(--background-modifier-hover);
   box-shadow: none;
+  color: var(--text-normal);
 }
-.obplugin-select-item.is-selected {
+.obplugin-select-menu .obplugin-select-item.is-selected {
   color: var(--text-accent);
   font-weight: var(--font-medium);
 }
-.obplugin-select-item.is-disabled {
+.obplugin-select-menu .obplugin-select-item.is-disabled {
   opacity: 0.5;
   cursor: default;
 }
