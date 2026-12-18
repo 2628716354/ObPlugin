@@ -2512,7 +2512,7 @@
   white-space: nowrap;
 }
 
-/* 标题栏右上角动作（如 grill 的「换一组题」）：与关闭 × 同款 clickable-icon 观感 */
+/* 标题栏右上角动作：多题弹窗只留一枚刷新图标，不与关闭 × 挤在一起 */
 .obplugin-modal-header-action.clickable-icon {
   flex-shrink: 0;
   display: inline-flex;
@@ -2527,36 +2527,14 @@
   cursor: pointer;
 }
 
-/* 多题弹窗把 Obsidian 绝对定位的关闭 × 收进标题栏，跟标题 / 刷新图标同一行 */
-.modal.obplugin-questions-modal--split.obplugin-modal-close-in-header .modal-close-button {
-  position: static;
-  inset: auto;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  padding: 0;
-  border-radius: var(--radius-s);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.modal.obplugin-questions-modal--split.obplugin-modal-close-in-header .modal-close-button:hover {
-  background-color: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 .obplugin-modal-header-action.clickable-icon:hover {
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-/* 关闭按钮不在 header 内（绝对定位在弹窗右上角）时给它让出位置 */
-.obplugin-modal-header-action.is-reserve-close {
-  margin-right: 24px;
+/* 隐藏右上角关闭 ×：底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保留草稿 */
+.modal.obplugin-questions-modal--split .modal-close-button {
+  display: none !important;
 }
 
 .obplugin-questions-modal--split .obplugin-chat-branch-hint {

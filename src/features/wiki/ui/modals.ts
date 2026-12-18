@@ -169,24 +169,16 @@ export class QuestionsModal extends Modal {
     }, 0);
   }
 
-  /** 把图标动作放进弹窗标题栏右上角（关闭按钮左侧）；旧版 Obsidian 没有 `.modal-header` 时回退到底部按钮行 */
+  /** 把图标动作放进弹窗标题栏右上角；旧版 Obsidian 没有 `.modal-header` 时回退到底部按钮行 */
   private mountHeaderAction(extra: { text: string; icon: string; onClick: () => void }): boolean {
     const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
     if (!header) return false;
     header.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
-    // Obsidian 默认把关闭 × 绝对定位在弹窗右上角，和标题/刷新图标不在同一行；
-    // 移到 header 里跟刷新图标一起由 flex 对齐，保留原按钮及其事件。
-    const close = this.modalEl.querySelector<HTMLElement>(".modal-close-button");
-    this.modalEl.addClass("obplugin-modal-close-in-header");
-    if (close && close.parentElement !== header) header.appendChild(close);
-    const closeInsideHeader = close?.parentElement === header;
     const button = createIconButton(header, {
       baseClass: "clickable-icon",
       icon: extra.icon,
       tooltip: extra.text,
-      cls: closeInsideHeader
-        ? "obplugin-modal-header-action"
-        : "obplugin-modal-header-action is-reserve-close",
+      cls: "obplugin-modal-header-action",
       attach: false,
       onClick: () => {
         this.skipDismiss = true;
@@ -194,7 +186,7 @@ export class QuestionsModal extends Modal {
         this.close();
       },
     });
-    header.insertBefore(button, closeInsideHeader ? close : null);
+    header.appendChild(button);
     return true;
   }
 
