@@ -132,6 +132,7 @@ export class QuestionsModal extends Modal {
     const headerMounted = extra?.icon
       ? this.mountHeaderAction({ text: extra.text, icon: extra.icon, onClick: extra.onClick })
       : false;
+    if (split) this.removeCloseControls();
     if (extra && !headerMounted) {
       const run = (): void => {
         this.skipDismiss = true;
@@ -164,8 +165,12 @@ export class QuestionsModal extends Modal {
     });
 
     window.setTimeout(() => {
-      if (split) this.splitInput?.focus();
-      else this.inputs[0]?.focus();
+      if (split) {
+        this.removeCloseControls();
+        this.splitInput?.focus();
+      } else {
+        this.inputs[0]?.focus();
+      }
     }, 0);
   }
 
@@ -190,6 +195,24 @@ export class QuestionsModal extends Modal {
     return true;
   }
 
+  /**
+   * 移除多题弹窗的关闭按钮：不只认 `.modal-close-button`，
+   * Obsidian 不同版本 / 主题可能换类名或延后插入，按结构兜底。
+   */
+  private removeCloseControls(): void {
+    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
+    header
+      ?.querySelectorAll<HTMLElement>(
+        ":scope > *:not(.modal-title):not(.obplugin-modal-header-action)",
+      )
+      .forEach((el) => el.remove());
+    this.modalEl
+      .querySelectorAll<HTMLElement>(
+        ":scope > [class*='close'], :scope > [aria-label='Close'], :scope > [aria-label='关闭']",
+      )
+      .forEach((el) => el.remove());
+  }
+
   /** 单题（ask）：沿用上下结构 */
   private renderSingleQuestion(): void {
     const list = this.contentEl.createDiv({ cls: "obplugin-chat-questions" });
@@ -209,9 +232,9 @@ export class QuestionsModal extends Modal {
   /** 多题（grill）：左边题目列表，点击某题后右边显示该题的回答区 */
   private renderSplitQuestions(): void {
     this.modalEl.addClass("obplugin-questions-modal--split");
-    // 多题弹窗去掉右上角关闭 ×（DOM 层移除，不依赖 CSS 加载顺序）：
+    // 多题弹窗去掉右上角关闭 ×（DOM 层移除，不依赖具体类名 / CSS 加载顺序）：
     // 底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保存草稿。
-    this.modalEl.querySelector(".modal-close-button")?.remove();
+    this.removeCloseControls();
     const fields = this.options.fields;
     this.splitValues = fields.map((_, index) => this.options.initialValues?.[index] ?? "");
     const layout = this.contentEl.createDiv({

@@ -2533,7 +2533,9 @@
 }
 
 /* 隐藏右上角关闭 ×：底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保留草稿 */
-.modal.obplugin-questions-modal--split .modal-close-button {
+.modal.obplugin-questions-modal--split .modal-close-button,
+.modal.obplugin-questions-modal--split .modal-header > :not(.modal-title):not(.obplugin-modal-header-action),
+.modal.obplugin-questions-modal--split > :is([class*="close"], [aria-label="Close"], [aria-label="关闭"]) {
   display: none !important;
 }
 
