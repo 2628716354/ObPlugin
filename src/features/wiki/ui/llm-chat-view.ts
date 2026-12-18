@@ -952,20 +952,46 @@ export class LlmChatView extends ItemView {
     }
 
     this.archiving = true;
-    if (this.archiveButton) this.archiveButton.disabled = true;
-    const notice = startProgressNotice("正在总结对话…");
+    const archiveButton = this.archiveButton;
+    if (archiveButton) {
+      archiveButton.disabled = true;
+      archiveButton.classList.add("is-loading");
+      setIcon(archiveButton, "loader-2");
+    }
+    const notice = startProgressNotice("正在总结对话…", { showElapsed: true });
+    this.setPending("正在总结对话…");
+    let outcome: { text: string; duration: number } | null = null;
     try {
+      const report = (text: string): void => {
+        this.updatePendingText(text);
+      };
       const backendId = this.currentBackendId();
-      const summary = await this.summarizeSession(session);
+      const summary = await this.summarizeSession(
+        session,
+        (status) => {
+          const text = `正在总结对话 · ${status}`;
+          notice.update(text);
+          report(text);
+        },
+        (chars) => report(`正在总结对话 · 已收到 ${chars} 字`),
+      );
       if (!summary) throw new Error("模型没有返回总结内容");
 
+      notice.update("正在写入 Wiki 素材…");
+      report("正在写入 Wiki 素材…");
       const at = Date.now();
       const messageCount = session.messages.length;
       await this.wiki.ensure();
-      const path = joinVaultPath(
-        wikiDir(this.wiki.root(), "raw"),
-        archiveFileName(session.title, at),
-      );
+      const base = joinVaultPath(wikiDir(this.wiki.root(), "raw"), archiveFileName(session.title, at));
+      let path = base;
+      let index = 1;
+      while (await this.app.vault.adapter.exists(path)) {
+        path = joinVaultPath(
+          wikiDir(this.wiki.root(), "raw"),
+          archiveFileName(session.title, at, index),
+        );
+        index += 1;
+      }
       const content = renderArchiveNote({ title: session.title, summary, at, messageCount });
       const file = await this.app.vault.create(path, content);
       await this.wiki.appendLog("archive", `${session.title} → ${path}`);
@@ -983,18 +1009,27 @@ export class LlmChatView extends ItemView {
 
       this.renderAll();
       void this.saveSessions();
-      new Notice(`已归档到 ${path}，并新建会话`, 8000);
+      outcome = { text: `已归档到 ${path}，并新建会话`, duration: 8000 };
     } catch (error) {
-      new Notice(`归档失败：${errorMessage(error)}`, 10000);
+      outcome = { text: `归档失败：${errorMessage(error)}`, duration: 10000 };
     } finally {
-      notice.finish();
+      this.clearPending();
+      notice.finish(outcome?.text, outcome?.duration);
       this.archiving = false;
-      if (this.archiveButton) this.archiveButton.disabled = false;
+      if (archiveButton) {
+        archiveButton.disabled = false;
+        archiveButton.classList.remove("is-loading");
+        setIcon(archiveButton, "archive");
+      }
     }
   }
 
   /** 用当前会话的后端生成精华总结；不写入会话消息 */
-  private async summarizeSession(session: ChatSession): Promise<string> {
+  private async summarizeSession(
+    session: ChatSession,
+    onProgress?: (status: string) => void,
+    onChars?: (chars: number) => void,
+  ): Promise<string> {
     const llm = this.plugin.settings.llm;
     const backendId = sessionBackendId(session.backend, llm);
 
@@ -1005,7 +1040,13 @@ export class LlmChatView extends ItemView {
     );
     const transcript = buildArchiveTranscript(kept);
     if (!transcript) throw new Error("没有可总结的对话内容");
-    return this.requestText(`${ARCHIVE_PROMPT}\n\n${transcript}`, backendId);
+    return this.requestText(
+      `${ARCHIVE_PROMPT}\n\n${transcript}`,
+      backendId,
+      onProgress,
+      undefined,
+      onChars,
+    );
   }
 
   /** 一次性取文本：不写入对话历史、不渲染流式，供归档与批量 ingest 复用 */

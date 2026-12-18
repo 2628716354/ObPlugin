@@ -256,8 +256,8 @@ function openGrillModal(
       hint: resumed
         ? `上次生成的 ${questions.length} 道题还没提交；先作答，想换一组点「换一组题」。`
         : "先自己想清楚再写，AI 会逐题判断你是否真的理解。最多写 3 题的答案。",
-      fields: questions.map((question, index) => ({
-        label: `第 ${index + 1} 题：${question}`,
+      fields: questions.map((question) => ({
+        label: question,
         placeholder: "写下你的理解…",
       })),
       submitLabel: "提交作答",

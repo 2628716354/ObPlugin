@@ -83,6 +83,11 @@ export interface QuestionsModalOptions {
 /** ask 提问 / grill me 作答共用的多行输入弹窗 */
 export class QuestionsModal extends Modal {
   private readonly inputs: HTMLTextAreaElement[] = [];
+  /** 多题模式（grill）：左列题目、右列当前题作答；切题时各自保留草稿 */
+  private splitValues: string[] = [];
+  private splitInput: HTMLTextAreaElement | null = null;
+  private splitTabs: HTMLButtonElement[] = [];
+  private splitActive = 0;
   /** 提交或点「换一组题」而关闭时不算误关，不触发 onDismiss */
   private skipDismiss = false;
 
@@ -96,24 +101,20 @@ export class QuestionsModal extends Modal {
 
   onOpen(): void {
     this.skipDismiss = false;
+    this.inputs.length = 0;
+    this.splitValues = [];
+    this.splitInput = null;
+    this.splitTabs = [];
+    this.splitActive = 0;
     this.titleEl.setText(this.options.heading);
     this.contentEl.createDiv({
       cls: "obplugin-chat-branch-hint",
       text: this.options.hint,
     });
 
-    const list = this.contentEl.createDiv({ cls: "obplugin-chat-questions" });
-    for (const [index, field] of this.options.fields.entries()) {
-      const row = list.createDiv({ cls: "obplugin-chat-question-field" });
-      row.createDiv({ cls: "obplugin-chat-question-label", text: field.label });
-      const input = row.createEl("textarea", {
-        cls: "obplugin-textarea",
-        placeholder: field.placeholder ?? "",
-      });
-      const initial = this.options.initialValues?.[index];
-      if (initial) input.value = initial;
-      this.inputs.push(input);
-    }
+    const split = this.options.fields.length >= 2;
+    if (split) this.renderSplitQuestions();
+    else this.renderSingleQuestion();
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
     if (this.options.extraAction) {
@@ -132,18 +133,102 @@ export class QuestionsModal extends Modal {
       confirmText: this.options.submitLabel,
       onConfirm: () => {
         this.skipDismiss = true;
-        this.onSubmit(this.inputs.map((input) => input.value));
+        this.onSubmit(this.currentValues());
         this.close();
       },
     });
 
-    window.setTimeout(() => this.inputs[0]?.focus(), 0);
+    window.setTimeout(() => {
+      if (split) this.splitInput?.focus();
+      else this.inputs[0]?.focus();
+    }, 0);
+  }
+
+  /** 单题（ask）：沿用上下结构 */
+  private renderSingleQuestion(): void {
+    const list = this.contentEl.createDiv({ cls: "obplugin-chat-questions" });
+    for (const [index, field] of this.options.fields.entries()) {
+      const row = list.createDiv({ cls: "obplugin-chat-question-field" });
+      row.createDiv({ cls: "obplugin-chat-question-label", text: field.label });
+      const input = row.createEl("textarea", {
+        cls: "obplugin-textarea",
+        placeholder: field.placeholder ?? "",
+      });
+      const initial = this.options.initialValues?.[index];
+      if (initial) input.value = initial;
+      this.inputs.push(input);
+    }
+  }
+
+  /** 多题（grill）：左边题目列表，点击某题后右边显示该题的回答区 */
+  private renderSplitQuestions(): void {
+    this.modalEl.addClass("obplugin-questions-modal--split");
+    const fields = this.options.fields;
+    this.splitValues = fields.map((_, index) => this.options.initialValues?.[index] ?? "");
+    const layout = this.contentEl.createDiv({
+      cls: "obplugin-chat-questions obplugin-chat-questions--split",
+    });
+    const listEl = layout.createDiv({ cls: "obplugin-q-list" });
+    const pane = layout.createDiv({ cls: "obplugin-q-pane" });
+    const paneTitle = pane.createSpan({ cls: "obplugin-q-pane-title" });
+    const input = pane.createEl("textarea", {
+      cls: "obplugin-textarea obplugin-q-answer",
+      placeholder: fields[0]?.placeholder ?? "",
+    });
+    input.value = this.splitValues[0] ?? "";
+    this.splitInput = input;
+
+    const paintTabs = (): void => {
+      this.splitTabs.forEach((tab, index) => {
+        const value =
+          index === this.splitActive && this.splitInput
+            ? this.splitInput.value
+            : (this.splitValues[index] ?? "");
+        tab.classList.toggle("is-active", index === this.splitActive);
+        tab.classList.toggle("is-answered", value.trim().length > 0);
+        tab.setAttribute("aria-selected", index === this.splitActive ? "true" : "false");
+      });
+    };
+    const select = (index: number): void => {
+      if (index < 0 || index >= fields.length) return;
+      if (this.splitActive !== index) {
+        this.splitValues[this.splitActive] = input.value;
+        this.splitActive = index;
+        input.value = this.splitValues[index] ?? "";
+        input.placeholder = fields[index]?.placeholder ?? "";
+      }
+      paneTitle.setText(`第 ${index + 1} 题 / 共 ${fields.length} 题`);
+      paintTabs();
+      input.focus();
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    };
+
+    fields.forEach((field, index) => {
+      const tab = listEl.createEl("button", { cls: "obplugin-q-tab", type: "button" });
+      tab.setAttribute("role", "tab");
+      tab.createSpan({ cls: "obplugin-q-tab-num", text: `第 ${index + 1} 题` });
+      tab.createDiv({ cls: "obplugin-q-tab-text", text: field.label });
+      tab.addEventListener("click", () => select(index));
+      this.splitTabs.push(tab);
+    });
+    input.addEventListener("input", paintTabs);
+    select(0);
+  }
+
+  private currentValues(): string[] {
+    if (this.splitInput) {
+      this.splitValues[this.splitActive] = this.splitInput.value;
+      return [...this.splitValues];
+    }
+    return this.inputs.map((input) => input.value);
   }
 
   onClose(): void {
     if (!this.skipDismiss) {
-      this.options.onDismiss?.(this.inputs.map((input) => input.value));
+      this.options.onDismiss?.(this.currentValues());
     }
+    this.modalEl.removeClass("obplugin-questions-modal--split");
     this.contentEl.empty();
   }
 }

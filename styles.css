@@ -2190,6 +2190,21 @@
   cursor: default;
 }
 
+.obplugin-chat-archive.is-loading {
+  color: var(--text-accent);
+  opacity: 1;
+}
+
+.obplugin-chat-archive.is-loading svg {
+  animation: obplugin-spin 0.9s linear infinite;
+}
+
+@keyframes obplugin-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .obplugin-chat-composer-footer {
   display: flex;
   align-items: center;
@@ -2455,6 +2470,107 @@
 
 .obplugin-chat-question-field textarea {
   width: 100%;
+}
+
+/* grill me 多题弹窗：左边题目列表，右边当前题的作答区 */
+.modal-container .modal.obplugin-questions-modal--split {
+  width: min(820px, calc(100vw - 48px));
+  max-width: min(820px, calc(100vw - 48px));
+}
+
+.obplugin-chat-questions--split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: var(--size-4-3);
+  height: min(52vh, 420px);
+  max-height: none;
+  overflow: hidden;
+}
+
+.obplugin-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding-right: 4px;
+  overflow: auto;
+}
+
+.obplugin-q-tab {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.obplugin-q-tab:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-q-tab.is-active {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-primary);
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+.obplugin-q-tab:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.obplugin-q-tab-num {
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold, 600);
+}
+
+.obplugin-q-tab.is-answered .obplugin-q-tab-num::after {
+  content: " · 已写";
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.obplugin-q-tab-text {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.obplugin-q-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.obplugin-q-pane-title {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.obplugin-chat-questions--split .obplugin-q-answer {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  resize: none;
 }
 
 .obplugin-chat-branch-hint {

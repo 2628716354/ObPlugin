@@ -7,10 +7,16 @@ import {
 } from "../src/features/wiki/logic/archive";
 
 describe("会话归档", () => {
-  it("文件名包含标题 slug 与秒级时间戳", () => {
+  it("文件名包含标题 slug 与只到天的时间戳，重名时追加序号", () => {
     const at = new Date(2026, 11, 3, 14, 5, 9).getTime();
     expect(archiveFileName("插件/对话: 总结", at)).toBe(
-      "会话总结-插件-对话-总结-20261203-140509.md",
+      "会话总结-插件-对话-总结-20261203.md",
+    );
+    expect(archiveFileName("插件/对话: 总结", at, 1)).toBe(
+      "会话总结-插件-对话-总结-20261203-1.md",
+    );
+    expect(archiveFileName("插件/对话: 总结", at, 2)).toBe(
+      "会话总结-插件-对话-总结-20261203-2.md",
     );
   });
 

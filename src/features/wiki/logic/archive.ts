@@ -5,7 +5,7 @@
  */
 import { slugifyTitle } from "./paths";
 import type { ChatMessage } from "../llm/types";
-import { formatDateTime, formatStamp } from "../../../core/time";
+import { formatCompactDate, formatDateTime } from "../../../core/time";
 
 /** 让模型总结对话时使用的提示词，正文接对话记录 */
 export const ARCHIVE_PROMPT = [
@@ -26,10 +26,14 @@ export interface ArchiveNoteInput {
   messageCount: number;
 }
 
-/** `会话总结-<标题 slug>-YYYYMMDD-HHmmss.md`，秒级时间戳避免同名冲突 */
-export function archiveFileName(title: string, at: number): string {
-  const stamp = formatStamp(at);
-  return `会话总结-${slugifyTitle(title, "对话")}-${stamp}.md`;
+/**
+ * `会话总结-<标题 slug>-YYYYMMDD.md`，文件名只到天；
+ * 同一天重复归档同名会话时由调用方传 index 追加 `-1` / `-2` 避免覆盖。
+ */
+export function archiveFileName(title: string, at: number, index = 0): string {
+  const stamp = formatCompactDate(at);
+  const suffix = index > 0 ? `-${index}` : "";
+  return `会话总结-${slugifyTitle(title, "对话")}-${stamp}${suffix}.md`;
 }
 
 /** 归档笔记正文：标题 + 元信息 + 精华总结 */
