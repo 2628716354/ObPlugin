@@ -10,6 +10,7 @@ import { clampLlmNumbers } from "../../../core/settings/llm-fields";
 import { addConfirmButtons } from "../../../core/ui/modal-actions";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
+import { bindDropdownMouseFocus } from "../../../core/ui/setting";
 import { Modal } from "../../../core/ui/modal";
 import { Notice } from "../../../core/ui/notice";
 export class AdvancedSettingsModal extends Modal {
@@ -163,6 +164,7 @@ function addSelect(
 ): HTMLSelectElement {
   const field = fieldShell(parent, label);
   const select = field.createEl("select", { cls: "dropdown" });
+  bindDropdownMouseFocus(select);
   for (const [optionValue, text] of options) {
     select.createEl("option", { value: optionValue, text });
   }

@@ -15,6 +15,16 @@ function create(doc: Document, tag: string, className: string): HTMLElement {
   return el;
 }
 
+/**
+ * 复刻宿主 DropdownComponent 的鼠标焦点处理：按下时打上 `mouse-focus`，
+ * 失焦时摘掉。宿主 app.css 用 `.dropdown.mouse-focus:focus-visible` 压掉
+ * 点击瞬间的 3px 焦点环，否则原生 select 会先闪一下光圈再展开选项。
+ */
+export function bindDropdownMouseFocus(selectEl: HTMLSelectElement): void {
+  selectEl.addEventListener("mousedown", () => selectEl.classList.add("mouse-focus"));
+  selectEl.addEventListener("blur", () => selectEl.classList.remove("mouse-focus"));
+}
+
 export interface ToggleComponent {
   inputEl: HTMLInputElement;
   setValue(value: boolean): ToggleComponent;
@@ -131,6 +141,7 @@ export class Setting {
   addDropdown(cb: (component: DropdownComponent) => any): this {
     const selectEl = this.settingEl.ownerDocument.createElement("select");
     selectEl.className = "dropdown";
+    bindDropdownMouseFocus(selectEl);
     this.controlEl.appendChild(selectEl);
     const component: DropdownComponent = {
       selectEl,

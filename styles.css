@@ -2026,7 +2026,7 @@ body.obplugin-modal-open {
   height: 16px;
 }
 
-.obplugin-explore-input:focus-visible,
+/* 输入框聚焦已有边框 + 1px 光晕，不再叠加外圈 outline（否则出现两层光圈） */
 .obplugin-explore-send:focus-visible,
 .obplugin-explore-grill:focus-visible {
   outline: 2px solid var(--interactive-accent);

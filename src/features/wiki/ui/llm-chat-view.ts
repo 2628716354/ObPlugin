@@ -12,6 +12,7 @@
 import { ItemView, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
+import { bindDropdownMouseFocus } from "../../../core/ui/setting";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { writeClipboardText } from "../../../core/ui/clipboard";
 import { confirmAction } from "../../../core/ui/confirm-modal";
@@ -263,6 +264,7 @@ export class LlmChatView extends ItemView {
 
     const toolbar = root.createDiv({ cls: "obplugin-chat-toolbar" });
     this.sessionSelect = toolbar.createEl("select", { cls: "dropdown obplugin-chat-sessions" });
+    bindDropdownMouseFocus(this.sessionSelect);
     this.sessionSelect.addEventListener("change", () => {
       this.store.setActive(this.sessionSelect?.value ?? "");
       this.clearPending();

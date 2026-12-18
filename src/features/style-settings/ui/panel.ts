@@ -22,7 +22,7 @@ import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
 
-import { Setting } from "../../../core/ui/setting";
+import { Setting, bindDropdownMouseFocus } from "../../../core/ui/setting";
 export interface PanelHost {
   store: StyleSettingsStore;
   app: import("obsidian").App;
@@ -344,6 +344,7 @@ export class StyleSettingsPanel {
     const row = body.createDiv({ cls: "obplugin-manage-row obplugin-manage-columns-row" });
     row.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
     const select = row.createEl("select", { cls: "obplugin-manage-select" });
+    bindDropdownMouseFocus(select);
     for (const count of [1, 2, 3, 4]) {
       const option = select.createEl("option", { text: `${count} 列` });
       option.value = String(count);
