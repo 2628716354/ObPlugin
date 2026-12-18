@@ -19,9 +19,12 @@ function create(doc: Document, tag: string, className: string): HTMLElement {
  * 复刻宿主 DropdownComponent 的鼠标焦点处理：按下时打上 `mouse-focus`，
  * 失焦时摘掉。宿主 app.css 用 `.dropdown.mouse-focus:focus-visible` 压掉
  * 点击瞬间的 3px 焦点环，否则原生 select 会先闪一下光圈再展开选项。
+ * 同时监听 `pointerdown`（比 mousedown 更早），快速点击时也能在聚焦前打上类。
  */
 export function bindDropdownMouseFocus(selectEl: HTMLSelectElement): void {
-  selectEl.addEventListener("mousedown", () => selectEl.classList.add("mouse-focus"));
+  const markMouseFocus = (): void => selectEl.classList.add("mouse-focus");
+  selectEl.addEventListener("pointerdown", markMouseFocus);
+  selectEl.addEventListener("mousedown", markMouseFocus);
   selectEl.addEventListener("blur", () => selectEl.classList.remove("mouse-focus"));
 }
 

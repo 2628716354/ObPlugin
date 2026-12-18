@@ -1058,6 +1058,20 @@ body.obplugin-modal-open {
    toggle 用 `.checkbox-container`，输入框 / 下拉 / 滑块 / 按钮同样不加插件专属类，
    保持与改造前 Obsidian Setting 完全一致的外观 */
 
+/* 原生下拉框：鼠标悬停与按下聚焦保持同一阴影，避免点击瞬间闪一下。
+   Blue Topaz 把 hover / focus 阴影设为 none，宿主 `.mouse-focus:focus-visible`
+   又会改回 --input-shadow-hover，造成 hover → 聚焦的阴影跳变；这里统一压成 none。
+   键盘 Tab 聚焦（没有 mouse-focus）仍保留宿主 3px 焦点环。 */
+:is(.obplugin-modal, .obplugin-root, .obplugin-scope-list) select:hover,
+:is(.obplugin-modal, .obplugin-root, .obplugin-scope-list) select.mouse-focus:focus-visible {
+  box-shadow: none;
+  outline: none;
+}
+:is(.obplugin-modal, .obplugin-root, .obplugin-scope-list) select:focus-visible:not(.mouse-focus) {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
+}
+
 /* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
 .obplugin-capability-modal {
   width: min(640px, 92vw);
