@@ -46,6 +46,11 @@ describe("/explore 短篇生成", () => {
     const specified = buildExplorePrompt({ topic: "量子纠缠", avoidTitles: [], at: AT });
     expect(specified).toContain("主题：量子纠缠");
     expect(specified).not.toContain("随机挑一个");
+    expect(specified).toContain("## 问题");
+    expect(specified).toContain("## 尝试");
+    expect(specified).toContain("## 解决");
+    expect(specified).toContain("## 为什么这样解决");
+    expect(specified).toContain("不要编造");
 
     const random = buildExplorePrompt({
       topic: "  ",
