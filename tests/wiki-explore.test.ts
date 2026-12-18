@@ -102,9 +102,13 @@ describe("/explore 短篇生成", () => {
       expect(generated).toContain(line);
       expect(reformat).toContain(line);
     }
+    expect(generated).toContain("「背景」");
+    expect(generated).toContain("**卡点**");
+    expect(generated).toContain("「适用边界」");
     expect(reformat).toContain("【原文】旧标题");
     expect(reformat).toContain("旧正文");
     expect(reformat).toContain("不新增原文没有的事实");
+    expect(reformat).toContain("「适用边界」");
 
     const note = `${renderExploreNote(
       { title: "旧标题", body: "旧正文\n\n## 尝试\n旧尝试" },
