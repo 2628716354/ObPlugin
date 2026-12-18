@@ -12,7 +12,7 @@ import { errorMessage } from "../../../core/errors";
 import { claimMenuItem } from "../../../core/host/menu";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { attachTooltip } from "../../../core/ui/tooltip";
-import { exploreAsk, exploreGrill, runExploreAsk } from "../commands/explore";
+import { exploreAsk, exploreExplain, exploreGrill, runExploreAsk } from "../commands/explore";
 import { isExploreFrontmatter, MAX_EXPLORE_QUESTIONS, parseQuestions } from "../logic/explore";
 import { openLlmChatView, type LlmChatView } from "./llm-chat-view";
 
@@ -62,6 +62,14 @@ async function openDocGrill(host: FeatureHost, path: string): Promise<void> {
   await exploreGrill(view, entry.message, { commit: true });
 }
 
+async function openDocExplain(host: FeatureHost, path: string): Promise<void> {
+  const view = await ensureChatReady(host);
+  if (!view) return;
+  const entry = view.ensureExploreEntry(path);
+  if (!entry) return;
+  await exploreExplain(view, entry.message, { commit: true });
+}
+
 /** 悬浮条直接提交问题（跳过问答弹窗）；成功调度后返回 true 让调用方清空输入 */
 async function submitDocQuestion(
   host: FeatureHost,
@@ -96,6 +104,14 @@ function addExploreDocMenuItems(menu: Menu, host: FeatureHost, file: TFile): voi
         .setTitle(`grill me · 拷打我（≤${MAX_EXPLORE_QUESTIONS}）`)
         .setIcon("swords")
         .onClick(() => void openDocGrill(host, file.path)),
+    );
+  }
+  if (claimMenuItem(menu, "explore-doc-explain")) {
+    menu.addItem((item) =>
+      item
+        .setTitle("explain · 直接讲解")
+        .setIcon("lightbulb")
+        .onClick(() => void openDocExplain(host, file.path)),
     );
   }
 }

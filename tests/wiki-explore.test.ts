@@ -3,29 +3,37 @@ import {
   appendExploreReview,
   appendExploreReviewRounds,
   buildAskPrompt,
+  buildExplainPrompt,
   buildExplorePrompt,
   buildGrillEvaluatePrompt,
   buildGrillPrompt,
   cloneExploreMeta,
   countExploreReviewRounds,
+  deriveMasteryLevel,
   EXPLORE_PROPERTY,
   EXPLORE_REVIEW_MARKER,
   exploreDraftFileName,
   extractExploreReview,
+  formatMasterySummary,
   formatWikiTopics,
   MAX_EXPLORE_QUESTIONS,
+  MAX_MASTERY_POINTS,
+  masteryLevelLabel,
+  normalizeExploreMastery,
   normalizeExploreMeta,
   hasExploreMarker,
   isExploreFrontmatter,
   parseExploreEssay,
+  parseGrillEvaluation,
   parseQuestions,
   renderExploreChatEntry,
   renderExploreNote,
   renderExploreReview,
   stripExploreReview,
+  updateExploreMastery,
 } from "../src/features/wiki/logic/explore";
 import { SessionStore } from "../src/features/wiki/llm/sessions";
-import type { ExploreRound } from "../src/features/wiki/llm/types";
+import type { ExploreMastery, ExploreRound } from "../src/features/wiki/llm/types";
 
 const AT = new Date(2026, 11, 8, 17, 45, 30).getTime();
 
@@ -178,6 +186,203 @@ describe("/explore 问答解析", () => {
     expect(evaluate).toContain("因为引力");
     expect(evaluate).toContain("有遗漏");
   });
+
+  it("出题 / 点评 / 讲解提示词注入掌握档案与严格判级规则", () => {
+    const mastery: ExploreMastery = {
+      level: 2,
+      passed: 1,
+      total: 3,
+      blindspots: ["为什么有四季"],
+      covered: ["昼夜交替"],
+      updatedAt: AT,
+    };
+    const grill = buildGrillPrompt("潮汐", "月球引力。", mastery);
+    expect(grill).toContain("待复测盲点：为什么有四季");
+    expect(grill).toContain("已掌握要点：昼夜交替");
+    expect(grill).toContain("优先复测待复测盲点");
+    expect(grill).toContain("预测结果");
+    expect(grill).toContain("找漏洞");
+    expect(grill).toContain("迁移到新场景");
+    expect(buildGrillPrompt("潮汐", "月球引力。", { ...mastery, blindspots: [] })).toContain(
+      "提高难度",
+    );
+
+    const evaluate = buildGrillEvaluatePrompt(
+      "潮汐",
+      "月球引力。",
+      [{ question: "为什么？", answer: "因为引力" }],
+      mastery,
+    );
+    expect(evaluate).toContain("半对");
+    expect(evaluate).toContain("更窄的追问");
+    expect(evaluate).toContain("如果……还成立吗");
+    expect(evaluate).toContain("待复测盲点：为什么有四季");
+    expect(evaluate).toContain("【掌握度】通过=");
+
+    const explain = buildExplainPrompt("潮汐", "月球引力。", mastery);
+    expect(explain).toContain("不要再出题");
+    expect(explain).toContain("待复测盲点：为什么有四季");
+    expect(explain).toContain("常见误解");
+    expect(explain).not.toContain("【作答】");
+    // 没有掌握档案也能直接讲解
+    const plain = buildExplainPrompt("潮汐", "月球引力。");
+    expect(plain).toContain("【短篇】潮汐");
+    expect(plain).not.toContain("读者掌握档案");
+  });
+});
+
+describe("/explore 掌握档案与严格判级", () => {
+  const qa = [
+    { question: "为什么有四季？", answer: "地轴倾斜" },
+    { question: "月球引力如何影响潮汐？", answer: "不太清楚" },
+    { question: "为什么会有潮汐锁定？", answer: "潮汐摩擦" },
+  ];
+
+  it("解析逐题判词与【掌握度】机器行，点评正文不含机器行", () => {
+    const raw = [
+      "1. 通过：答出了地轴倾斜这个关键。追问：如果地轴不倾斜会怎样？",
+      "2. 有遗漏：只说了引力，没讲清两侧隆起。追问：月球正对的那一面海水为什么也隆起？",
+      "3. 未掌握：没有说明能量耗散。",
+      "",
+      "**总体建议**：先补潮汐隆起的成因。",
+      "【掌握度】通过=1 总数=3 已掌握=地轴倾斜；潮汐锁定 待复测=海水两侧隆起；能量耗散",
+    ].join("\n");
+    const parsed = parseGrillEvaluation(raw, qa);
+    expect(parsed.recognized).toBe(true);
+    expect(parsed.passed).toBe(1);
+    expect(parsed.total).toBe(3);
+    expect(parsed.verdicts).toEqual(["pass", "partial", "fail"]);
+    expect(parsed.covered).toEqual(["地轴倾斜", "潮汐锁定"]);
+    expect(parsed.blindspots).toEqual(["海水两侧隆起", "能量耗散"]);
+    expect(parsed.feedback).toContain("有遗漏");
+    expect(parsed.feedback).toContain("总体建议");
+    expect(parsed.feedback).not.toContain("【掌握度】");
+  });
+
+  it("没有机器行时按判词推断通过数，并把未通过题目当盲点", () => {
+    const parsed = parseGrillEvaluation(
+      "1. 通过：不错\n2. 未掌握：没答到点\n3. 有遗漏：漏了一半",
+      qa,
+    );
+    expect(parsed.recognized).toBe(true);
+    expect(parsed.passed).toBe(1);
+    expect(parsed.total).toBe(3);
+    expect(parsed.blindspots).toEqual(["月球引力如何影响潮汐？", "为什么会有潮汐锁定？"]);
+    expect(parsed.covered).toEqual([]);
+
+    // 模型完全跑偏：不认作有效判级
+    const garbage = parseGrillEvaluation("请先配置 API Key", qa);
+    expect(garbage.recognized).toBe(false);
+    expect(garbage.feedback).toBe("请先配置 API Key");
+  });
+
+  it("等级只在全对时升到 4，连续全对才升 5，空白不改变等级", () => {
+    expect(deriveMasteryLevel(3, 3, 3, 0)).toBe(4);
+    expect(deriveMasteryLevel(3, 3, 3, 4)).toBe(5);
+    expect(deriveMasteryLevel(2, 3, 3, 4)).toBe(3);
+    expect(deriveMasteryLevel(1, 3, 3, 2)).toBe(2);
+    expect(deriveMasteryLevel(0, 3, 3, 2)).toBe(1);
+    expect(deriveMasteryLevel(0, 3, 0, 2)).toBe(2);
+    expect(masteryLevelLabel(5)).toContain("讲给别人");
+    expect(masteryLevelLabel(99)).toBe(masteryLevelLabel(5));
+  });
+
+  it("合并掌握档案：盲点替换、已掌握累积去重、缺省时保留旧盲点", () => {
+    const first = updateExploreMastery(
+      undefined,
+      {
+        feedback: "",
+        passed: 1,
+        total: 3,
+        verdicts: ["pass", "partial", "fail"],
+        covered: ["地轴倾斜"],
+        blindspots: ["海水两侧隆起"],
+        recognized: true,
+      },
+      ["地轴倾斜", "引力", "潮汐"],
+      AT,
+    );
+    expect(first).toMatchObject({
+      level: 2,
+      passed: 1,
+      total: 3,
+      blindspots: ["海水两侧隆起"],
+      covered: ["地轴倾斜"],
+      updatedAt: AT,
+    });
+    expect(formatMasterySummary(first)).toContain("Lv.2/5");
+    expect(formatMasterySummary(first)).toContain("待复测：海水两侧隆起");
+
+    const second = updateExploreMastery(
+      first,
+      {
+        feedback: "",
+        passed: 2,
+        total: 3,
+        verdicts: [],
+        covered: ["新要点", "地轴倾斜"],
+        recognized: true,
+      },
+      ["a", "b", "c"],
+      AT + 1,
+    );
+    expect(second.level).toBe(3);
+    expect(second.blindspots).toEqual(["海水两侧隆起"]);
+    expect(second.covered).toEqual(["新要点", "地轴倾斜"]);
+
+    const four = updateExploreMastery(
+      undefined,
+      {
+        feedback: "",
+        passed: 3,
+        total: 3,
+        verdicts: ["pass", "pass", "pass"],
+        covered: [],
+        blindspots: [],
+        recognized: true,
+      },
+      ["a", "b", "c"],
+      AT,
+    );
+    expect(four.level).toBe(4);
+    expect(four.blindspots).toEqual([]);
+    const five = updateExploreMastery(
+      four,
+      {
+        feedback: "",
+        passed: 3,
+        total: 3,
+        verdicts: ["pass", "pass", "pass"],
+        covered: [],
+        recognized: true,
+      },
+      ["a", "b", "c"],
+      AT + 1,
+    );
+    expect(five.level).toBe(5);
+    expect(five.blindspots).toEqual([]);
+  });
+
+  it("校验持久化的掌握档案：夹紧数值、清理要点、坏数据丢弃", () => {
+    const normalized = normalizeExploreMastery({
+      level: 9,
+      passed: 5,
+      total: 2,
+      blindspots: [" a ", "a", "", "b", "c", "d", "e", "f", "g"],
+      covered: Array.from({ length: 12 }, (_, index) => `点${index}`),
+      updatedAt: 123,
+    });
+    expect(normalized?.level).toBe(5);
+    expect(normalized?.total).toBe(2);
+    expect(normalized?.passed).toBe(2);
+    expect(normalized?.blindspots).toHaveLength(MAX_MASTERY_POINTS);
+    expect(normalized?.blindspots.slice(0, 2)).toEqual(["a", "b"]);
+    expect(normalized?.covered).toHaveLength(8);
+    expect(normalized?.updatedAt).toBe(123);
+
+    expect(normalizeExploreMastery({ level: "x" })).toBeUndefined();
+    expect(normalizeExploreMastery(null)).toBeUndefined();
+  });
 });
 
 describe("/explore 复盘写回", () => {
@@ -226,6 +431,16 @@ describe("/explore 复盘写回", () => {
     // 空轮次不改动原文
     expect(appendExploreReviewRounds(second, [])).toBe(second);
   });
+
+  it("讲解轮次单独成节，不渲染空的问答列表", () => {
+    const review = renderExploreReview([round("explain", [], "把概念讲清楚。")]);
+    expect(review).toContain("### 第 1 轮 · 讲解");
+    expect(review).toContain("**AI 讲解**");
+    expect(review).toContain("把概念讲清楚。");
+    expect(review).not.toContain("- 问：");
+    expect(review).not.toContain("**我的作答**");
+    expect(review).not.toContain("\n\n\n");
+  });
 });
 
 describe("/explore 会话元数据", () => {
@@ -241,6 +456,35 @@ describe("/explore 会话元数据", () => {
 
     expect(normalizeExploreMeta({ path: "", title: "潮汐" })).toBeNull();
     expect(normalizeExploreMeta({ path: "../x.md", title: "潮汐" })).toBeNull();
+  });
+
+  it("保留 explain 轮次与掌握档案，克隆后互不共享数组", () => {
+    const meta = normalizeExploreMeta({
+      path: "AWiki/drafts/a.md",
+      title: "潮汐",
+      rounds: [
+        { kind: "explain", at: 5, questions: [], answers: [], ai: "讲解正文" },
+        { kind: "unknown", at: 6, questions: ["x"], answers: [], ai: "" },
+      ],
+      mastery: {
+        level: 3,
+        passed: 2,
+        total: 3,
+        blindspots: ["盲点一"],
+        covered: ["要点一"],
+        updatedAt: AT,
+      },
+    });
+    expect(meta?.rounds).toHaveLength(1);
+    expect(meta?.rounds[0].kind).toBe("explain");
+    expect(meta?.mastery?.level).toBe(3);
+    expect(meta?.mastery?.blindspots).toEqual(["盲点一"]);
+
+    const clone = cloneExploreMeta(meta!);
+    clone.mastery?.blindspots.push("盲点二");
+    clone.mastery?.covered.push("要点二");
+    expect(meta?.mastery?.blindspots).toEqual(["盲点一"]);
+    expect(meta?.mastery?.covered).toEqual(["要点一"]);
   });
 
   it("校验并保留未提交的 grill 题组与作答草稿", () => {
@@ -299,6 +543,14 @@ describe("/explore 会话元数据", () => {
         title: "潮汐",
         rounds: [round("ask", ["为什么？"], "答案")],
         written: 0,
+        mastery: {
+          level: 2,
+          passed: 1,
+          total: 3,
+          blindspots: ["盲点"],
+          covered: ["要点"],
+          updatedAt: AT,
+        },
       },
     });
 
@@ -307,6 +559,8 @@ describe("/explore 会话元数据", () => {
     expect(message?.kind).toBe("explore");
     expect(message?.explore?.title).toBe("潮汐");
     expect(message?.explore?.rounds[0].questions).toEqual(["为什么？"]);
+    expect(message?.explore?.mastery?.level).toBe(2);
+    expect(message?.explore?.mastery?.blindspots).toEqual(["盲点"]);
   });
 
   it("独立探索会话的 explorePath 随会话落盘往返", () => {

@@ -18,13 +18,29 @@ export const PROVIDER_DEFAULTS: Record<ProviderId, { baseUrl: string; model: str
 
 export type ChatRole = "system" | "user" | "assistant";
 
-/** /explore 的一轮提问或拷打，复盘时写回短篇 */
+/** /explore 的一轮提问、拷打或直接讲解，复盘时写回短篇 */
 export interface ExploreRound {
-  kind: "ask" | "grill";
+  kind: "ask" | "grill" | "explain";
   at: number;
   questions: string[];
   answers: string[];
   ai: string;
+}
+
+/** 读者对这则探索短篇的掌握档案：grill 严格判级后更新，下次出题优先复测盲点 */
+export interface ExploreMastery {
+  /** 0–5 级（0 未测 / 完全不会，1 听过术语，2 能跟着理解，3 大部分答对，4 独立掌握，5 能教人/处理边界） */
+  level: number;
+  /** 最近一轮 grill 判为通过的题数 */
+  passed: number;
+  /** 最近一轮 grill 的总题数 */
+  total: number;
+  /** 待复测的盲点，下一轮出题优先覆盖 */
+  blindspots: string[];
+  /** 已掌握要点，用于出迁移 / 综合题 */
+  covered: string[];
+  /** 最近一次判级时间 */
+  updatedAt: number;
 }
 
 /** 已生成但尚未提交作答的 grill 题目；关掉作答弹窗后可原样恢复，不必重新出题 */
@@ -45,6 +61,8 @@ export interface ExploreMeta {
   written: number;
   /** 未提交的 grill 题组（可重复打开的二层作答弹窗） */
   pendingGrill?: PendingExploreGrill;
+  /** 跨轮次保留的掌握档案（随会话快照落盘） */
+  mastery?: ExploreMastery;
 }
 
 /** 一条对话消息；content 为纯文本 / Markdown，不做多模态 */

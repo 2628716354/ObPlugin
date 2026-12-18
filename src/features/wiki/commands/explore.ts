@@ -11,16 +11,20 @@ import type { ChatMessage, ExploreMeta } from "../llm/types";
 import {
   appendExploreReviewRounds,
   buildAskPrompt,
+  buildExplainPrompt,
   buildExplorePrompt,
   buildGrillEvaluatePrompt,
   buildGrillPrompt,
   exploreDraftFileName,
+  formatMasterySummary,
   MAX_EXPLORE_QUESTIONS,
   parseExploreEssay,
+  parseGrillEvaluation,
   parseQuestions,
   renderExploreChatEntry,
   renderExploreNote,
   stripExploreReview,
+  updateExploreMastery,
   type ExploreQA,
 } from "../logic/explore";
 import {
@@ -133,6 +137,12 @@ export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: C
         )
         .setIcon("swords")
         .onClick(() => void exploreGrill(host, message)),
+    );
+    menu.addItem((item) =>
+      item
+        .setTitle("explain · 直接讲解")
+        .setIcon("lightbulb")
+        .onClick(() => void exploreExplain(host, message)),
     );
     menu.addItem((item) =>
       item
@@ -307,7 +317,10 @@ async function startGrillGeneration(
       role: "user",
       content: `grill me：请根据《${meta.title}》拷打我，不超过 ${MAX_EXPLORE_QUESTIONS} 题。`,
     });
-    const raw = await host.runScoped(session, buildGrillPrompt(meta.title, body));
+    const raw = await host.runScoped(
+      session,
+      buildGrillPrompt(meta.title, body, message.explore?.mastery),
+    );
     questions = parseQuestions(raw);
   } finally {
     host.endTask();
@@ -369,17 +382,34 @@ export async function runExploreGrillEvaluate(
           )
           .join("\n")}`,
       });
-      const feedback = await host.runScoped(
+      const rawFeedback = await host.runScoped(
         session,
-        buildGrillEvaluatePrompt(meta.title, body, qa),
+        buildGrillEvaluatePrompt(meta.title, body, qa, message.explore?.mastery),
       );
       if (message.explore) {
+        const at = Date.now();
+        const evaluation = parseGrillEvaluation(rawFeedback, qa);
+        // 判级信号不可用（模型跑偏 / 返回配置提示）时不动掌握档案
+        const nextMastery = evaluation.recognized
+          ? updateExploreMastery(message.explore.mastery, evaluation, answers, at)
+          : message.explore.mastery;
+        let display = evaluation.recognized ? evaluation.feedback : rawFeedback.trim();
+        if (nextMastery) {
+          const summary = formatMasterySummary(nextMastery);
+          display = display ? `${display}\n\n${summary}` : summary;
+        }
+        // 把流式落到会话里的原始点评换成去掉机器行、带掌握度摘要的版本
+        const assistant = [...session.messages]
+          .reverse()
+          .find((item) => item.role === "assistant");
+        if (assistant) assistant.content = display;
+        if (nextMastery) message.explore.mastery = nextMastery;
         message.explore.rounds.push({
           kind: "grill",
-          at: Date.now(),
+          at,
           questions,
           answers,
-          ai: feedback,
+          ai: display,
         });
         // 提交并拿到点评后才清掉待答题组；中途失败可凭保留的题目与草稿重试
         message.explore.pendingGrill = undefined;
@@ -391,6 +421,52 @@ export async function runExploreGrillEvaluate(
     }
     if (options.commit) await autoWriteExploreRounds(host, message, "拷打");
   }
+
+/**
+ * explain · 逃生口：不再出题考，直接把掌握档案里的盲点讲透。
+ * 讲解同样作为一轮写回短篇复盘段（`kind: "explain"`）。
+ */
+export async function exploreExplain(
+  host: LlmChatView,
+  message: ChatMessage,
+  options: ExploreRunOptions = {},
+): Promise<void> {
+  const session = host.store.active();
+  const meta = message.explore;
+  if (!session || !meta || host.streaming || host.ingesting) return;
+  const body = await readExploreBody(host, meta.path);
+  if (body === null) return;
+  if (host.streaming || host.ingesting) return;
+
+  const focus = meta.mastery?.blindspots.length
+    ? `（重点讲清：${meta.mastery.blindspots.join("；")}）`
+    : "";
+  host.beginTask();
+  try {
+    host.store.append(session.id, {
+      role: "user",
+      content: `explain：请直接讲解《${meta.title}》${focus}`,
+    });
+    const answer = await host.runScoped(
+      session,
+      buildExplainPrompt(meta.title, body, message.explore?.mastery),
+    );
+    if (message.explore) {
+      message.explore.rounds.push({
+        kind: "explain",
+        at: Date.now(),
+        questions: [],
+        answers: [],
+        ai: answer,
+      });
+    }
+    void host.saveSessions();
+  } finally {
+    host.endTask();
+    host.renderMessages();
+  }
+  if (options.commit) await autoWriteExploreRounds(host, message, "讲解");
+}
 
 /** 把尚未写回的轮次追加到短篇末尾（保留已有复盘段）；返回本次写回轮次数 */
 export async function writePendingExploreRounds(

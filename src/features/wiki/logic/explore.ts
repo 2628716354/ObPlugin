@@ -4,8 +4,13 @@
  * 这里不依赖 obsidian / DOM，单测可直接跑；Vault 读写在 ui/wiki-service.ts。
  * 闭环：生成短篇 → ask 提问 → grill me 拷打 → 把问答复盘追加回短篇。
  */
-import type { ExploreMeta, ExploreRound, PendingExploreGrill } from "../llm/types";
-import { stringArray } from "../../../core/array";
+import type {
+  ExploreMastery,
+  ExploreMeta,
+  ExploreRound,
+  PendingExploreGrill,
+} from "../llm/types";
+import { stringArray, uniqueStrings } from "../../../core/array";
 import { splitFrontmatter } from "../../../core/frontmatter";
 import { isRecord } from "../../../core/object";
 import { hasParentSegment, slugifyTitle } from "./paths";
@@ -23,6 +28,21 @@ export const EXPLORE_PROPERTY = "obplugin-explore";
 
 /** 短篇正文送进提示词的最大字符数，避免长文挤占预算 */
 const ESSAY_MAX_CHARS = 8000;
+/** 掌握档案里盲点 / 已掌握要点的上限，避免提示词越滚越大 */
+export const MAX_MASTERY_POINTS = 5;
+/** 持续累积的已掌握要点上限 */
+const MAX_COVERED_POINTS = 8;
+/** 掌握等级上限（5 = 能讲给别人 / 处理边界） */
+export const MAX_MASTERY_LEVEL = 5;
+
+const MASTERY_LEVEL_LABELS = [
+  "未测 / 完全不会",
+  "听过术语",
+  "能跟着理解",
+  "大部分答对",
+  "独立掌握",
+  "能讲给别人 / 处理边界",
+] as const;
 
 export interface ExploreEssay {
   /** 一级标题（已去掉 Markdown 的 `# `） */
@@ -158,7 +178,7 @@ export function parseExploreEssay(raw: string, fallbackTopic: string): ExploreEs
 export function renderExploreChatEntry(meta: Pick<ExploreMeta, "path" | "title">): string {
   return [
     `📄 短篇已写入 [[${meta.path}|${meta.title}]]，正文已在主窗口打开。`,
-    "右键本条消息可 ask 提问 / grill me 拷打 / 写回短篇。",
+    "右键本条消息可 ask 提问 / grill me 拷打 / explain 直接讲解 / 写回短篇。",
   ].join("\n");
 }
 
@@ -229,29 +249,84 @@ export function buildAskPrompt(title: string, body: string, questions: string[])
   ].join("\n");
 }
 
-export function buildGrillPrompt(title: string, body: string): string {
+/** 等级数字 → 中文档位，提示词与总结共用 */
+export function masteryLevelLabel(level: number): string {
+  const safe = Math.max(0, Math.min(MAX_MASTERY_LEVEL, Math.round(level)));
+  return MASTERY_LEVEL_LABELS[safe];
+}
+
+/** 出题 / 讲解提示词里的掌握档案块 */
+function formatMasteryProfile(mastery: ExploreMastery): string[] {
   return [
+    "【读者掌握档案】",
+    `- 当前等级：Lv.${mastery.level}/${MAX_MASTERY_LEVEL}（${masteryLevelLabel(mastery.level)}）`,
+    `- 待复测盲点：${mastery.blindspots.length > 0 ? mastery.blindspots.join("；") : "暂无"}`,
+    `- 已掌握要点：${mastery.covered.length > 0 ? mastery.covered.join("；") : "暂无"}`,
+  ];
+}
+
+/** 点评后在对话 / 复盘段里展示的一行掌握度摘要 */
+export function formatMasterySummary(mastery: ExploreMastery): string {
+  const score =
+    mastery.total > 0
+      ? `${mastery.passed}/${mastery.total} 题通过`
+      : "尚未测验";
+  const base = `**掌握度**：Lv.${mastery.level}/${MAX_MASTERY_LEVEL}（${score}）`;
+  const blind =
+    mastery.blindspots.length > 0 ? ` · 待复测：${mastery.blindspots.join("；")}` : "";
+  return `${base}${blind}`;
+}
+
+export function buildGrillPrompt(title: string, body: string, mastery?: ExploreMastery): string {
+  const lines = [
     "你是一位严格的考官。根据下面的短篇，出不超过 3 道题，检查读者是否真的理解了。",
     "",
-    "要求：题目要抓关键概念和容易误解的地方，不要问文中直接照抄的定义；",
-    "不要给出答案或提示；每题一行，用 `1. ` `2. ` `3. ` 编号，只输出题目本身。",
-    "",
-    `【短篇】${title}`,
-    "",
-    clipBody(body),
-  ].join("\n");
+    "出题要求：",
+    "- 题目要抓关键概念和容易误解的地方，不要问文中直接照抄的定义，也不要出纯记忆题；",
+    "- 优先从这几类题型里挑：预测结果、解释原因、找漏洞（看似合理但错误的说法的漏洞）、迁移到新场景、连接两个概念；",
+    "- 先想好标准答案再定题，确保每题都能依据短篇判定对错；最多 3 题，由易到难；",
+    "- 不要给出答案或提示；每题一行，用 `1. ` `2. ` `3. ` 编号，只输出题目本身。",
+  ];
+  if (mastery) {
+    lines.push("", ...formatMasteryProfile(mastery));
+    if (mastery.blindspots.length > 0) {
+      lines.push("- 优先复测待复测盲点：至少 1 题检验是否真的补上，但不要原样重复旧题；");
+    } else {
+      lines.push("- 上次没有明显盲点：这次提高难度，出迁移、找漏洞或连接概念的综合题；");
+    }
+    if (mastery.covered.length > 0) {
+      lines.push("- 已掌握要点可用于迁移 / 综合题，不要重复考同一基础定义。");
+    }
+  }
+  lines.push("", `【短篇】${title}`, "", clipBody(body));
+  return lines.join("\n");
 }
 
 export function buildGrillEvaluatePrompt(
   title: string,
   body: string,
   qa: ExploreQA[],
+  mastery?: ExploreMastery,
 ): string {
-  return [
+  const lines = [
     "你是一位严格的考官。请根据短篇逐题点评读者的作答。",
     "",
-    "要求：最多 3 条，按题号；每条先给「通过 / 有遗漏 / 未掌握」的判断，再用一句话指出具体遗漏或纠正误解；",
-    "最后用不超过 30 字给出总体建议；不要把标准答案整段抄出来。",
+    "判级规则（严格执行）：",
+    "- 只有完整答出关键要点、逻辑正确才判「通过」；半对、含糊、只复述术语或者说了结论却讲不出原因，都不算通过；",
+    "- 方向对但漏掉关键一环判「有遗漏」；答错核心概念、空白或答非所问判「未掌握」；",
+    "- 不要奉承，不要替读者补全他没说出的理解，也不要把标准答案整段抄出来；",
+    "- 每题先用一句话指出具体遗漏、误解或答对之处，再给一个更窄的追问（只问一个问题，不附答案）；答对时可以反问「如果……还成立吗？」施压；",
+    "- 最后用不超过 30 字给出下一步建议。",
+  ];
+  if (mastery) {
+    lines.push(
+      "",
+      `【上次掌握档案】Lv.${mastery.level}/${MAX_MASTERY_LEVEL}（${masteryLevelLabel(mastery.level)}）`,
+      `- 待复测盲点：${mastery.blindspots.length > 0 ? mastery.blindspots.join("；") : "暂无"}`,
+      `- 已掌握要点：${mastery.covered.length > 0 ? mastery.covered.join("；") : "暂无"}`,
+    );
+  }
+  lines.push(
     "",
     `【短篇】${title}`,
     "",
@@ -261,7 +336,256 @@ export function buildGrillEvaluatePrompt(
     ...qa.map(
       (item, index) => `${index + 1}. 问：${item.question}\n   答：${item.answer || "（未作答）"}`,
     ),
-  ].join("\n");
+    "",
+    "输出格式（严格按此，最多 3 条，按题号）：",
+    "1. 通过｜有遗漏｜未掌握：<具体点评>",
+    "【掌握度】通过=<通过题数> 总数=<总题数> 已掌握=<要点；要点> 待复测=<盲点；盲点>",
+    "（「已掌握」「待复测」用分号分隔、各不超过 5 条；没有写「无」）",
+  );
+  return lines.join("\n");
+}
+
+/** 逃生口：跳过考试，直接针对掌握档案里的盲点讲透 */
+export function buildExplainPrompt(title: string, body: string, mastery?: ExploreMastery): string {
+  const lines = [
+    "你是一位耐心的老师。读者刚读完下面的探索短篇，请直接、清楚地讲解，不要再出题考他。",
+    "",
+    "讲解要求：",
+    "- 先一句话说明这篇短篇最核心的一个概念；",
+    "- 待复测盲点要逐一讲透：是什么、为什么、常见误解是什么，各配一个具体例子；",
+    "- 已掌握的部分一句话带过，不要整篇复述原文；",
+    "- 篇幅 300~600 字，分点讲，用日常语言；",
+    "- 最后用一句话告诉读者怎么用自己的话复述或验证是否真的懂了。",
+  ];
+  if (mastery) {
+    lines.push("", ...formatMasteryProfile(mastery));
+    if (mastery.blindspots.length === 0) {
+      lines.push("- 还没有明显盲点：挑短篇里最重要、最容易误解的 2~3 个点讲透。");
+    }
+  }
+  lines.push("", `【短篇】${title}`, "", clipBody(body));
+  return lines.join("\n");
+}
+
+/** 单题判词；unknown = 模型没按格式给出判断 */
+export type GrillVerdict = "pass" | "partial" | "fail" | "unknown";
+
+export interface GrillEvaluation {
+  /** 给读者看的点评正文（已去掉【掌握度】机器行） */
+  feedback: string;
+  passed: number;
+  total: number;
+  verdicts: GrillVerdict[];
+  covered: string[];
+  /** undefined = 模型没写待复测也推不出来，更新时保留旧盲点 */
+  blindspots?: string[];
+  /** 是否给出了可用的判级信号（判词行或【掌握度】块） */
+  recognized: boolean;
+}
+
+const VERDICT_BY_LABEL: Record<string, GrillVerdict> = {
+  通过: "pass",
+  有遗漏: "partial",
+  未掌握: "fail",
+};
+
+/** 分号 / 顿号分隔的要点清单：去掉「无」、去重、截断 */
+function parseMasteryPoints(text: string, limit: number): string[] {
+  const raw = text
+    .trim()
+    .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』]+$/g, "");
+  if (!raw || /^(无|没有|暂无|none|n\/a|-|—|–)$/i.test(raw)) return [];
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(/[；;、]/)) {
+    const item = part
+      .trim()
+      .replace(/^[-*·•]\s*/, "")
+      .replace(/[。；;、]+$/, "")
+      .slice(0, 80);
+    if (!item || seen.has(item)) continue;
+    seen.add(item);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+function parseCount(value: string | undefined): number | undefined {
+  if (!value) return undefined;
+  const match = value.match(/\d+/);
+  if (!match) return undefined;
+  const count = Number(match[0]);
+  return Number.isFinite(count) ? count : undefined;
+}
+
+/**
+ * 解析模型 grill 点评：逐题判词 + 末尾 `【掌握度】…` 机器行。
+ * 机器行不展示给读者，由调用方替换成 `formatMasterySummary()`。
+ */
+export function parseGrillEvaluation(raw: string, qa: ExploreQA[]): GrillEvaluation {
+  const feedbackLines: string[] = [];
+  const verdicts: GrillVerdict[] = [];
+  let blockBody: string | null = null;
+  for (const line of raw.split(/\r?\n/)) {
+    const block = line.match(/^\s*【\s*掌握(?:度|情况)\s*】\s*(.*)$/);
+    if (block) {
+      blockBody = block[1] ?? "";
+      continue;
+    }
+    feedbackLines.push(line);
+    const plain = line.replace(/\*\*/g, "").trim();
+    const verdict = plain.match(
+      /^(\d+)\s*[.、)]\s*(?:(?:判断|点评)\s*[：:]\s*)?(通过|有遗漏|未掌握)(?:[：:，,、.\-—]\s*|\s+)?(.*)$/,
+    );
+    if (verdict && verdicts.length < MAX_EXPLORE_QUESTIONS) {
+      verdicts.push(VERDICT_BY_LABEL[verdict[2]] ?? "unknown");
+    }
+  }
+
+  let blockPassed: number | undefined;
+  let blockTotal: number | undefined;
+  let blockCovered: string[] | undefined;
+  let blockBlindspots: string[] | undefined;
+  if (blockBody !== null) {
+    const positions: { key: string; start: number; end: number }[] = [];
+    const keyRe = /(通过|总数|已掌握|待复测)\s*[=＝:：]\s*/g;
+    let match: RegExpExecArray | null;
+    while ((match = keyRe.exec(blockBody))) {
+      positions.push({ key: match[1], start: match.index, end: keyRe.lastIndex });
+    }
+    const values: Record<string, string> = {};
+    positions.forEach((pos, index) => {
+      const next = positions[index + 1]?.start ?? blockBody.length;
+      values[pos.key] = blockBody.slice(pos.end, next).trim();
+    });
+    blockPassed = parseCount(values["通过"]);
+    blockTotal = parseCount(values["总数"]);
+    if ("已掌握" in values) blockCovered = parseMasteryPoints(values["已掌握"], MAX_MASTERY_POINTS);
+    if ("待复测" in values) blockBlindspots = parseMasteryPoints(values["待复测"], MAX_MASTERY_POINTS);
+  }
+
+  const qaTotal = Math.max(0, Math.min(MAX_EXPLORE_QUESTIONS, qa.length));
+  const total =
+    qaTotal > 0
+      ? qaTotal
+      : Math.max(0, Math.min(MAX_EXPLORE_QUESTIONS, blockTotal ?? verdicts.length));
+  const verdictPassed = verdicts.filter((item) => item === "pass").length;
+  const passed = Math.max(0, Math.min(total, blockPassed ?? verdictPassed));
+
+  let blindspots = blockBlindspots;
+  if (blindspots === undefined && verdicts.length > 0) {
+    const derived: string[] = [];
+    const count = Math.min(qa.length, verdicts.length);
+    for (let index = 0; index < count; index += 1) {
+      if (verdicts[index] === "pass") continue;
+      const question = qa[index]?.question.trim().slice(0, 80);
+      if (question) derived.push(question);
+    }
+    // 全对时不给盲点信号，保留旧档案里的盲点（可能只是这轮没考到）
+    if (derived.length > 0) blindspots = derived.slice(0, MAX_MASTERY_POINTS);
+  }
+
+  return {
+    feedback: feedbackLines.join("\n").trim(),
+    passed,
+    total,
+    verdicts,
+    covered: blockCovered ?? [],
+    ...(blindspots !== undefined ? { blindspots } : {}),
+    recognized: blockBody !== null || verdicts.length > 0,
+  };
+}
+
+/** 由通过比例推等级：全对才到 4，连续全对（上次已 4+）才升 5；半对不算对 */
+export function deriveMasteryLevel(
+  passed: number,
+  total: number,
+  answered: number,
+  previousLevel = 0,
+): number {
+  const previous = Math.max(0, Math.min(MAX_MASTERY_LEVEL, Math.round(previousLevel)));
+  if (total <= 0 || answered <= 0) return previous;
+  const correct = Math.max(0, Math.min(total, Math.round(passed)));
+  if (correct === total) return previous >= 4 ? MAX_MASTERY_LEVEL : 4;
+  const ratio = correct / total;
+  if (ratio >= 2 / 3) return 3;
+  if (ratio >= 1 / 3) return 2;
+  return 1;
+}
+
+/** 新要点在前合并去重，保留上限 */
+function mergeMasteryPoints(previous: string[], next: string[], limit: number): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of [...next, ...previous]) {
+    const value = item.trim().slice(0, 80);
+    if (!value || seen.has(value)) continue;
+    seen.add(value);
+    result.push(value);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
+/** 一轮 grill 结束后合并掌握档案：等级按证据重算，盲点替换、已掌握累积 */
+export function updateExploreMastery(
+  previous: ExploreMastery | undefined,
+  evaluation: GrillEvaluation,
+  answers: string[],
+  at: number,
+): ExploreMastery {
+  const total = Math.max(0, Math.min(MAX_EXPLORE_QUESTIONS, Math.round(evaluation.total)));
+  const passed = Math.max(0, Math.min(total, Math.round(evaluation.passed)));
+  const answered = answers
+    .slice(0, total > 0 ? total : answers.length)
+    .filter((item) => item.trim().length > 0).length;
+  const level = deriveMasteryLevel(passed, total, answered, previous?.level ?? 0);
+  const blindspots = (evaluation.blindspots ?? previous?.blindspots ?? []).slice(
+    0,
+    MAX_MASTERY_POINTS,
+  );
+  const covered = mergeMasteryPoints(previous?.covered ?? [], evaluation.covered, MAX_COVERED_POINTS);
+  return {
+    level,
+    passed,
+    total,
+    blindspots,
+    covered,
+    updatedAt: at,
+  };
+}
+
+/** 校验持久化的掌握档案；字段坏了整块丢掉，不拖垮元数据 */
+export function normalizeExploreMastery(value: unknown): ExploreMastery | undefined {
+  if (!isRecord(value)) return undefined;
+  if (typeof value.level !== "number" || !Number.isFinite(value.level)) return undefined;
+  const level = Math.max(0, Math.min(MAX_MASTERY_LEVEL, Math.round(value.level)));
+  const total =
+    typeof value.total === "number" && Number.isFinite(value.total)
+      ? Math.max(0, Math.min(MAX_EXPLORE_QUESTIONS, Math.round(value.total)))
+      : 0;
+  const passed =
+    typeof value.passed === "number" && Number.isFinite(value.passed)
+      ? Math.max(0, Math.min(total, Math.round(value.passed)))
+      : 0;
+  const cleanPoints = (input: unknown, limit: number): string[] =>
+    uniqueStrings(
+      stringArray(input)
+        .map((item) => item.trim().slice(0, 80))
+        .filter(Boolean),
+    ).slice(0, limit);
+  return {
+    level,
+    passed,
+    total,
+    blindspots: cleanPoints(value.blindspots, MAX_MASTERY_POINTS),
+    covered: cleanPoints(value.covered, MAX_COVERED_POINTS),
+    updatedAt:
+      typeof value.updatedAt === "number" && Number.isFinite(value.updatedAt)
+        ? value.updatedAt
+        : 0,
+  };
 }
 
 /**
@@ -286,17 +610,21 @@ export function parseQuestions(raw: string, limit = MAX_EXPLORE_QUESTIONS): stri
 
 /** 单轮复盘块；index 从 0 开始，用于跨多次写回保持「第 N 轮」连续 */
 function renderExploreRound(round: ExploreRound, index: number): string {
-  const label = round.kind === "ask" ? "提问" : "拷打";
-  const lines = [`### 第 ${index + 1} 轮 · ${label}`, ""];
-  for (const question of round.questions) lines.push(`- 问：${question}`);
-  if (round.answers.length > 0) {
-    lines.push("", "**我的作答**", "");
-    round.answers.forEach((answer, i) => {
-      lines.push(`${i + 1}. ${answer || "（未作答）"}`);
-    });
+  const label = round.kind === "ask" ? "提问" : round.kind === "grill" ? "拷打" : "讲解";
+  const aiLabel = round.kind === "ask" ? "解答" : round.kind === "grill" ? "点评" : "讲解";
+  const lines = [`### 第 ${index + 1} 轮 · ${label}`];
+  if (round.questions.length > 0) {
+    lines.push("");
+    for (const question of round.questions) lines.push(`- 问：${question}`);
+    if (round.answers.length > 0) {
+      lines.push("", "**我的作答**", "");
+      round.answers.forEach((answer, i) => {
+        lines.push(`${i + 1}. ${answer || "（未作答）"}`);
+      });
+    }
   }
   if (round.ai.trim()) {
-    lines.push("", `**AI ${round.kind === "ask" ? "解答" : "点评"}**`, "", round.ai.trim());
+    lines.push("", `**AI ${aiLabel}**`, "", round.ai.trim());
   }
   return lines.join("\n").trimEnd();
 }
@@ -366,7 +694,7 @@ export function normalizeExploreMeta(value: unknown): ExploreMeta | null {
     for (const item of data.rounds.slice(0, 50)) {
       if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
       const round = item as Record<string, unknown>;
-      if (round.kind !== "ask" && round.kind !== "grill") continue;
+      if (round.kind !== "ask" && round.kind !== "grill" && round.kind !== "explain") continue;
       rounds.push({
         kind: round.kind,
         at: typeof round.at === "number" && Number.isFinite(round.at) ? round.at : 0,
@@ -396,12 +724,22 @@ export function normalizeExploreMeta(value: unknown): ExploreMeta | null {
       };
     }
   }
+  const mastery = normalizeExploreMastery(data.mastery);
   return {
     path: data.path,
     title: data.title,
     rounds,
     written,
     ...(pendingGrill ? { pendingGrill } : {}),
+    ...(mastery ? { mastery } : {}),
+  };
+}
+
+function cloneMastery(mastery: ExploreMastery): ExploreMastery {
+  return {
+    ...mastery,
+    blindspots: [...mastery.blindspots],
+    covered: [...mastery.covered],
   };
 }
 
@@ -425,5 +763,6 @@ export function cloneExploreMeta(meta: ExploreMeta): ExploreMeta {
           },
         }
       : {}),
+    ...(meta.mastery ? { mastery: cloneMastery(meta.mastery) } : {}),
   };
 }
