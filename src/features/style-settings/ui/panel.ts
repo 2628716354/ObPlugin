@@ -22,7 +22,8 @@ import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
 
-import { Setting, bindDropdownMouseFocus } from "../../../core/ui/setting";
+import { Dropdown } from "../../../core/ui/dropdown";
+import { Setting } from "../../../core/ui/setting";
 export interface PanelHost {
   store: StyleSettingsStore;
   app: import("obsidian").App;
@@ -343,15 +344,14 @@ export class StyleSettingsPanel {
     // 「配置列数」与「管理配色方案」是两件事，各占一行，不挤在同一行。
     const row = body.createDiv({ cls: "obplugin-manage-row obplugin-manage-columns-row" });
     row.createSpan({ cls: "obplugin-manage-label", text: "配置列数" });
-    const select = row.createEl("select", { cls: "obplugin-manage-select" });
-    bindDropdownMouseFocus(select);
+    const select = new Dropdown(row);
+    select.containerEl.classList.add("obplugin-manage-select");
     for (const count of [1, 2, 3, 4]) {
-      const option = select.createEl("option", { text: `${count} 列` });
-      option.value = String(count);
+      select.addOption(String(count), `${count} 列`);
     }
-    select.value = String(columns);
-    select.addEventListener("change", () => {
-      this.host.setGridColumns(Number(select.value));
+    select.setValue(String(columns));
+    select.onChange((value) => {
+      this.host.setGridColumns(Number(value));
     });
 
     // 说明直接写在左侧，不再挂悬浮提示；形式与下面「整体配色选择 → 下拉」一致

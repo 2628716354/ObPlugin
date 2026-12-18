@@ -10,7 +10,7 @@ import { clampLlmNumbers } from "../../../core/settings/llm-fields";
 import { addConfirmButtons } from "../../../core/ui/modal-actions";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
-import { bindDropdownMouseFocus } from "../../../core/ui/setting";
+import { Dropdown } from "../../../core/ui/dropdown";
 import { Modal } from "../../../core/ui/modal";
 import { Notice } from "../../../core/ui/notice";
 export class AdvancedSettingsModal extends Modal {
@@ -51,8 +51,8 @@ export class AdvancedSettingsModal extends Modal {
     model.setAttribute("list", "obplugin-model-options");
 
     // 切换协议时自动带出该协议已保存的地址与模型，减少手填
-    protocol.addEventListener("change", () => {
-      const next = protocol.value === "anthropic" ? llm.anthropic : llm.openai;
+    protocol.onChange((value) => {
+      const next = value === "anthropic" ? llm.anthropic : llm.openai;
       baseUrl.value = next.baseUrl;
       model.value = next.model;
     });
@@ -76,7 +76,7 @@ export class AdvancedSettingsModal extends Modal {
       confirmText: "保存",
       onConfirm: () => {
         void this.save({
-          protocol: protocol.value === "anthropic" ? "anthropic" : "openai",
+          protocol: protocol.getValue() === "anthropic" ? "anthropic" : "openai",
           baseUrl: baseUrl.value,
           model: model.value,
           temperature: temperature.value,
@@ -161,14 +161,13 @@ function addSelect(
   label: string,
   options: [string, string][],
   value: string,
-): HTMLSelectElement {
+): Dropdown {
   const field = fieldShell(parent, label);
-  const select = field.createEl("select", { cls: "dropdown" });
-  bindDropdownMouseFocus(select);
+  const select = new Dropdown(field);
   for (const [optionValue, text] of options) {
-    select.createEl("option", { value: optionValue, text });
+    select.addOption(optionValue, text);
   }
-  select.value = value;
+  select.setValue(value);
   return select;
 }
 

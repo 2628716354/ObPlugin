@@ -172,6 +172,8 @@ export class Modal {
     if (!isTopmostModal(this.containerEl)) return;
     if (event.key === "Escape") {
       if (!this.closeOnEscape) return;
+      // 弹窗里展开着自研下拉时，Esc 先收起下拉，不关闭弹窗
+      if (this.modalEl.querySelector(".obplugin-select.is-open")) return;
       event.preventDefault();
       event.stopPropagation();
       this.close();

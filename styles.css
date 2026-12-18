@@ -1072,6 +1072,110 @@ body.obplugin-modal-open {
   box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
 }
 
+/* 自研下拉组件（替代原生 select）：收起态按钮复用宿主 `.dropdown` 外观，
+   展开层挂在 body 上由插件自己绘制，彻底避开原生弹层的闪烁。 */
+.obplugin-select {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* 设置行里和输入框一样占满剩余宽度（还原按钮另占一格） */
+.obplugin-control-row > .obplugin-select {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+.obplugin-select.is-disabled {
+  opacity: 0.5;
+}
+.obplugin-select-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: start;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.obplugin-select-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.obplugin-select-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
+}
+.obplugin-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obplugin-select-menu {
+  position: fixed;
+  z-index: var(--layer-menu, 65);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.obplugin-select-item {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-s);
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  line-height: 1.4;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.obplugin-select-item:hover,
+.obplugin-select-item.is-active {
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
+}
+.obplugin-select-item.is-selected {
+  color: var(--text-accent);
+  font-weight: var(--font-medium);
+}
+.obplugin-select-item.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.obplugin-select-divider {
+  padding: 4px 10px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
 .obplugin-capability-modal {
   width: min(640px, 92vw);

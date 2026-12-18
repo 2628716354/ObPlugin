@@ -145,10 +145,7 @@ function wireSelect(
     if (typeof option === "string") {
       dropdown.addOption(option, option);
     } else if (isDividerOption(option)) {
-      dropdown.selectEl.createEl("option", {
-        text: option.label,
-        attr: { disabled: "true" },
-      });
+      dropdown.addDivider(option.label);
     } else {
       dropdown.addOption(option.value, option.label);
     }

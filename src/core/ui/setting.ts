@@ -8,24 +8,14 @@
  */
 import { attachTooltip } from "./tooltip";
 import { ButtonComponent } from "./form";
+import { Dropdown, type DropdownComponent } from "./dropdown";
+
+export type { DropdownComponent } from "./dropdown";
 
 function create(doc: Document, tag: string, className: string): HTMLElement {
   const el = doc.createElement(tag);
   el.className = className;
   return el;
-}
-
-/**
- * 复刻宿主 DropdownComponent 的鼠标焦点处理：按下时打上 `mouse-focus`，
- * 失焦时摘掉。宿主 app.css 用 `.dropdown.mouse-focus:focus-visible` 压掉
- * 点击瞬间的 3px 焦点环，否则原生 select 会先闪一下光圈再展开选项。
- * 同时监听 `pointerdown`（比 mousedown 更早），快速点击时也能在聚焦前打上类。
- */
-export function bindDropdownMouseFocus(selectEl: HTMLSelectElement): void {
-  const markMouseFocus = (): void => selectEl.classList.add("mouse-focus");
-  selectEl.addEventListener("pointerdown", markMouseFocus);
-  selectEl.addEventListener("mousedown", markMouseFocus);
-  selectEl.addEventListener("blur", () => selectEl.classList.remove("mouse-focus"));
 }
 
 export interface ToggleComponent {
@@ -34,16 +24,6 @@ export interface ToggleComponent {
   getValue(): boolean;
   onChange(cb: (value: boolean) => void): ToggleComponent;
   setDisabled(disabled: boolean): ToggleComponent;
-}
-
-export interface DropdownComponent {
-  selectEl: HTMLSelectElement;
-  addOption(value: string, label: string): DropdownComponent;
-  addOptions(options: Record<string, string>): DropdownComponent;
-  setValue(value: string): DropdownComponent;
-  getValue(): string;
-  onChange(cb: (value: string) => void): DropdownComponent;
-  setDisabled(disabled: boolean): DropdownComponent;
 }
 
 export interface TextComponent {
@@ -142,37 +122,7 @@ export class Setting {
   }
 
   addDropdown(cb: (component: DropdownComponent) => any): this {
-    const selectEl = this.settingEl.ownerDocument.createElement("select");
-    selectEl.className = "dropdown";
-    bindDropdownMouseFocus(selectEl);
-    this.controlEl.appendChild(selectEl);
-    const component: DropdownComponent = {
-      selectEl,
-      addOption(value, label) {
-        const option = selectEl.ownerDocument.createElement("option");
-        option.value = value;
-        option.textContent = label;
-        selectEl.appendChild(option);
-        return component;
-      },
-      addOptions(options) {
-        for (const [value, label] of Object.entries(options)) component.addOption(value, label);
-        return component;
-      },
-      setValue(value) {
-        selectEl.value = value;
-        return component;
-      },
-      getValue: () => selectEl.value,
-      onChange(callback) {
-        selectEl.addEventListener("change", () => callback(selectEl.value));
-        return component;
-      },
-      setDisabled(disabled) {
-        selectEl.disabled = disabled;
-        return component;
-      },
-    };
+    const component = new Dropdown(this.controlEl);
     cb(component);
     return this;
   }

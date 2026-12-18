@@ -12,7 +12,7 @@
 import { ItemView, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
-import { bindDropdownMouseFocus } from "../../../core/ui/setting";
+import { Dropdown } from "../../../core/ui/dropdown";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { writeClipboardText } from "../../../core/ui/clipboard";
 import { confirmAction } from "../../../core/ui/confirm-modal";
@@ -158,7 +158,7 @@ export class LlmChatView extends ItemView {
   /** 消息区渲染（增量重绘 / 状态行 / 流式节点 / 滚动跟随） */
   private readonly renderer: ChatRenderer;
 
-  private sessionSelect: HTMLSelectElement | null = null;
+  private sessionSelect: Dropdown | null = null;
   private composerEl: HTMLTextAreaElement | null = null;
   private contextEl: HTMLElement | null = null;
   private sendButton: HTMLButtonElement | null = null;
@@ -263,10 +263,10 @@ export class LlmChatView extends ItemView {
     const root = this.contentEl.createDiv({ cls: "obplugin-root obplugin-chat" });
 
     const toolbar = root.createDiv({ cls: "obplugin-chat-toolbar" });
-    this.sessionSelect = toolbar.createEl("select", { cls: "dropdown obplugin-chat-sessions" });
-    bindDropdownMouseFocus(this.sessionSelect);
-    this.sessionSelect.addEventListener("change", () => {
-      this.store.setActive(this.sessionSelect?.value ?? "");
+    this.sessionSelect = new Dropdown(toolbar);
+    this.sessionSelect.containerEl.classList.add("obplugin-chat-sessions");
+    this.sessionSelect.onChange((value) => {
+      this.store.setActive(value);
       this.clearPending();
       this.renderAll();
       void this.saveSessions();
@@ -655,21 +655,18 @@ export class LlmChatView extends ItemView {
     const select = this.sessionSelect;
     if (!select) return;
 
-    select.empty();
+    select.clearOptions();
     const sessions = this.store.list();
     if (sessions.length === 0) {
-      const option = select.createEl("option", { text: "（无会话）" });
-      option.value = "";
-      select.disabled = true;
+      select.addOption("", "（无会话）");
+      select.setValue("");
+      select.setDisabled(true);
       return;
     }
 
-    select.disabled = false;
-    for (const session of sessions) {
-      const option = select.createEl("option", { text: session.title });
-      option.value = session.id;
-    }
-    select.value = this.store.active()?.id ?? "";
+    select.setDisabled(false);
+    for (const session of sessions) select.addOption(session.id, session.title);
+    select.setValue(this.store.active()?.id ?? "");
   }
 
   // ---------- 消息区渲染（实现见 chat-render.ts） ----------
