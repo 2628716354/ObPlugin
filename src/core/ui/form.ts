@@ -20,7 +20,6 @@ export class ButtonComponent {
     const doc = parent.ownerDocument;
     this.buttonEl = doc.createElement("button");
     this.buttonEl.type = "button";
-    this.buttonEl.className = "obplugin-btn";
     if (options.attach !== false) parent.appendChild(this.buttonEl);
   }
 
@@ -61,7 +60,6 @@ export class TextAreaComponent {
   constructor(parent: HTMLElement) {
     const doc = parent.ownerDocument;
     this.inputEl = doc.createElement("textarea");
-    this.inputEl.className = "obplugin-textarea";
     parent.appendChild(this.inputEl);
   }
 

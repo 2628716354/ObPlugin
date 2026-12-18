@@ -854,6 +854,8 @@ body.obplugin-modal-open {
   width: min(560px, calc(100vw - 32px));
   max-height: 85vh;
   box-sizing: border-box;
+  /* 覆盖宿主 `.modal { padding: 16px }`：内边距由 header / content 自己控制 */
+  padding: 0;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-l);
   background-color: var(--background-primary);
@@ -877,9 +879,10 @@ body.obplugin-modal-open {
 .obplugin-modal-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: var(--font-ui-large);
-  font-weight: 650;
-  line-height: 1.35;
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+  line-height: var(--line-height-tight);
+  text-align: start;
 }
 
 .obplugin-modal .obplugin-modal-close {
@@ -915,35 +918,9 @@ body.obplugin-modal-open {
   overflow-y: auto;
 }
 
-.obplugin-notice-container {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: var(--layer-notice, 60);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: min(420px, calc(100vw - 32px));
-  pointer-events: none;
-}
-
-.obplugin-notice {
-  pointer-events: auto;
-  padding: 10px 14px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
-  background-color: var(--background-secondary);
-  color: var(--text-normal);
-  box-shadow: var(--shadow-s);
-  font-size: var(--font-ui-small);
-  line-height: 1.5;
-  cursor: pointer;
-  word-break: break-word;
-}
-
-.obplugin-notice-message {
-  white-space: pre-wrap;
-}
+/* 轻提示沿用宿主 `.notice-container` / `.notice` 类名：
+   位置、尺寸、圆角取 app.css，配色（Blue Topaz 按序号粉 / 黄 / 绿 / 红）取主题，
+   不在这里覆盖，保持与改造前完全一致 */
 
 .obplugin-suggest-modal .obplugin-modal-content {
   display: flex;
@@ -1077,52 +1054,9 @@ body.obplugin-modal-open {
   background-color: var(--background-modifier-border);
 }
 
-.obplugin-setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--size-4-2);
-  padding: 6px 0;
-}
-
-.obplugin-setting .setting-item-info {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.obplugin-setting .setting-item-name {
-  font-size: var(--font-ui-small);
-}
-
-.obplugin-setting .setting-item-description {
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-setting .setting-item-description:empty {
-  display: none;
-}
-
-.obplugin-setting .setting-item-control {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-}
-
-.obplugin-toggle {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--interactive-accent);
-}
-
-.obplugin-slider-input {
-  accent-color: var(--interactive-accent);
-}
-
-.obplugin-btn {
-  cursor: pointer;
-}
+/* 设置行沿用宿主 `.setting-item` 结构（含 `modal` 类名下的宿主 / 主题规则）；
+   toggle 用 `.checkbox-container`，输入框 / 下拉 / 滑块 / 按钮同样不加插件专属类，
+   保持与改造前 Obsidian Setting 完全一致的外观 */
 
 /* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
 .obplugin-capability-modal {

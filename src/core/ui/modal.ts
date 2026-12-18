@@ -72,7 +72,9 @@ export class Modal {
     this.backdropEl.className = "obplugin-modal-backdrop";
 
     this.modalEl = doc.createElement("div");
-    this.modalEl.className = "obplugin-modal";
+    // 保留 `modal` 类名作为宿主 / 主题兼容钩子（如 `.modal:not(.mod-settings) .setting-item`、
+    // `.modal .checkbox-container`、`.modal button:hover`），布局与外观仍由 `.obplugin-modal` 控制
+    this.modalEl.className = "modal obplugin-modal";
     this.modalEl.setAttribute("role", "dialog");
     this.modalEl.setAttribute("aria-modal", "true");
     this.modalEl.tabIndex = -1;

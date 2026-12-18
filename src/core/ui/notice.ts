@@ -19,7 +19,9 @@ function ensureContainer(doc: Document): HTMLElement {
   const existing = containers.get(doc);
   if (existing && existing.isConnected) return existing;
   const container = doc.createElement("div");
-  container.className = "obplugin-notice-container";
+  // 沿用 Obsidian 的 notice 类名：app.css 的尺寸 / 位置与主题的配色（Blue Topaz
+  // 会给不同序号的通知上粉 / 黄 / 绿 / 红）继续生效，行为和以前完全一致
+  container.className = "notice-container";
   doc.body.appendChild(container);
   containers.set(doc, container);
   return container;
@@ -27,7 +29,6 @@ function ensureContainer(doc: Document): HTMLElement {
 
 export class Notice {
   readonly noticeEl: HTMLElement | null = null;
-  private messageEl: HTMLElement | null = null;
   private timer: number | null = null;
   private duration: number;
 
@@ -38,22 +39,18 @@ export class Notice {
 
     const container = ensureContainer(doc);
     const el = doc.createElement("div");
-    el.className = "obplugin-notice";
+    el.className = "notice";
     el.setAttribute("role", "status");
-    const text = doc.createElement("div");
-    text.className = "obplugin-notice-message";
-    text.textContent = message;
-    el.appendChild(text);
+    el.textContent = message;
     el.addEventListener("click", () => this.hide());
     container.appendChild(el);
 
     this.noticeEl = el;
-    this.messageEl = text;
     this.schedule();
   }
 
   setMessage(message: string): void {
-    if (this.messageEl) this.messageEl.textContent = message;
+    if (this.noticeEl) this.noticeEl.textContent = message;
   }
 
   hide(): void {

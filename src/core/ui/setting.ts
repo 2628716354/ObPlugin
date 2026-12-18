@@ -7,7 +7,7 @@
  * 完全由插件控制。
  */
 import { attachTooltip } from "./tooltip";
-import { ButtonComponent, type ButtonComponentOptions } from "./form";
+import { ButtonComponent } from "./form";
 
 function create(doc: Document, tag: string, className: string): HTMLElement {
   const el = doc.createElement(tag);
@@ -93,23 +93,34 @@ export class Setting {
   }
 
   addToggle(cb: (component: ToggleComponent) => any): this {
-    const inputEl = this.settingEl.ownerDocument.createElement("input");
+    const doc = this.settingEl.ownerDocument;
+    const containerEl = doc.createElement("label");
+    containerEl.className = "checkbox-container";
+    const inputEl = doc.createElement("input");
     inputEl.type = "checkbox";
-    inputEl.className = "obplugin-toggle";
-    this.controlEl.appendChild(inputEl);
+    containerEl.appendChild(inputEl);
+    this.controlEl.appendChild(containerEl);
+    const sync = (): void => {
+      containerEl.classList.toggle("is-enabled", inputEl.checked);
+    };
     const component: ToggleComponent = {
       inputEl,
       setValue(value) {
         inputEl.checked = value;
+        sync();
         return component;
       },
       getValue: () => inputEl.checked,
       onChange(callback) {
-        inputEl.addEventListener("change", () => callback(inputEl.checked));
+        inputEl.addEventListener("change", () => {
+          sync();
+          callback(inputEl.checked);
+        });
         return component;
       },
       setDisabled(disabled) {
         inputEl.disabled = disabled;
+        containerEl.classList.toggle("is-disabled", disabled);
         return component;
       },
     };
@@ -119,7 +130,7 @@ export class Setting {
 
   addDropdown(cb: (component: DropdownComponent) => any): this {
     const selectEl = this.settingEl.ownerDocument.createElement("select");
-    selectEl.className = "dropdown obplugin-select";
+    selectEl.className = "dropdown";
     this.controlEl.appendChild(selectEl);
     const component: DropdownComponent = {
       selectEl,
@@ -155,7 +166,6 @@ export class Setting {
   addText(cb: (component: TextComponent) => any): this {
     const inputEl = this.settingEl.ownerDocument.createElement("input");
     inputEl.type = "text";
-    inputEl.className = "obplugin-input";
     this.controlEl.appendChild(inputEl);
     const component: TextComponent = {
       inputEl,
@@ -184,7 +194,6 @@ export class Setting {
   addSlider(cb: (component: SliderComponent) => any): this {
     const inputEl = this.settingEl.ownerDocument.createElement("input");
     inputEl.type = "range";
-    inputEl.className = "obplugin-slider-input";
     this.controlEl.appendChild(inputEl);
     let dynamicTip = false;
     const component: SliderComponent = {
@@ -224,9 +233,7 @@ export class Setting {
   }
 
   addButton(cb: (component: ButtonComponent) => any): this {
-    const options: ButtonComponentOptions = { attach: false };
-    const component = new ButtonComponent(this.controlEl, options);
-    this.controlEl.appendChild(component.buttonEl);
+    const component = new ButtonComponent(this.controlEl);
     cb(component);
     return this;
   }
