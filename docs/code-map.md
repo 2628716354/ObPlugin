@@ -135,7 +135,7 @@
 | `src/features/wiki/ui/chat-render.ts` | 消息区渲染器 `ChatRenderer`：增量重绘（`patchMessages` 只重建状态变化的行，新增行插在状态行之前；会话切换 / 消息变少 / DOM 失效才全量）、执行中状态行（合帧 + 秒数）、流式节点抓取与 ~20fps 合帧写入、滚动跟随（`pinnedToBottom`）、ingest「查看改动」按钮；数据与动作全部经 `ChatRenderHost` 惰性取（`app()` / `store()` / `isStreaming()` / `onCopy()` …），比较规则仍在 `ui/message-row.ts` |
 | `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记、消息时间标签 `formatMessageTime`、取消哨兵 `TaskCancelledError` / `isTaskCancelled`），不依赖 obsidian，可单测 |
 | `src/features/wiki/ui/message-row.ts` | 消息行增量渲染的纯逻辑 `messageRowState()` / `sameRowState()`：决定重绘时哪一行要重建（内容、探索徽标、用户消息的下一条助手消息、生成状态与快照历史），不依赖 obsidian，可单测 |
-| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 单题走上下结构；grill 多题走左右面板布局：左列约 200px 窄题目列表（题号徽标、已答标记、单行省略题干、左侧强调条选中态）、右列占满剩余宽度的当前题完整题干 + 撑满的作答框，切题保留各题草稿；支持 `initialValues` 预填草稿、`onDismiss` 误关回传当前输入、`extraAction` 追加「换一组题」按钮，传 `icon` 时走 `createIconButton`（`clickable-icon`）嵌入标题栏右上角、否则底部靠左；多题时标题栏单行：标题 + 实时进度徽标「已答 N/M」+ 右上角图标，不再渲染说明行，单题 / 旧版无 header 才保留 `hint`）弹窗 |
+| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 单题走上下结构；grill 多题走左右面板布局：左列约 200px 窄题目列表（题号徽标、已答标记、单行省略题干、左侧强调条选中态）、右列占满剩余宽度的当前题完整题干 + 撑满的作答框，切题保留各题草稿；支持 `initialValues` 预填草稿、`onDismiss` 误关回传当前输入、`extraAction` 追加「换一组题」按钮，传 `icon` 时走 `createIconButton`（`clickable-icon`）嵌入标题栏右上角、否则底部靠左；多题时标题栏单行：标题 + 右上角图标，关闭 × 移入 header 与之对齐；作答进度「已答 N/M」在左列列表底部，不再渲染说明行，单题 / 旧版无 header 才保留 `hint`）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
 | `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |

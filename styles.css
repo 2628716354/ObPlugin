@@ -2490,20 +2490,21 @@
   margin-bottom: var(--size-4-4);
 }
 
-.obplugin-questions-modal--split .modal-title {
-  flex: 0 1 auto;
+.modal.obplugin-questions-modal--split .modal-header .modal-title {
+  flex: 0 0 auto;
   min-width: 0;
   margin-bottom: 0;
+  margin-right: 0;
   font-size: var(--font-ui-large);
   font-weight: 650;
 }
 
-/* 标题旁的作答进度徽标（如「已答 1/3」），代替标题下方那行长说明 */
-.obplugin-q-header-meta {
+/* 左列底部的作答进度（如「已答 1/3」）：顶部只留标题与右上角图标 */
+.obplugin-q-progress {
   flex-shrink: 0;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background-color: var(--background-modifier-hover);
+  margin-top: auto;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--background-modifier-border);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   line-height: 1.5;
@@ -2524,6 +2525,28 @@
   border-radius: var(--radius-s);
   color: var(--text-muted);
   cursor: pointer;
+}
+
+/* 多题弹窗把 Obsidian 绝对定位的关闭 × 收进标题栏，跟标题 / 刷新图标同一行 */
+.modal.obplugin-questions-modal--split.obplugin-modal-close-in-header .modal-close-button {
+  position: static;
+  inset: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.modal.obplugin-questions-modal--split.obplugin-modal-close-in-header .modal-close-button:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
 }
 
 .obplugin-modal-header-action.clickable-icon:hover {

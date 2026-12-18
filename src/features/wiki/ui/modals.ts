@@ -89,7 +89,7 @@ export class QuestionsModal extends Modal {
   private splitInput: HTMLTextAreaElement | null = null;
   private splitTabs: HTMLButtonElement[] = [];
   private splitActive = 0;
-  /** 标题栏里的作答进度（如「已答 1/3」）；单题或旧版无标题栏时为 null */
+  /** 左侧列表底部的作答进度（如「已答 1/3」）；单题时为 null */
   private splitMeta: HTMLElement | null = null;
   /** 提交或点「换一组题」而关闭时不算误关，不触发 onDismiss */
   private skipDismiss = false;
@@ -113,7 +113,7 @@ export class QuestionsModal extends Modal {
     this.titleEl.setText(this.options.heading);
     const split = this.options.fields.length >= 2;
     const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
-    // 多题弹窗把提示收进标题栏的进度徽标，不在标题下再堆一整行灰字；
+    // 多题弹窗把提示收进左侧列表底部的进度行，标题栏不再堆说明文字；
     // 单题或旧版无 .modal-header（无法放标题栏控件）才保留提示行。
     if (!split || !header) {
       this.contentEl.createDiv({
@@ -122,7 +122,6 @@ export class QuestionsModal extends Modal {
       });
     }
     if (split) {
-      if (header) this.mountHeaderMeta(header, this.options.fields.length);
       this.renderSplitQuestions();
     } else {
       this.renderSingleQuestion();
@@ -175,7 +174,11 @@ export class QuestionsModal extends Modal {
     const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
     if (!header) return false;
     header.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
-    const close = header.querySelector<HTMLElement>(".modal-close-button");
+    // Obsidian 默认把关闭 × 绝对定位在弹窗右上角，和标题/刷新图标不在同一行；
+    // 移到 header 里跟刷新图标一起由 flex 对齐，保留原按钮及其事件。
+    const close = this.modalEl.querySelector<HTMLElement>(".modal-close-button");
+    this.modalEl.addClass("obplugin-modal-close-in-header");
+    if (close && close.parentElement !== header) header.appendChild(close);
     const closeInsideHeader = close?.parentElement === header;
     const button = createIconButton(header, {
       baseClass: "clickable-icon",
@@ -193,17 +196,6 @@ export class QuestionsModal extends Modal {
     });
     header.insertBefore(button, closeInsideHeader ? close : null);
     return true;
-  }
-
-  /** 多题弹窗在标题旁显示作答进度（已答 N/M），代替标题下方那行说明文字 */
-  private mountHeaderMeta(header: HTMLElement, total: number): void {
-    header.querySelectorAll(".obplugin-q-header-meta").forEach((el) => el.remove());
-    const meta = header.createSpan({
-      cls: "obplugin-q-header-meta",
-      text: `已答 0/${total}`,
-    });
-    this.titleEl.insertAdjacentElement("afterend", meta);
-    this.splitMeta = meta;
   }
 
   /** 单题（ask）：沿用上下结构 */
@@ -287,6 +279,11 @@ export class QuestionsModal extends Modal {
       tab.addEventListener("click", () => select(index));
       this.splitTabs.push(tab);
     });
+    // 进度放左列底部：顶部只保留标题与右上角图标，左列大片留白也有明确用途
+    this.splitMeta = listEl.createDiv({
+      cls: "obplugin-q-progress",
+      text: `已答 0/${fields.length}`,
+    });
     input.addEventListener("input", paintTabs);
     select(0);
   }
@@ -304,7 +301,6 @@ export class QuestionsModal extends Modal {
       this.options.onDismiss?.(this.currentValues());
     }
     this.modalEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
-    this.modalEl.querySelectorAll(".obplugin-q-header-meta").forEach((el) => el.remove());
     this.splitMeta = null;
     this.modalEl.removeClass("obplugin-questions-modal--split");
     this.contentEl.empty();
