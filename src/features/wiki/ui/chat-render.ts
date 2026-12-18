@@ -40,8 +40,6 @@ export interface ChatRenderHost {
   store(): SessionStore;
   isStreaming(): boolean;
   isIngesting(): boolean;
-  /** 流式节点刷新后同步吞吐统计 */
-  onStreamTick(content: string): void;
   onCopy(text: string): void;
   onInsert(text: string): void;
   onRegenerate(index: number): void;
@@ -494,7 +492,6 @@ export class ChatRenderer {
       const last = session?.messages[session.messages.length - 1];
       if (this.streamingEl && last) {
         this.streamingEl.setText(last.content);
-        this.host.onStreamTick(last.content);
       }
       this.scrollToBottom();
     }, 50);

@@ -31,6 +31,27 @@ export interface IconButtonOptions {
   attach?: boolean;
 }
 
+/**
+ * 替换图标按钮内容。不能直接 `setIcon(button, ...)`：
+ * 宿主 setIcon 只移除 firstChild，按钮里还挂着 sr-only 文案时会留下旧 SVG，
+ * 多次切换就会两个图标叠在一起。
+ */
+export function setIconButton(
+  button: HTMLButtonElement,
+  icon: string,
+  label?: string,
+): void {
+  const doc = button.ownerDocument;
+  while (button.firstChild) button.removeChild(button.firstChild);
+  setIcon(button, icon);
+  if (label) {
+    const sr = doc.createElement("span");
+    sr.className = "obplugin-sr-only";
+    sr.textContent = label;
+    button.appendChild(sr);
+  }
+}
+
 export function createIconButton(
   parent: HTMLElement,
   options: IconButtonOptions,
@@ -44,18 +65,12 @@ export function createIconButton(
   if (options.danger) button.classList.add("is-danger");
   if (options.disabled) button.disabled = true;
 
-  setIcon(button, options.icon);
   attachTooltip(button, options.tooltip);
 
   const label =
     options.label ??
     (Array.isArray(options.tooltip) ? options.tooltip.join("；") : options.tooltip);
-  if (label) {
-    const sr = doc.createElement("span");
-    sr.className = "obplugin-sr-only";
-    sr.textContent = label;
-    button.appendChild(sr);
-  }
+  setIconButton(button, options.icon, label);
 
   if (options.onClick) {
     const handler = options.onClick;

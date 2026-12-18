@@ -110,7 +110,7 @@
 | `src/features/wiki/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
 | `src/features/wiki/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
 | `src/features/wiki/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
-| `src/features/wiki/llm/stats.ts` | 对话状态条纯计算：吞吐（tok/s）、缓存命中率、上下文占用比例 |
+| `src/features/wiki/llm/stats.ts` | 对话统计纯计算（保留）：吞吐（tok/s）、缓存命中率、上下文占用比例（状态条 UI 已移除） |
 | `src/features/wiki/llm/backend.ts` | 会话级后端 id（`api:<preset>` / `acp:<runtimeId>`）解析、标签、直连可用性与请求参数解析（纯逻辑） |
 | `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、后端记忆、快照序列化（纯内存，持久化由视图负责）；`ChatSession.explorePath` 标记短篇专属追问会话（`create(title, backend, explorePath?)`，快照校验保留） |
 | `src/features/wiki/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
