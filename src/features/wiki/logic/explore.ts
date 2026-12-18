@@ -107,6 +107,24 @@ export function formatWikiTopics(topics: WikiTopic[], limit = MAX_WIKI_TOPICS): 
   return lines;
 }
 
+/**
+ * 探索短篇的固定格式要求：`/explore` 生成与文档右键「调整格式」共用这一份，
+ * 调整测试格式时只改这里，避免生成与调整效果不一致。
+ */
+export function exploreFormatRequirements(): string[] {
+  return [
+    "- 固定使用四个二级标题，标题文字不要改、不要增删小节，按顺序写：",
+    "  - ## 问题：一句话点明要解决的具体问题，交代背景、目标和关键约束，让读者明白它难在哪。",
+    "  - ## 尝试：写 2~3 种真实或常见的尝试，说明每种思路卡在哪里、为什么不够好。",
+    "  - ## 解决：讲最终方案或关键转折，具体到它是怎么做的，不要只给结论。",
+    "  - ## 为什么这样解决：解释背后的原理与取舍：为什么不是别的方案、代价是什么、适用边界在哪。",
+    "- 真实为主：按真实案例写；不确定的具体人名、年份、数字或引文不要编造，改用概括表述或换一个你确定了解的案例，也不要虚构个人经历。",
+    "- 必须有知识含量：至少给出一个关键概念、一个具体例子或一个让人意外的细节，不要只说正确的废话。",
+    "- 通俗易懂，像给聪明的中学生讲明白一件事；不要罗列参考文献。",
+    "- 400~800 字；只输出 Markdown 正文。第一行必须是 `# 标题`，随后直接进入 `## 问题`；不要输出前言、解释、字数统计或代码围栏。",
+  ];
+}
+
 export function buildExplorePrompt(options: ExplorePromptOptions): string {
   const topic = options.topic.trim();
   const allTopics = options.wikiTopics ?? [];
@@ -138,15 +156,7 @@ export function buildExplorePrompt(options: ExplorePromptOptions): string {
     ...topicLines,
     "",
     "写作要求：",
-    "- 固定使用四个二级标题，标题文字不要改、不要增删小节，按顺序写：",
-    "  - ## 问题：一句话点明要解决的具体问题，交代背景、目标和关键约束，让读者明白它难在哪。",
-    "  - ## 尝试：写 2~3 种真实或常见的尝试，说明每种思路卡在哪里、为什么不够好。",
-    "  - ## 解决：讲最终方案或关键转折，具体到它是怎么做的，不要只给结论。",
-    "  - ## 为什么这样解决：解释背后的原理与取舍：为什么不是别的方案、代价是什么、适用边界在哪。",
-    "- 真实为主：按真实案例写；不确定的具体人名、年份、数字或引文不要编造，改用概括表述或换一个你确定了解的案例，也不要虚构个人经历。",
-    "- 必须有知识含量：至少给出一个关键概念、一个具体例子或一个让人意外的细节，不要只说正确的废话。",
-    "- 通俗易懂，像给聪明的中学生讲明白一件事；不要罗列参考文献。",
-    "- 400~800 字；只输出 Markdown 正文。第一行必须是 `# 标题`，随后直接进入 `## 问题`；不要输出前言、解释、字数统计或代码围栏。",
+    ...exploreFormatRequirements(),
   ];
 
   const avoid = options.avoidTitles.map((title) => title.trim()).filter(Boolean).slice(0, 20);
@@ -154,6 +164,51 @@ export function buildExplorePrompt(options: ExplorePromptOptions): string {
     lines.push("", `已经有这些短篇，请换一个不同的角度或主题：${avoid.join("、")}`);
   }
   return lines.join("\n");
+}
+
+/** 把已有短篇按最新固定格式整理；只重组结构，不新增原文没有的事实 */
+export function buildExploreReformatPrompt(title: string, body: string): string {
+  return [
+    "你是一位严谨的编辑。下面是一篇探索短篇，请只按最新的固定格式重新整理它的结构，不要重写观点或补充新知识。",
+    "",
+    "整理要求：",
+    "- 保留原标题不变，正文按下面的格式要求重新组织；",
+    "- 只调整小节结构、标题和表达顺序；不改变原意，不新增原文没有的事实、例子、人名、年份或数据；原文缺少某节素材时，用已有内容归纳到该节，不要编造；",
+    "- 只输出整理后的 Markdown 正文（第一行是 `# 标题`），不要输出前言、解释、字数统计或代码围栏。",
+    "",
+    "格式要求：",
+    ...exploreFormatRequirements(),
+    "",
+    `【原文】${title}`,
+    "",
+    body.trim(),
+  ].join("\n");
+}
+
+/**
+ * 只替换短篇正文，保留 frontmatter、一级标题、主题行与文末复盘段。
+ * 供「调整格式」写回使用，避免重写元数据或覆盖已写回的问答。
+ */
+export function replaceExploreEssayBody(content: string, essayBody: string): string {
+  const reviewIndex = content.lastIndexOf(EXPLORE_REVIEW_MARKER);
+  const head = (reviewIndex >= 0 ? content.slice(0, reviewIndex) : content).trimEnd();
+  const review = reviewIndex >= 0 ? content.slice(reviewIndex).trimEnd() : null;
+  const lines = head.split(/\r?\n/);
+  const h1 = lines.findIndex((line) => /^#\s+/.test(line));
+  let rebuiltHead: string;
+  if (h1 < 0) {
+    rebuiltHead = `${head}\n\n${essayBody.trim()}`;
+  } else {
+    let bodyStart = h1 + 1;
+    while (bodyStart < lines.length && lines[bodyStart].trim() === "") bodyStart += 1;
+    if (bodyStart < lines.length && /^>\s*探索主题[:：]/.test(lines[bodyStart])) {
+      bodyStart += 1;
+      while (bodyStart < lines.length && lines[bodyStart].trim() === "") bodyStart += 1;
+    }
+    const prefix = lines.slice(0, bodyStart).join("\n").trimEnd();
+    rebuiltHead = `${prefix}\n\n${essayBody.trim()}`;
+  }
+  return review ? `${rebuiltHead}\n\n${review}\n` : `${rebuiltHead}\n`;
 }
 
 /**

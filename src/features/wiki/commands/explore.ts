@@ -5,7 +5,9 @@
 import { Menu } from "../../../core/ui/menu";
 import {
   errorMessage,
+  isTaskCancelled,
 } from "../ui/chat-utils";
+import { splitFrontmatter } from "../../../core/frontmatter";
 import type { ChatSession } from "../llm/sessions";
 import type { ChatMessage, ExploreMeta } from "../llm/types";
 import {
@@ -13,6 +15,7 @@ import {
   buildAskPrompt,
   buildExplainPrompt,
   buildExplorePrompt,
+  buildExploreReformatPrompt,
   buildGrillEvaluatePrompt,
   buildGrillPrompt,
   exploreDraftFileName,
@@ -23,6 +26,7 @@ import {
   parseQuestions,
   renderExploreChatEntry,
   renderExploreNote,
+  replaceExploreEssayBody,
   stripExploreReview,
   updateExploreMastery,
   type ExploreQA,
@@ -159,7 +163,61 @@ export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: C
     menu.showAtMouseEvent(event);
   }
 
-  /** 读短篇正文；复盘段落不喂给模型，避免越问越啰嗦 */
+  /**
+ * 文档右键「调整格式」：按最新探索短篇格式整理当前短篇正文。
+ * 与 `/explore` 生成共用 `exploreFormatRequirements()`，只替换正文，
+ * 保留 frontmatter、一级标题、主题行与文末复盘段。
+ */
+export async function reformatExploreDoc(host: LlmChatView, path: string): Promise<void> {
+  if (host.streaming || host.ingesting) {
+    new Notice("请等待当前任务完成", 2500);
+    return;
+  }
+  let raw: string | null;
+  try {
+    raw = await host.wiki.readDraft(path);
+  } catch (error) {
+    new Notice(`读取短篇失败：${errorMessage(error)}`, 8000);
+    return;
+  }
+  if (raw === null) {
+    new Notice("短篇文件已不存在，无法调整格式", 5000);
+    return;
+  }
+  const { body: withoutFrontmatter } = splitFrontmatter(stripExploreReview(raw));
+  const existing = parseExploreEssay(withoutFrontmatter, "探索短篇");
+  if (!existing.body.trim()) {
+    new Notice("短篇正文为空，无法调整格式", 5000);
+    return;
+  }
+  const prompt = buildExploreReformatPrompt(existing.title, existing.body);
+  host.beginTask();
+  try {
+    host.setPending("正在按最新格式调整短篇…");
+    const output = await host.requestText(
+      prompt,
+      host.currentBackendId(),
+      (status) => host.setPending(status),
+      undefined,
+      (chars) => host.setPending(`正在调整格式 · 已收到 ${chars} 字`),
+    );
+    host.assertActive();
+    const formatted = parseExploreEssay(output, existing.title);
+    if (!formatted.body.trim()) throw new Error("模型没有返回整理后的正文");
+    const next = replaceExploreEssayBody(raw, formatted.body);
+    await host.wiki.writeDraft(path, next);
+    await host.wiki.appendLog("explore", `调整格式：${existing.title} → ${path}`);
+    new Notice(`已按最新格式调整 ${path}`, 5000);
+  } catch (error) {
+    if (isTaskCancelled(error)) new Notice("已停止调整格式，短篇未修改", 4000);
+    else new Notice(`调整格式失败：${errorMessage(error)}`, 8000);
+  } finally {
+    host.clearPending();
+    host.endTask();
+  }
+}
+
+/** 读短篇正文；复盘段落不喂给模型，避免越问越啰嗦 */
 export async function readExploreBody(host: LlmChatView, path: string): Promise<string | null> {
     try {
       const raw = await host.wiki.readDraft(path);

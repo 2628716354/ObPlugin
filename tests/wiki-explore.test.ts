@@ -5,6 +5,7 @@ import {
   buildAskPrompt,
   buildExplainPrompt,
   buildExplorePrompt,
+  buildExploreReformatPrompt,
   buildGrillEvaluatePrompt,
   buildGrillPrompt,
   cloneExploreMeta,
@@ -13,6 +14,7 @@ import {
   EXPLORE_PROPERTY,
   EXPLORE_REVIEW_MARKER,
   exploreDraftFileName,
+  exploreFormatRequirements,
   extractExploreReview,
   formatMasterySummary,
   formatWikiTopics,
@@ -29,6 +31,7 @@ import {
   renderExploreChatEntry,
   renderExploreNote,
   renderExploreReview,
+  replaceExploreEssayBody,
   stripExploreReview,
   updateExploreMastery,
 } from "../src/features/wiki/logic/explore";
@@ -89,6 +92,40 @@ describe("/explore 短篇生成", () => {
       wikiTopics: [{ title: "瑞利散射" }],
     });
     expect(specified).not.toContain("已有 Wiki 页面");
+  });
+
+  it("调整格式与生成共用同一份格式要求，只替换正文并保留元数据与复盘", () => {
+    const requirements = exploreFormatRequirements();
+    const generated = buildExplorePrompt({ topic: "量子纠缠", avoidTitles: [], at: AT });
+    const reformat = buildExploreReformatPrompt("旧标题", "旧正文");
+    for (const line of requirements) {
+      expect(generated).toContain(line);
+      expect(reformat).toContain(line);
+    }
+    expect(reformat).toContain("【原文】旧标题");
+    expect(reformat).toContain("旧正文");
+    expect(reformat).toContain("不新增原文没有的事实");
+
+    const note = `${renderExploreNote(
+      { title: "旧标题", body: "旧正文\n\n## 尝试\n旧尝试" },
+      "某个主题",
+      AT,
+    )}\n${EXPLORE_REVIEW_MARKER}\n\n## 学与问（探索闭环）\n\n### 第 1 轮 · 提问\n`;
+    const next = replaceExploreEssayBody(note, "## 问题\n新问题\n\n## 尝试\n新尝试");
+    expect(next).toContain(`${EXPLORE_PROPERTY}: true`);
+    expect(next).toContain("# 旧标题");
+    expect(next).toContain("> 探索主题：某个主题");
+    expect(next).toContain("## 问题\n新问题\n\n## 尝试\n新尝试");
+    expect(next).not.toContain("旧尝试");
+    expect(next).toContain(EXPLORE_REVIEW_MARKER);
+    expect(next).toContain("### 第 1 轮 · 提问");
+
+    const noReview = replaceExploreEssayBody(
+      renderExploreNote({ title: "标题", body: "旧正文" }, "", AT),
+      "## 问题\n新正文",
+    );
+    expect(noReview).toContain("## 问题\n新正文");
+    expect(noReview).not.toContain(EXPLORE_REVIEW_MARKER);
   });
 
   it("候选清单去重、限制条数与每页标签数", () => {

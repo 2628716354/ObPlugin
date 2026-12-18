@@ -12,7 +12,7 @@ import { errorMessage } from "../../../core/errors";
 import { claimMenuItem } from "../../../core/host/menu";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { attachTooltip } from "../../../core/ui/tooltip";
-import { exploreAsk, exploreExplain, exploreGrill, runExploreAsk } from "../commands/explore";
+import { exploreAsk, exploreExplain, exploreGrill, reformatExploreDoc, runExploreAsk } from "../commands/explore";
 import { isExploreFrontmatter, MAX_EXPLORE_QUESTIONS, parseQuestions } from "../logic/explore";
 import { openLlmChatView, type LlmChatView } from "./llm-chat-view";
 
@@ -60,6 +60,12 @@ async function openDocGrill(host: FeatureHost, path: string): Promise<void> {
   const entry = view.ensureExploreEntry(path);
   if (!entry) return;
   await exploreGrill(view, entry.message, { commit: true });
+}
+
+async function openDocReformat(host: FeatureHost, path: string): Promise<void> {
+  const view = await ensureChatReady(host);
+  if (!view) return;
+  await reformatExploreDoc(view, path);
 }
 
 async function openDocExplain(host: FeatureHost, path: string): Promise<void> {
@@ -112,6 +118,14 @@ function addExploreDocMenuItems(menu: Menu, host: FeatureHost, file: TFile): voi
         .setTitle("explain · 直接讲解")
         .setIcon("lightbulb")
         .onClick(() => void openDocExplain(host, file.path)),
+    );
+  }
+  if (claimMenuItem(menu, "explore-doc-reformat")) {
+    menu.addItem((item) =>
+      item
+        .setTitle("调整格式 · 按最新短篇格式整理")
+        .setIcon("file-text")
+        .onClick(() => void openDocReformat(host, file.path)),
     );
   }
 }
