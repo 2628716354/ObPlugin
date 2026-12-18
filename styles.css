@@ -2535,11 +2535,13 @@
 /* 隐藏关闭 ×：作用域覆盖整个 modal-container（不同 Obsidian 版本位置不同），
    底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保留草稿 */
 .obplugin-questions-container--split .modal-close-button,
+.obplugin-questions-container--split .modal-header-button,
 .obplugin-questions-container--split [class*="modal-close"],
 .obplugin-questions-container--split [aria-label="Close"],
 .obplugin-questions-container--split [aria-label="关闭"],
 .obplugin-questions-container--split .modal-header > :not(.modal-title):not(.obplugin-modal-header-action),
 .obplugin-questions-container--split > :is(button, [role="button"], .clickable-icon),
+.modal.obplugin-questions-modal--split > :is(.modal-header-button, .modal-close-button, .clickable-icon:not(.obplugin-modal-header-action)),
 .modal.obplugin-questions-modal--split > :is([class*="close"], [aria-label="Close"], [aria-label="关闭"]) {
   display: none !important;
 }

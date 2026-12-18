@@ -206,10 +206,17 @@ export class QuestionsModal extends Modal {
         ":scope > *:not(.modal-title):not(.obplugin-modal-header-action)",
       )
       .forEach((el) => el.remove());
-    // 扫描整个 modal-container：不同 Obsidian 版本的关闭 × 可能挂在 .modal 之外
+    // Obsidian 1.15 的关闭 × 是 .modal 直属的 .modal-header-button.mod-raised.clickable-icon（内含 lucide-x），
+    // 既不带 close 字样也没有 aria-label，必须单独认这个类名。
+    this.modalEl
+      .querySelectorAll<HTMLElement>(
+        ":scope > .modal-header-button, :scope > .modal-close-button, :scope > .clickable-icon:not(.obplugin-modal-header-action)",
+      )
+      .forEach((el) => el.remove());
+    // 再扫整个 modal-container：其他版本可能把关闭 × 挂在 .modal 之外
     this.containerEl
       .querySelectorAll<HTMLElement>(
-        ".modal-close-button, [class*='modal-close'], [aria-label='Close'], [aria-label='关闭'], [data-tip='Close'], [data-tip='关闭'], :scope > button, :scope > [role='button'], :scope > .clickable-icon",
+        ".modal-close-button, .modal-header-button, [class*='modal-close'], [aria-label='Close'], [aria-label='关闭'], [data-tip='Close'], [data-tip='关闭'], :scope > button, :scope > [role='button'], :scope > .clickable-icon",
       )
       .forEach((el) => el.remove());
   }
