@@ -67,24 +67,35 @@ export interface QuestionField {
   placeholder?: string;
 }
 
+export interface QuestionsModalOptions {
+  heading: string;
+  hint: string;
+  fields: QuestionField[];
+  submitLabel: string;
+  /** 打开时预填的答案（grill 未提交题目恢复草稿用） */
+  initialValues?: string[];
+  /** 取消 / Esc / 点外部关闭时回传当前输入；提交或点击额外动作时不触发 */
+  onDismiss?: (values: string[]) => void;
+  /** 在取消 / 提交左侧追加的次级动作（例如 grill 的「换一组题」） */
+  extraAction?: { text: string; onClick: () => void };
+}
+
 /** ask 提问 / grill me 作答共用的多行输入弹窗 */
 export class QuestionsModal extends Modal {
   private readonly inputs: HTMLTextAreaElement[] = [];
+  /** 提交或点「换一组题」而关闭时不算误关，不触发 onDismiss */
+  private skipDismiss = false;
 
   constructor(
     app: App,
-    private readonly options: {
-      heading: string;
-      hint: string;
-      fields: QuestionField[];
-      submitLabel: string;
-    },
+    private readonly options: QuestionsModalOptions,
     private readonly onSubmit: (values: string[]) => void,
   ) {
     super(app);
   }
 
   onOpen(): void {
+    this.skipDismiss = false;
     this.titleEl.setText(this.options.heading);
     this.contentEl.createDiv({
       cls: "obplugin-chat-branch-hint",
@@ -92,21 +103,35 @@ export class QuestionsModal extends Modal {
     });
 
     const list = this.contentEl.createDiv({ cls: "obplugin-chat-questions" });
-    for (const field of this.options.fields) {
+    for (const [index, field] of this.options.fields.entries()) {
       const row = list.createDiv({ cls: "obplugin-chat-question-field" });
       row.createDiv({ cls: "obplugin-chat-question-label", text: field.label });
       const input = row.createEl("textarea", {
         cls: "obplugin-textarea",
         placeholder: field.placeholder ?? "",
       });
+      const initial = this.options.initialValues?.[index];
+      if (initial) input.value = initial;
       this.inputs.push(input);
     }
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
+    if (this.options.extraAction) {
+      const extra = this.options.extraAction;
+      addActionButton(actions, {
+        text: extra.text,
+        onClick: () => {
+          this.skipDismiss = true;
+          extra.onClick();
+          this.close();
+        },
+      });
+    }
     addConfirmButtons(actions, {
       onCancel: () => this.close(),
       confirmText: this.options.submitLabel,
       onConfirm: () => {
+        this.skipDismiss = true;
         this.onSubmit(this.inputs.map((input) => input.value));
         this.close();
       },
@@ -116,6 +141,9 @@ export class QuestionsModal extends Modal {
   }
 
   onClose(): void {
+    if (!this.skipDismiss) {
+      this.options.onDismiss?.(this.inputs.map((input) => input.value));
+    }
     this.contentEl.empty();
   }
 }

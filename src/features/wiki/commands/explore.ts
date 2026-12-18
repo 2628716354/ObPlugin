@@ -125,9 +125,14 @@ export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: C
         .setIcon("help-circle")
         .onClick(() => void exploreAsk(host, message)),
     );
+    const pendingGrill = meta.pendingGrill?.questions.length ?? 0;
     menu.addItem((item) =>
       item
-        .setTitle(`grill me · 拷打我（≤${MAX_EXPLORE_QUESTIONS}）`)
+        .setTitle(
+          pendingGrill > 0
+            ? `grill me · 继续作答（${pendingGrill} 题）`
+            : `grill me · 拷打我（≤${MAX_EXPLORE_QUESTIONS}）`,
+        )
         .setIcon("swords")
         .onClick(() => void exploreGrill(host, message)),
     );
@@ -232,51 +237,108 @@ export async function runExploreAsk(
     if (options.commit) await autoWriteExploreRounds(host, message, "提问");
   }
 
+/** 打开 grill 作答弹窗；pending 里的题与草稿可反复恢复，提交或换题才改写 */
+function openGrillModal(
+  host: LlmChatView,
+  session: ChatSession,
+  message: ChatMessage,
+  questions: string[],
+  options: ExploreRunOptions,
+  resumed: boolean,
+): void {
+  const meta = message.explore;
+  if (!meta) return;
+  const initialValues = resumed ? (meta.pendingGrill?.answers ?? []) : [];
+  new QuestionsModal(
+    host.app,
+    {
+      heading: "grill me · 请作答",
+      hint: resumed
+        ? `上次生成的 ${questions.length} 道题还没提交；先作答，想换一组点「换一组题」。`
+        : "先自己想清楚再写，AI 会逐题判断你是否真的理解。最多写 3 题的答案。",
+      fields: questions.map((question, index) => ({
+        label: `第 ${index + 1} 题：${question}`,
+        placeholder: "写下你的理解…",
+      })),
+      submitLabel: "提交作答",
+      initialValues,
+      onDismiss: (values) => {
+        const current = message.explore;
+        if (!current?.pendingGrill) return;
+        current.pendingGrill.answers = values.slice(0, MAX_EXPLORE_QUESTIONS);
+        void host.saveSessions();
+        new Notice("已保留这组题目与作答草稿，再点「拷打」可继续作答", 5000);
+      },
+      extraAction: {
+        text: "换一组题",
+        onClick: () => {
+          // 旧题先留着：新题生成成功才覆盖；失败或取消时还能回到旧题
+          window.setTimeout(() => void startGrillGeneration(host, session, message, options), 0);
+        },
+      },
+    },
+    (values) => {
+      const current = message.explore;
+      if (current?.pendingGrill) {
+        current.pendingGrill.answers = values.slice(0, MAX_EXPLORE_QUESTIONS);
+        void host.saveSessions();
+      }
+      void runExploreGrillEvaluate(host, session, message, questions, values, options);
+    },
+  ).open();
+}
+
+/** 真正向模型要一组新题，成功后写入 pendingGrill 并打开作答弹窗 */
+async function startGrillGeneration(
+  host: LlmChatView,
+  session: ChatSession,
+  message: ChatMessage,
+  options: ExploreRunOptions,
+): Promise<void> {
+  const meta = message.explore;
+  if (!meta || !host.store.get(session.id) || host.streaming || host.ingesting) return;
+  const body = await readExploreBody(host, meta.path);
+  if (body === null) return;
+  if (host.streaming || host.ingesting) return;
+
+  host.beginTask();
+  let questions: string[] = [];
+  try {
+    host.store.append(session.id, {
+      role: "user",
+      content: `grill me：请根据《${meta.title}》拷打我，不超过 ${MAX_EXPLORE_QUESTIONS} 题。`,
+    });
+    const raw = await host.runScoped(session, buildGrillPrompt(meta.title, body));
+    questions = parseQuestions(raw);
+  } finally {
+    host.endTask();
+    host.renderMessages();
+  }
+  if (questions.length === 0) {
+    new Notice("AI 这次没有给出有效题目，请再试一次", 5000);
+    return;
+  }
+  if (!message.explore) return;
+  message.explore.pendingGrill = { at: Date.now(), questions, answers: [] };
+  void host.saveSessions();
+  openGrillModal(host, session, message, questions, options, false);
+}
+
 export async function exploreGrill(
   host: LlmChatView,
   message: ChatMessage,
   options: ExploreRunOptions = {},
 ): Promise<void> {
-    const session = host.store.active();
-    const meta = message.explore;
-    if (!session || !meta || host.streaming || host.ingesting) return;
-    const body = await readExploreBody(host, meta.path);
-    if (body === null) return;
-
-    host.beginTask();
-    let questions: string[] = [];
-    try {
-      host.store.append(session.id, {
-        role: "user",
-        content: `grill me：请根据《${meta.title}》拷打我，不超过 ${MAX_EXPLORE_QUESTIONS} 题。`,
-      });
-      const raw = await host.runScoped(session, buildGrillPrompt(meta.title, body));
-      questions = parseQuestions(raw);
-    } finally {
-      host.endTask();
-      host.renderMessages();
-    }
-    if (questions.length === 0) {
-      new Notice("AI 这次没有给出有效题目，请再试一次", 5000);
-      return;
-    }
-
-    new QuestionsModal(
-      host.app,
-      {
-        heading: "grill me · 请作答",
-        hint: "先自己想清楚再写，AI 会逐题判断你是否真的理解。最多写 3 题的答案。",
-        fields: questions.map((question, index) => ({
-          label: `第 ${index + 1} 题：${question}`,
-          placeholder: "写下你的理解…",
-        })),
-        submitLabel: "提交作答",
-      },
-      (values) => {
-        void runExploreGrillEvaluate(host, session, message, questions, values, options);
-      },
-    ).open();
+  const session = host.store.active();
+  const meta = message.explore;
+  if (!session || !meta || host.streaming || host.ingesting) return;
+  const pending = meta.pendingGrill;
+  if (pending && pending.questions.length > 0) {
+    openGrillModal(host, session, message, pending.questions, options, true);
+    return;
   }
+  await startGrillGeneration(host, session, message, options);
+}
 
 export async function runExploreGrillEvaluate(
     host: LlmChatView,
@@ -312,13 +374,17 @@ export async function runExploreGrillEvaluate(
         session,
         buildGrillEvaluatePrompt(meta.title, body, qa),
       );
-      message.explore?.rounds.push({
-        kind: "grill",
-        at: Date.now(),
-        questions,
-        answers,
-        ai: feedback,
-      });
+      if (message.explore) {
+        message.explore.rounds.push({
+          kind: "grill",
+          at: Date.now(),
+          questions,
+          answers,
+          ai: feedback,
+        });
+        // 提交并拿到点评后才清掉待答题组；中途失败可凭保留的题目与草稿重试
+        message.explore.pendingGrill = undefined;
+      }
       void host.saveSessions();
     } finally {
       host.endTask();

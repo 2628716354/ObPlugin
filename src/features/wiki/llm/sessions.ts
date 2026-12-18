@@ -12,6 +12,7 @@ import {
   normalizeExploreMeta,
   renderExploreChatEntry,
 } from "../logic/explore";
+import { hasParentSegment } from "../logic/paths";
 import type { ChatMessage, ChatRole } from "./types";
 
 export interface ChatSession {
@@ -24,6 +25,11 @@ export interface ChatSession {
   backend?: string;
   /** 由哪个会话分支而来（可选） */
   forkFrom?: { sessionId: string; messageIndex: number };
+  /**
+   * 探索短篇专属追问会话：值为短篇路径。
+   * 文档内追问只进入带该标记的独立会话，不混进执行命令的主对话。
+   */
+  explorePath?: string;
 }
 
 export interface SessionSnapshot {
@@ -128,6 +134,11 @@ function normalizeSession(value: unknown): ChatSession | null {
     }
   }
 
+  if (typeof data.explorePath === "string" && data.explorePath.trim()) {
+    const explorePath = data.explorePath.trim();
+    if (!hasParentSegment(explorePath)) session.explorePath = explorePath;
+  }
+
   return session;
 }
 
@@ -186,7 +197,7 @@ export class SessionStore {
     return true;
   }
 
-  create(title = DEFAULT_SESSION_TITLE, backend?: string): ChatSession {
+  create(title = DEFAULT_SESSION_TITLE, backend?: string, explorePath?: string): ChatSession {
     const timestamp = this.now();
     const session: ChatSession = {
       id: this.makeId(),
@@ -196,6 +207,7 @@ export class SessionStore {
       messages: [],
     };
     if (backend) session.backend = backend;
+    if (explorePath) session.explorePath = explorePath;
     this.sessions.unshift(session);
     this.activeId = session.id;
     return session;

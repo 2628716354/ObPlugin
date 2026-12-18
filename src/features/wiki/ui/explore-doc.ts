@@ -168,7 +168,7 @@ function createExploreBar(
   });
   createIconButton(root, {
     icon: "swords",
-    tooltip: `grill me · 让 AI 出题拷打你（≤${MAX_EXPLORE_QUESTIONS} 题）`,
+    tooltip: `grill me · 让 AI 出题拷打你（≤${MAX_EXPLORE_QUESTIONS} 题）；未提交的题会原样恢复`,
     baseClass: "obplugin-explore-grill",
     label: "拷打",
     onClick: () => void grill(),

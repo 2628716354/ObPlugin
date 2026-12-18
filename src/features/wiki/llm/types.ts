@@ -27,6 +27,14 @@ export interface ExploreRound {
   ai: string;
 }
 
+/** 已生成但尚未提交作答的 grill 题目；关掉作答弹窗后可原样恢复，不必重新出题 */
+export interface PendingExploreGrill {
+  at: number;
+  questions: string[];
+  /** 用户在作答弹窗里写下的草稿；再次打开时预填 */
+  answers: string[];
+}
+
 /** 挂在探索短篇消息上的元数据；随会话落盘，重开面板后右键菜单仍可用 */
 export interface ExploreMeta {
   /** 短篇在 Vault 中的完整路径（位于 wikiRoot/drafts 下） */
@@ -35,6 +43,8 @@ export interface ExploreMeta {
   rounds: ExploreRound[];
   /** 已写回短篇的轮次数，避免重复追加 */
   written: number;
+  /** 未提交的 grill 题组（可重复打开的二层作答弹窗） */
+  pendingGrill?: PendingExploreGrill;
 }
 
 /** 一条对话消息；content 为纯文本 / Markdown，不做多模态 */

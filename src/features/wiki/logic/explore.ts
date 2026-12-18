@@ -4,9 +4,10 @@
  * 这里不依赖 obsidian / DOM，单测可直接跑；Vault 读写在 ui/wiki-service.ts。
  * 闭环：生成短篇 → ask 提问 → grill me 拷打 → 把问答复盘追加回短篇。
  */
-import type { ExploreMeta, ExploreRound } from "../llm/types";
+import type { ExploreMeta, ExploreRound, PendingExploreGrill } from "../llm/types";
 import { stringArray } from "../../../core/array";
 import { splitFrontmatter } from "../../../core/frontmatter";
+import { isRecord } from "../../../core/object";
 import { hasParentSegment, slugifyTitle } from "./paths";
 import { formatCompactDate, formatDateTime } from "../../../core/time";
 
@@ -379,7 +380,29 @@ export function normalizeExploreMeta(value: unknown): ExploreMeta | null {
     typeof data.written === "number" && Number.isFinite(data.written)
       ? Math.max(0, Math.min(rounds.length, Math.round(data.written)))
       : 0;
-  return { path: data.path, title: data.title, rounds, written };
+
+  let pendingGrill: PendingExploreGrill | undefined;
+  if (isRecord(data.pendingGrill)) {
+    const raw = data.pendingGrill;
+    const questions = stringArray(raw.questions)
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, MAX_EXPLORE_QUESTIONS);
+    if (questions.length > 0) {
+      pendingGrill = {
+        at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
+        questions,
+        answers: stringArray(raw.answers).slice(0, MAX_EXPLORE_QUESTIONS),
+      };
+    }
+  }
+  return {
+    path: data.path,
+    title: data.title,
+    rounds,
+    written,
+    ...(pendingGrill ? { pendingGrill } : {}),
+  };
 }
 
 /** 分支 / 追加消息时复制一份，避免新会话与原会话共享 rounds 引用 */
@@ -393,5 +416,14 @@ export function cloneExploreMeta(meta: ExploreMeta): ExploreMeta {
       questions: [...round.questions],
       answers: [...round.answers],
     })),
+    ...(meta.pendingGrill
+      ? {
+          pendingGrill: {
+            at: meta.pendingGrill.at,
+            questions: [...meta.pendingGrill.questions],
+            answers: [...meta.pendingGrill.answers],
+          },
+        }
+      : {}),
   };
 }

@@ -98,14 +98,14 @@
 | `src/features/wiki/llm/presets.ts` | 服务商预设（默认 DeepSeek `deepseek-flash`）与旧配置推断 |
 | `src/features/wiki/llm/health.ts` | 设置面板「保存并测试」的最小连接测试 |
 | `src/features/wiki/llm/complete.ts` | 一次性取文本 `completeText(llm, prompt, {system,temperature,maxTokens,timeoutMs})`：把流式事件收成整串（`{ok,text,message}`，不抛错），供打分 / 改写这类「只要结果、不上屏」的内部任务使用；复用 `resolveApiBackend` + `providers/`，不新造 HTTP 层 |
-| `src/features/wiki/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义 |
+| `src/features/wiki/llm/types.ts` | LLM 共享类型、各协议默认地址/模型、流式事件定义；`ExploreMeta` 含 `rounds` / `written` 与可恢复的 `pendingGrill`（未提交 grill 题目 + 作答草稿） |
 | `src/features/wiki/llm/sse.ts` | 增量 SSE 解析（跨 chunk、CRLF、多行 data、flush） |
 | `src/features/wiki/llm/http.ts` | baseUrl 拼接（兼容 `/v1`）、错误信息提取 |
 | `src/features/wiki/llm/providers/` | `openai.ts`（/v1/chat/completions）与 `anthropic.ts`（/v1/messages）流式实现；`provider.ts` 是工厂 |
 | `src/features/wiki/llm/context.ts` | token 估算与上下文预算裁剪（系统消息保留、最新消息必留、首条 user） |
 | `src/features/wiki/llm/stats.ts` | 对话状态条纯计算：吞吐（tok/s）、缓存命中率、上下文占用比例 |
 | `src/features/wiki/llm/backend.ts` | 会话级后端 id（`api:<preset>` / `acp:<runtimeId>`）解析、标签、直连可用性与请求参数解析（纯逻辑） |
-| `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、后端记忆、快照序列化（纯内存，持久化由视图负责） |
+| `src/features/wiki/llm/sessions.ts` | 会话增删改、分支、后端记忆、快照序列化（纯内存，持久化由视图负责）；`ChatSession.explorePath` 标记短篇专属追问会话（`create(title, backend, explorePath?)`，快照校验保留） |
 | `src/features/wiki/llm/diff.ts` | 行级 LCS diff（unified hunk、diffStat、文本格式化），权限弹窗与审计共用 |
 | `src/features/wiki/llm/audit.ts` | 审计事件 JSONL 序列化（writer 注入） |
 | `src/features/wiki/llm/acp/types.ts` | ACP 协议类型、JSON-RPC 错误码、终端/权限/宿主接口 |
@@ -125,17 +125,17 @@
 | `src/features/wiki/logic/lint.ts` | 断链 / 缺标题 / 重复标题 / 空页面 / 标签非法与重复 / frontmatter 属性链接检查与报告 |
 | `src/features/wiki/logic/lint-agent.ts` | `/lint` 全局体检：阶段一计划提示词（全量目录 + 问题页优先的正文节选，每页 700 字 / 合计 2.4 万字 / 索引 8000 字，`MAX_OUTLINE_*`）与阶段二改写提示词（本批全文，每页 1.2 万字，省略索引、只带本批问题）、`planRewriteBatches()` 预算分批、JSON 解析（outline 的 rewrite/delete、plan 的 pages/delete）、路径与删除目标校验（纯函数） |
 | `src/features/wiki/logic/query.ts` | 按查询词与标签打分、字符预算内拼上下文 |
-| `src/features/wiki/commands/` | 斜杠命令**一文件一命令**：`ingest.ts` / `explore.ts` / `query.ts` / `lint.ts` / `init.ts` 各自持有提示词、执行流程与结果渲染，`index.ts` 的 `COMMAND_RUNNERS` 负责分派；`task.ts` 是任务骨架 `runWikiTask()`（并发守卫 / `beginTask`+`endTask` / 进度消息 / 取消与失败文案 / `beginSnapshot`+`finishWikiSnapshot` / 收尾重绘保存），`ingest` `explore` `lint` 都走它，命令只写业务流程；`explore` 的 `ExploreRunOptions.commit` 让文档内触发在回答后自动走 `writePendingExploreRounds()`；命令通过 `host: LlmChatView` 使用 store/wiki/渲染/状态行/保存等宿主能力，view 只做会话准备与调用。新增命令：在 `commands/` 加文件 → `index.ts` 注册 runner → `logic/slash.ts` 补元数据，不要再往 view 里堆 `if (command.name === ...)` |
+| `src/features/wiki/commands/` | 斜杠命令**一文件一命令**：`ingest.ts` / `explore.ts` / `query.ts` / `lint.ts` / `init.ts` 各自持有提示词、执行流程与结果渲染，`index.ts` 的 `COMMAND_RUNNERS` 负责分派；`task.ts` 是任务骨架 `runWikiTask()`（并发守卫 / `beginTask`+`endTask` / 进度消息 / 取消与失败文案 / `beginSnapshot`+`finishWikiSnapshot` / 收尾重绘保存），`ingest` `explore` `lint` 都走它，命令只写业务流程；`explore` 的 `ExploreRunOptions.commit` 让文档内触发在回答后自动走 `writePendingExploreRounds()`；`exploreGrill` 把模型出的题与作答草稿存 `ExploreMeta.pendingGrill`，误关弹窗后再次调用只恢复原题不重新出题，弹窗内「换一组题」才重新生成，提交点评成功后才清空；命令通过 `host: LlmChatView` 使用 store/wiki/渲染/状态行/保存等宿主能力，view 只做会话准备与调用。新增命令：在 `commands/` 加文件 → `index.ts` 注册 runner → `logic/slash.ts` 补元数据，不要再往 view 里堆 `if (command.name === ...)` |
 | `src/features/wiki/logic/slash.ts` | `/ingest` `/explore` `/query` `/lint` `/init` 解析与提示（默认顺序即此序，旧默认顺序会自动迁移、用户自定义排序不动；`/ingest` 不带参数 = 批量 raw，`/explore` 不带参数 = 随机选题，`/init` 排在最后）；`SLASH_COMMANDS` 是元数据基准，`visibleSlashCommands` / `normalizeSlashCommandPrefs` / `slashCommandSummary` 负责按用户偏好过滤排序，`prefsFromRows` 把弹窗行（顺序+显隐）组装成偏好供关闭即保存复用 |
 | `src/features/wiki/logic/tags.ts` | 标签规范化、frontmatter tags 解析/写入/重命名/删除、frontmatter 属性链接识别与按属性名删除（`findFrontmatterLinks` / `removeFrontmatterKeys` / `stripAuthorLinks`）、tags.md 索引（纯函数） |
 | `src/features/wiki/logic/todo.ts` | ACP plan → `todo.md`，保留手动段落 |
 | `src/features/wiki/ui/wiki-service.ts` | Wiki 的 Vault adapter 实现：目录、页面列表（frontmatter + 正文 + 标签）、页面快照、raw 素材列表、写页面、移到 legacy、索引与 tags.md、标签批量改写、日志、待办；`lint(pages?)` 一次读盘返回 issues + pages，`cleanAuthorLinks(pages?)` 扫 wiki/raw/legacy 清掉作者属性链接并返回清理后的页面 |
-| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式输出与会话编排（`send` / 重新生成 / 停止 / 归档 / 会话增删改与落盘 / 斜杠命令分派 / 前后快照）、后端下拉、@笔记上下文；消息区渲染转交 `ui/chat-render.ts`，只保留 `renderMessages()` 等转发方法；`/explore` 消息的右键菜单由 `commands/explore.ts` 提供；`openLlmChatView`（打开/聚焦面板的唯一实现，命令面板与文档内追问共用）；`ensureExploreEntry(path)` 为文档内追问找/建 explore 入口消息；`ChatMessage.explore` 随会话落盘、ingest/lint/init 通用前后快照与确定性清理 author 属性链接 |
-| `src/features/wiki/ui/explore-doc.ts` | 探索短篇文档内入口：凭 `obplugin-explore` 属性在每个 Markdown 窗格 `contentEl` 底部挂悬浮追问条（textarea Enter 提交 ask、swords 按钮 grill，DOM 用窗格自己的 document，按窗格一份）、`editor-menu` / `file-menu` 补 ask/grill 项（`claimMenuItem` 去重）；`ensureChatReady` 打开对话面板并挡任务中操作；文档内触发的问答自动写回（`commit:true`）；`metadataCache.changed` / `layout-change` / `file-open` / `active-leaf-change` / `window-open` 对齐刷新 |
+| `src/features/wiki/ui/llm-chat-view.ts` | 右侧栏对话视图：流式输出与会话编排（`send` / 重新生成 / 停止 / 归档 / 会话增删改与落盘 / 斜杠命令分派 / 前后快照）、后端下拉、@笔记上下文；消息区渲染转交 `ui/chat-render.ts`，只保留 `renderMessages()` 等转发方法；`/explore` 消息的右键菜单由 `commands/explore.ts` 提供；`openLlmChatView`（打开/聚焦面板的唯一实现，命令面板与文档内追问共用）；`ensureExploreEntry(path)` 只找/建带 `explorePath` 的「探索：标题」独立会话（文档追问不混进主对话）并补入口消息；`ChatMessage.explore` 随会话落盘、ingest/lint/init 通用前后快照与确定性清理 author 属性链接 |
+| `src/features/wiki/ui/explore-doc.ts` | 探索短篇文档内入口：凭 `obplugin-explore` 属性在每个 Markdown 窗格 `contentEl` 底部挂悬浮追问条（textarea Enter 提交 ask、swords 按钮 grill，DOM 用窗格自己的 document，按窗格一份）、`editor-menu` / `file-menu` 补 ask/grill 项（`claimMenuItem` 去重）；`ensureChatReady` 打开对话面板并挡任务中操作；文档内触发的问答走独立探索会话并自动写回（`commit:true`），grill 未提交题组可重复恢复；`metadataCache.changed` / `layout-change` / `file-open` / `active-leaf-change` / `window-open` 对齐刷新 |
 | `src/features/wiki/ui/chat-render.ts` | 消息区渲染器 `ChatRenderer`：增量重绘（`patchMessages` 只重建状态变化的行，新增行插在状态行之前；会话切换 / 消息变少 / DOM 失效才全量）、执行中状态行（合帧 + 秒数）、流式节点抓取与 ~20fps 合帧写入、滚动跟随（`pinnedToBottom`）、ingest「查看改动」按钮；数据与动作全部经 `ChatRenderHost` 惰性取（`app()` / `store()` / `isStreaming()` / `onCopy()` …），比较规则仍在 `ui/message-row.ts` |
 | `src/features/wiki/ui/chat-utils.ts` | 对话视图抽出的纯函数（噪声过滤、diff 统计、会话快照、改动标记、消息时间标签 `formatMessageTime`、取消哨兵 `TaskCancelledError` / `isTaskCancelled`），不依赖 obsidian，可单测 |
 | `src/features/wiki/ui/message-row.ts` | 消息行增量渲染的纯逻辑 `messageRowState()` / `sameRowState()`：决定重绘时哪一行要重建（内容、探索徽标、用户消息的下一条助手消息、生成状态与快照历史），不依赖 obsidian，可单测 |
-| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 提问与 grill me 作答的多行输入）弹窗 |
+| `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 提问与 grill me 作答的多行输入；支持 `initialValues` 预填草稿、`onDismiss` 误关回传当前输入、`extraAction` 追加「换一组题」按钮）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
 | `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |

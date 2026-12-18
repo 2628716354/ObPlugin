@@ -164,4 +164,5 @@
 
 - **文档内挂件按窗格一份，挂在 `MarkdownView.contentEl`**：悬浮追问条（`features/wiki/ui/explore-doc.ts`）参考悬浮大纲的宿主模式，DOM 用窗格自己的 document（`contentEl` 创建）以兼容弹窗窗口；`contentEl` 临时加 `.obplugin-explore-host`（`position: relative`）作定位宿主，销毁时摘掉；不要做成全局面板或 `document.querySelector` 找当前窗格。
 - **识别只看 frontmatter 属性 `obplugin-explore: true`**：走 `metadataCache.getFileCache(file).frontmatter`（同步，菜单回调可用），并监听 `metadataCache.changed` 补「刚写入 / 属性刚编辑」的场景；不要靠路径或文件名猜短篇。菜单项在 `editor-menu` 与 `file-menu` 各挂一份，同一份菜单用 `claimMenuItem` 按 id 去重（`explore-doc-ask` / `explore-doc-grill`）。
-- **文档内触发必须自动写回**：原会话可能已被删除，`ensureExploreEntry()` 用同路径找旧入口，找不到就新建「探索：标题」会话；`exploreAsk` / `exploreGrill` 传 `{commit:true}`，答完立即写回，不能只留在会话里等用户再找。写回用 `appendExploreReviewRounds()` 只追加未写轮次并续编号；**不要用全量重建的 `appendExploreReview()` 覆盖文档**，否则会丢掉旧会话之前已经写回的「学与问」段。
+- **文档内触发必须自动写回**：`ensureExploreEntry()` 只复用/新建带 `explorePath` 的独立「探索：标题」会话，**不要切到执行 `/explore` 的主对话**（主对话用来执行指令，追问混进去上下文很快满）；`exploreAsk` / `exploreGrill` 传 `{commit:true}`，答完立即写回，不能只留在会话里等用户再找。写回用 `appendExploreReviewRounds()` 只追加未写轮次并续编号；**不要用全量重建的 `appendExploreReview()` 覆盖文档**，否则会丢掉旧会话之前已经写回的「学与问」段。
+- **grill 的二层作答弹窗必须可重复打开**：模型出题后先存 `ExploreMeta.pendingGrill`（题组 + 草稿答案）再开弹窗；`QuestionsModal.onDismiss` 只在误关时回传草稿，提交 / 点「换一组题」不触发；再点 grill 直接恢复原题不重请模型，只有「换一组题」才重新生成；`pendingGrill` 成功点评后才清空，失败或取消都保留。

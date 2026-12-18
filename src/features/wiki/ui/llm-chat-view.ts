@@ -1148,53 +1148,61 @@ export class LlmChatView extends ItemView {
   }
 
   /**
-   * 文档内追问 / 拷打：找到或创建短篇在会话里的 explore 入口。
-   * 优先复用任意会话里已有的同路径入口（保持轮次连续），都在的话优先当前会话；
-   * 找不到时新建一个「探索：标题」会话，旧会话被删后文档仍可独立追问。
+   * 文档内追问 / 拷打：找到或创建短篇专属的独立会话入口。
+   * 不再复用执行 `/explore` 的主对话（避免追问把主对话上下文撑满）；
+   * 只认带 `explorePath` 的「探索：标题」会话，找不到就新开一个，旧会话删了也能继续用。
    */
   ensureExploreEntry(path: string): { session: ChatSession; message: ChatMessage } | null {
-    const existing = this.findExploreEntry(path);
-    if (existing) {
-      if (this.store.active()?.id !== existing.session.id) {
-        this.store.setActive(existing.session.id);
-        this.renderAll();
-        void this.saveSessions();
-      }
-      return existing;
+    const existing = this.findDedicatedExploreSession(path);
+    const existingTitle = existing?.messages.find(
+      (item) => item.explore?.path === path,
+    )?.explore?.title;
+    const title = existingTitle || this.exploreDocTitle(path);
+    const session =
+      existing ??
+      this.store.create(`探索：${title}`.slice(0, 24), this.currentBackendId(), path);
+    let message = session.messages.find((item) => item.explore?.path === path) ?? null;
+    if (!message) {
+      const meta: ExploreMeta = { path, title, rounds: [], written: 0 };
+      message = this.store.append(session.id, {
+        role: "assistant",
+        content: renderExploreChatEntry(meta),
+        kind: "explore",
+        explore: meta,
+      });
     }
-
-    const file = this.app.vault.getAbstractFileByPath(path);
-    const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
-    const heading = cache?.headings?.find((item) => item.level === 1)?.heading?.trim();
-    const fallback = file instanceof TFile ? file.basename : path.split("/").pop()?.replace(/\.md$/i, "") ?? "";
-    const title = heading || fallback || "探索短篇";
-    const session = this.store.create(`探索：${title}`.slice(0, 24), this.currentBackendId());
-    const meta: ExploreMeta = { path, title, rounds: [], written: 0 };
-    const message = this.store.append(session.id, {
-      role: "assistant",
-      content: renderExploreChatEntry(meta),
-      kind: "explore",
-      explore: meta,
-    });
     if (!message) return null;
-    this.renderAll();
+    if (this.store.active()?.id !== session.id) {
+      this.store.setActive(session.id);
+      this.renderAll();
+    }
     void this.saveSessions();
     return { session, message };
   }
 
-  private findExploreEntry(
-    path: string,
-  ): { session: ChatSession; message: ChatMessage } | null {
+  /** 文档内追问的专属会话：优先当前会话（若就是本篇的），否则按列表找 */
+  private findDedicatedExploreSession(path: string): ChatSession | null {
+    const matches = (session: ChatSession): boolean =>
+      session.explorePath === path ||
+      // 兼容旧版已创建但没写 explorePath 的「探索：标题」独立会话
+      (!session.explorePath &&
+        session.title.startsWith("探索：") &&
+        session.messages.some((item) => item.explore?.path === path));
     const active = this.store.active();
-    const ordered = active
-      ? [active, ...this.store.list().filter((session) => session.id !== active.id)]
-      : this.store.list();
-    for (const session of ordered) {
-      for (const message of session.messages) {
-        if (message.explore?.path === path) return { session, message };
-      }
-    }
-    return null;
+    const found =
+      active && matches(active) ? active : this.store.list().find((session) => matches(session));
+    if (!found) return null;
+    if (found.explorePath !== path) found.explorePath = path;
+    return found;
+  }
+
+  private exploreDocTitle(path: string): string {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    const cache = file instanceof TFile ? this.app.metadataCache.getFileCache(file) : null;
+    const heading = cache?.headings?.find((item) => item.level === 1)?.heading?.trim();
+    const fallback =
+      file instanceof TFile ? file.basename : (path.split("/").pop()?.replace(/\.md$/i, "") ?? "");
+    return heading || fallback || "探索短篇";
   }
 
   finishLocal(session: ChatSession, content: string, kind?: "ingest"): void {

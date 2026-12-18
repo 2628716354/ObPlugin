@@ -243,6 +243,35 @@ describe("/explore 会话元数据", () => {
     expect(normalizeExploreMeta({ path: "../x.md", title: "潮汐" })).toBeNull();
   });
 
+  it("校验并保留未提交的 grill 题组与作答草稿", () => {
+    const meta = normalizeExploreMeta({
+      path: "AWiki/drafts/a.md",
+      title: "潮汐",
+      pendingGrill: {
+        at: 123,
+        questions: [" 问题一？ ", "", "问题二？", "问题三？", "超出上限的问题"],
+        answers: ["草稿一", "草稿二"],
+      },
+    });
+    expect(meta?.pendingGrill?.at).toBe(123);
+    expect(meta?.pendingGrill?.questions).toEqual(["问题一？", "问题二？", "问题三？"]);
+    expect(meta?.pendingGrill?.answers).toEqual(["草稿一", "草稿二"]);
+
+    expect(
+      normalizeExploreMeta({
+        path: "AWiki/drafts/a.md",
+        title: "潮汐",
+        pendingGrill: { questions: ["   "] },
+      })?.pendingGrill,
+    ).toBeUndefined();
+
+    const clone = cloneExploreMeta(meta!);
+    clone.pendingGrill?.questions.push("新题");
+    clone.pendingGrill?.answers.push("新草稿");
+    expect(meta?.pendingGrill?.questions).toHaveLength(3);
+    expect(meta?.pendingGrill?.answers).toHaveLength(2);
+  });
+
   it("分支与快照不会让会话共享 rounds 引用", () => {
     const clone = cloneExploreMeta({
       path: "AWiki/drafts/a.md",
@@ -278,5 +307,27 @@ describe("/explore 会话元数据", () => {
     expect(message?.kind).toBe("explore");
     expect(message?.explore?.title).toBe("潮汐");
     expect(message?.explore?.rounds[0].questions).toEqual(["为什么？"]);
+  });
+
+  it("独立探索会话的 explorePath 随会话落盘往返", () => {
+    const store = new SessionStore(() => AT, () => "dedicated");
+    const session = store.create("探索：潮汐", "api:deepseek", "AWiki/drafts/a.md");
+    store.append(session.id, {
+      role: "assistant",
+      content: "入口",
+      kind: "explore",
+      explore: {
+        path: "AWiki/drafts/a.md",
+        title: "潮汐",
+        rounds: [],
+        written: 0,
+        pendingGrill: { at: AT, questions: ["为什么会涨潮？"], answers: ["月球引力"] },
+      },
+    });
+    const restored = SessionStore.fromSnapshot(JSON.parse(JSON.stringify(store.toSnapshot())));
+    const active = restored.active();
+    expect(active?.explorePath).toBe("AWiki/drafts/a.md");
+    expect(active?.messages[0].explore?.pendingGrill?.questions).toEqual(["为什么会涨潮？"]);
+    expect(active?.messages[0].explore?.pendingGrill?.answers).toEqual(["月球引力"]);
   });
 });
