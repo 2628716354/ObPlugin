@@ -33,7 +33,7 @@ npm run build                              # tsc strict 类型检查 + esbuild �
 npm test                                   # vitest 单元测试（tests/）
 npm run test:watch                         # 测试监听模式
 npm run dev                                # 开发监听模式（不产出发布物）
-npm run deploy -- --vault "<库路径>"        # 本地安装到指定 Vault 用于调试
+npm run deploy -- --vault "<库路径>"        # 仅本地调试用，发版后不要执行
 npm run release                              # 发版：按提交类型自动判定版本位（默认）
 npm run release -- --bump patch              # 强制 patch（修 bug / 文案 / 重构 / 测试）
 npm run release -- --bump minor              # 强制 minor（用户可见的新功能）
@@ -48,7 +48,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - **发版前必须确认远端没有领先**：多个会话 / 多台机器可能同时开发同一个仓库。脚本预检会 `git fetch` 并比较远端 main 与本地 HEAD，远端领先或有分叉时**在升版本号之前就失败**（否则会留下「版本已升、tag 已建、push 被拒」的半成品）。手动开发时也要先 `git fetch --all` 再动手，避免重复实现别人已发布的功能
 
 - `styles.css` 是**手写源文件**，`npm run build` 只产出 `main.js`；两者都必须进 git（Release 附件依赖仓库根文件）
-- `npm run deploy` 只复制文件到 Vault，**Obsidian 需执行「Reload app without saving」或关开一次插件**才会加载新 `main.js`；`--skip-build` 只用于刚发版后，避免把旧产物复制过去
+- **发版后不要执行 `npm run deploy`**：发版链路到「远端 Release 附件 + jsDelivr 缓存刷新」为止，用户在插件设置里点「检查更新」拉取。`npm run deploy` 只是本地调试手段（只复制文件到指定 Vault，**Obsidian 需执行「Reload app without saving」或关开一次插件**才会加载新 `main.js`），发版后执行是多余的、还会绕开真实更新链路；只有用户明确要求本地调试时才用。`--skip-build` 仅用于刚构建完直接复制、避免重复构建
 - Release 附件用「`.uploading` 暂存名上传 → 删旧 → 重命名」的准原子流程，避免上传失败留下缺 `main.js` 的 Release；重命名失败会自动直接补传
 - 发版后不要手工再改版本号，也不要单独 `git push` tag，版本一致性由脚本保证
 
@@ -87,6 +87,8 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - 所有会改动 Wiki 的指令执行前后都要 Git 快照；**取消 ≠ 回滚**。
 - LLM 协议层不依赖 obsidian / DOM；ACP 只做协议，桌面端子进程走守卫。
 - 发版前确认远端没领先；**发版后如有后续提交，必须单独推送两个远端**（v1.40.37 后漏推过一次）。
+- **发版后不要执行本地 `npm run deploy`**（只用于本地调试）；发版流程到远端 Release + jsDelivr 为止，用户通过插件「检查更新」拉取。
+- 自研 UI 组件 / 样式实现时与宿主行为等价即可：能对照宿主 `app.css` / `theme.css` / `app.js` 就对照，不方便或成本高时不必强求，发版后由用户实机看差异；不要只凭 build + 单测通过就认为视觉一定没问题。
 - 仓库切换：隐藏窗口只能自己 show 自己；几何只做差量；show 失败绝不 hide 当前窗口。
 - 文件拖拽**原生优先**：直接拖必须留给 Obsidian，只有按住 Ctrl / Cmd 才转成系统级拖拽；「全部接管 + 按落点分派」实测会废掉原生拖放并造成拖拽状态残留，不要再试。
 - 双仓库必须保持公开：检查更新 / 自更新全部走匿名 jsDelivr、Gitee raw、GitHub contents，改私有后统一 404；要私有源码就另建公开分发仓库，不要把 token 打进 `main.js`。
