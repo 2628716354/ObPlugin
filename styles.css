@@ -832,7 +832,8 @@ body.obplugin-modal-open {
 .obplugin-modal-container {
   position: fixed;
   inset: 0;
-  z-index: var(--layer-modal, 50);
+  /* 比宿主设置弹窗（同为 modal 层）高 1 级，仍低于 menu(65) / tooltip(70) */
+  z-index: calc(var(--layer-modal, 50) + 1);
   display: flex;
   align-items: center;
   justify-content: center;

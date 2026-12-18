@@ -28,10 +28,12 @@ function stackFor(doc: Document): Modal[] {
 }
 
 function activeDocumentFor(app?: App): Document {
+  const scope = globalThis as { activeDocument?: Document; document?: Document };
+  // 优先当前聚焦窗口（设置弹窗 / 命令面板所在窗口），避免 activeLeaf 在另一个
+  // 弹窗窗口里时把弹窗挂到看不见的文档上
+  if (scope.activeDocument) return scope.activeDocument;
   const leafDoc = app?.workspace?.activeLeaf?.view?.containerEl?.ownerDocument;
   if (leafDoc) return leafDoc;
-  const scope = globalThis as { activeDocument?: Document; document?: Document };
-  if (scope.activeDocument) return scope.activeDocument;
   if (scope.document) return scope.document;
   throw new Error("没有可用的 Document，无法创建弹窗");
 }
@@ -53,6 +55,8 @@ export class Modal {
 
   private opened = false;
   private previousFocus: HTMLElement | null = null;
+  /** 只有键盘打开（焦点原元素带 :focus-visible）才归还焦点，鼠标点击不要留下高亮 */
+  private restoreFocus = false;
   private keydownHandler: ((event: KeyboardEvent) => void) | null = null;
   /** 是否允许 Esc / 点遮罩关闭；子类需要强制确认时可改为 false */
   protected closeOnEscape = true;
@@ -110,6 +114,7 @@ export class Modal {
     this.opened = true;
     const doc = this.containerEl.ownerDocument;
     this.previousFocus = (doc.activeElement as HTMLElement | null) ?? null;
+    this.restoreFocus = !!this.previousFocus?.matches?.(":focus-visible");
 
     doc.body.appendChild(this.containerEl);
     const stack = stackFor(doc);
@@ -144,8 +149,11 @@ export class Modal {
 
     this.onClose();
     this.containerEl.remove();
-    this.previousFocus?.focus?.({ preventScroll: true });
+    if (this.restoreFocus && this.previousFocus?.isConnected) {
+      this.previousFocus.focus({ preventScroll: true });
+    }
     this.previousFocus = null;
+    this.restoreFocus = false;
   }
 
   /** 多题弹窗等场景需要隐藏右上角关闭 ×（仍可 Esc / 点遮罩 / 底部按钮关闭） */
