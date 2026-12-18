@@ -2472,17 +2472,33 @@
   width: 100%;
 }
 
-/* grill me 多题弹窗：左边题目列表，右边当前题的作答区 */
+.obplugin-chat-modal-actions .obplugin-modal-extra-action {
+  margin-right: auto;
+}
+
+/* grill me 多题弹窗：左右两块面板（左题目列表 / 右当前题作答），底边对齐 */
 .modal-container .modal.obplugin-questions-modal--split {
-  width: min(820px, calc(100vw - 48px));
-  max-width: min(820px, calc(100vw - 48px));
+  width: min(860px, calc(100vw - 48px));
+  max-width: min(860px, calc(100vw - 48px));
+}
+
+.obplugin-questions-modal--split .modal-title {
+  margin-bottom: var(--size-4-1);
+  font-size: var(--font-ui-large);
+  font-weight: 650;
+}
+
+.obplugin-questions-modal--split .obplugin-chat-branch-hint {
+  margin: 0 0 var(--size-4-4);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
 }
 
 .obplugin-chat-questions--split {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  gap: var(--size-4-3);
-  height: min(52vh, 420px);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: var(--size-4-4);
+  height: min(56vh, 440px);
   max-height: none;
   overflow: hidden;
 }
@@ -2490,9 +2506,12 @@
 .obplugin-q-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-height: 0;
-  padding-right: 4px;
+  padding: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
   overflow: auto;
 }
 
@@ -2500,21 +2519,22 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--background-modifier-border);
+  padding: 10px 10px 10px 12px;
+  border: none;
   border-radius: var(--radius-s);
-  background-color: var(--background-secondary);
+  background-color: transparent;
   color: var(--text-normal);
-  box-shadow: none;
+  box-shadow: inset 2px 0 0 transparent;
   text-align: left;
   white-space: normal;
   cursor: pointer;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
 }
 
 .obplugin-q-tab:hover {
@@ -2522,55 +2542,132 @@
 }
 
 .obplugin-q-tab.is-active {
-  border-color: var(--interactive-accent);
   background-color: var(--background-primary);
-  box-shadow: 0 0 0 1px var(--interactive-accent);
+  box-shadow: inset 2px 0 0 var(--interactive-accent);
+}
+
+.obplugin-q-tab.is-active:hover {
+  background-color: var(--background-primary);
 }
 
 .obplugin-q-tab:focus-visible {
   outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+.obplugin-q-tab-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .obplugin-q-tab-num {
-  color: var(--text-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: var(--background-modifier-border);
+  color: var(--text-muted);
   font-size: var(--font-ui-smaller);
-  font-weight: var(--font-semibold, 600);
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-.obplugin-q-tab.is-answered .obplugin-q-tab-num::after {
-  content: " · 已写";
-  color: var(--text-faint);
-  font-weight: 400;
+.obplugin-q-tab.is-active .obplugin-q-tab-num {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.obplugin-q-tab-status {
+  display: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.5;
+}
+
+.obplugin-q-tab.is-answered .obplugin-q-tab-status {
+  display: inline-block;
 }
 
 .obplugin-q-tab-text {
-  color: var(--text-normal);
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-muted);
   font-size: var(--font-ui-small);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.obplugin-q-tab:hover .obplugin-q-tab-text,
+.obplugin-q-tab.is-active .obplugin-q-tab-text {
+  color: var(--text-normal);
 }
 
 .obplugin-q-pane {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--size-4-3);
   min-width: 0;
   min-height: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-q-pane-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  max-height: 45%;
+  overflow: auto;
 }
 
 .obplugin-q-pane-title {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+.obplugin-q-pane-question {
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .obplugin-chat-questions--split .obplugin-q-answer {
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  line-height: 1.6;
   resize: none;
+}
+
+.obplugin-chat-questions--split .obplugin-q-answer:focus {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  outline: none;
 }
 
 .obplugin-chat-branch-hint {

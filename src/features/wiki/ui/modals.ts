@@ -121,6 +121,7 @@ export class QuestionsModal extends Modal {
       const extra = this.options.extraAction;
       addActionButton(actions, {
         text: extra.text,
+        cls: "obplugin-modal-extra-action",
         onClick: () => {
           this.skipDismiss = true;
           extra.onClick();
@@ -170,7 +171,9 @@ export class QuestionsModal extends Modal {
     });
     const listEl = layout.createDiv({ cls: "obplugin-q-list" });
     const pane = layout.createDiv({ cls: "obplugin-q-pane" });
-    const paneTitle = pane.createSpan({ cls: "obplugin-q-pane-title" });
+    const paneHead = pane.createDiv({ cls: "obplugin-q-pane-head" });
+    const paneTitle = paneHead.createSpan({ cls: "obplugin-q-pane-title" });
+    const paneQuestion = paneHead.createDiv({ cls: "obplugin-q-pane-question" });
     const input = pane.createEl("textarea", {
       cls: "obplugin-textarea obplugin-q-answer",
       placeholder: fields[0]?.placeholder ?? "",
@@ -198,6 +201,7 @@ export class QuestionsModal extends Modal {
         input.placeholder = fields[index]?.placeholder ?? "";
       }
       paneTitle.setText(`第 ${index + 1} 题 / 共 ${fields.length} 题`);
+      paneQuestion.setText(fields[index]?.label ?? "");
       paintTabs();
       input.focus();
       const end = input.value.length;
@@ -207,7 +211,9 @@ export class QuestionsModal extends Modal {
     fields.forEach((field, index) => {
       const tab = listEl.createEl("button", { cls: "obplugin-q-tab", type: "button" });
       tab.setAttribute("role", "tab");
-      tab.createSpan({ cls: "obplugin-q-tab-num", text: `第 ${index + 1} 题` });
+      const head = tab.createDiv({ cls: "obplugin-q-tab-head" });
+      head.createSpan({ cls: "obplugin-q-tab-num", text: `${index + 1}` });
+      head.createSpan({ cls: "obplugin-q-tab-status", text: "已答" });
       tab.createDiv({ cls: "obplugin-q-tab-text", text: field.label });
       tab.addEventListener("click", () => select(index));
       this.splitTabs.push(tab);
