@@ -1,7 +1,7 @@
 /**
  * Wiki 维护卡片：服务商预设 / 密钥 / 采样参数、高级设置弹窗、全局策略（Wiki 根目录、标签）。
  */
-import { Notice } from "obsidian";
+
 import type { ProviderId } from "../../../features/wiki/llm/types";
 import {
   isPreset,
@@ -15,6 +15,7 @@ import { SlashCommandModal } from "../../../features/wiki/ui/slash-command-modal
 import { clampLlmNumbers } from "../llm-fields";
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface LlmState {
   /** LLM：当前协议与当前协议的接入参数 */
   llmPreset: LLMPreset;

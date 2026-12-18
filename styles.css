@@ -822,6 +822,307 @@
   margin: var(--size-4-2) 0;
 }
 
+/* ---------- 自研通用组件：弹窗 / 轻提示 / 选择器 / 菜单 / 设置行 ---------- */
+/* 不依赖 Obsidian 的 .modal / .modal-container 等宿主内部结构；只使用主题 CSS 变量 */
+
+body.obplugin-modal-open {
+  overflow: hidden;
+}
+
+.obplugin-modal-container {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal, 50);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+}
+
+.obplugin-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.obplugin-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 85vh;
+  box-sizing: border-box;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-l);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: var(--shadow-l);
+  overflow: hidden;
+}
+
+.obplugin-modal-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-4) var(--size-4-4) var(--size-4-2);
+}
+
+.obplugin-modal-header.is-hidden {
+  display: none;
+}
+
+.obplugin-modal-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-ui-large);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.obplugin-modal .obplugin-modal-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.obplugin-modal-close:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.obplugin-modal-close.is-hidden {
+  display: none;
+}
+
+.obplugin-modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: var(--size-4-2) var(--size-4-4) var(--size-4-4);
+  overflow-y: auto;
+}
+
+.obplugin-notice-container {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: var(--layer-notice, 60);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.obplugin-notice {
+  pointer-events: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+  cursor: pointer;
+  word-break: break-word;
+}
+
+.obplugin-notice-message {
+  white-space: pre-wrap;
+}
+
+.obplugin-suggest-modal .obplugin-modal-content {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.obplugin-suggest {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.obplugin-suggest-input {
+  margin: 12px 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-modifier-form-field);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  outline: none;
+}
+
+.obplugin-suggest-input:focus {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.obplugin-suggest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(50vh, 380px);
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+.obplugin-suggest-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-s);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.obplugin-suggest-item.is-active {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-suggest-empty {
+  padding: 12px 10px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-suggest-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-suggest-footer.is-hidden {
+  display: none;
+}
+
+.obplugin-suggest-hint kbd {
+  margin-right: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-menu {
+  position: fixed;
+  z-index: var(--layer-menu, 65);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  max-width: 320px;
+  padding: 4px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.obplugin-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.obplugin-menu-item:hover,
+.obplugin-menu-item.is-active {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-menu-item.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.obplugin-menu-item-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.obplugin-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background-color: var(--background-modifier-border);
+}
+
+.obplugin-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: 6px 0;
+}
+
+.obplugin-setting .setting-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.obplugin-setting .setting-item-name {
+  font-size: var(--font-ui-small);
+}
+
+.obplugin-setting .setting-item-description {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-setting .setting-item-description:empty {
+  display: none;
+}
+
+.obplugin-setting .setting-item-control {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.obplugin-toggle {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--interactive-accent);
+}
+
+.obplugin-slider-input {
+  accent-color: var(--interactive-accent);
+}
+
+.obplugin-btn {
+  cursor: pointer;
+}
+
 /* 功能能力管理弹窗（卡片标题旁齿轮）：一行一条命令 / 图标 */
 .obplugin-capability-modal {
   width: min(640px, 92vw);
@@ -830,7 +1131,7 @@
 }
 
 /* 弹窗内容自己不滚动：顶部说明与右上角「恢复默认」固定，只有下面的列表滚 */
-.obplugin-capability-modal .modal-content {
+.obplugin-capability-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -952,7 +1253,7 @@
 }
 
 /* 标题与搜索行冻结：滚动发生在网格内部 */
-.obplugin-icon-modal .modal-content {
+.obplugin-icon-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1939,7 +2240,7 @@
 }
 
 /* 差异弹窗 */
-.modal.obplugin-diff-modal {
+.obplugin-modal.obplugin-diff-modal {
   width: min(920px, 92vw);
 }
 
@@ -2478,19 +2779,19 @@
 }
 
 /* grill me 多题弹窗：左右两块面板（左题目列表 / 右当前题作答），底边对齐 */
-.modal-container .modal.obplugin-questions-modal--split {
+.obplugin-modal.obplugin-questions-modal--split {
   width: min(900px, calc(100vw - 48px));
   max-width: min(900px, calc(100vw - 48px));
 }
 
-.obplugin-questions-modal--split .modal-header {
+.obplugin-questions-modal--split .obplugin-modal-header {
   display: flex;
   align-items: center;
   gap: var(--size-4-2);
   margin-bottom: var(--size-4-4);
 }
 
-.modal.obplugin-questions-modal--split .modal-header .modal-title {
+.obplugin-questions-modal--split .obplugin-modal-header .obplugin-modal-title {
   flex: 0 0 auto;
   min-width: 0;
   margin-bottom: 0;
@@ -2532,19 +2833,8 @@
   color: var(--text-normal);
 }
 
-/* 隐藏关闭 ×：作用域覆盖整个 modal-container（不同 Obsidian 版本位置不同），
-   底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保留草稿 */
-.obplugin-questions-container--split .modal-close-button,
-.obplugin-questions-container--split .modal-header-button,
-.obplugin-questions-container--split [class*="modal-close"],
-.obplugin-questions-container--split [aria-label="Close"],
-.obplugin-questions-container--split [aria-label="关闭"],
-.obplugin-questions-container--split .modal-header > :not(.modal-title):not(.obplugin-modal-header-action),
-.obplugin-questions-container--split > :is(button, [role="button"], .clickable-icon),
-.modal.obplugin-questions-modal--split > :is(.modal-header-button, .modal-close-button, .clickable-icon:not(.obplugin-modal-header-action)),
-.modal.obplugin-questions-modal--split > :is([class*="close"], [aria-label="Close"], [aria-label="关闭"]) {
-  display: none !important;
-}
+/* 多题弹窗关闭 × 由组件 setCloseButtonVisible(false) 加 .is-hidden 隐藏；
+   底部「取消」/ Esc / 点击遮罩仍可关闭，误关仍保留草稿 */
 
 .obplugin-questions-modal--split .obplugin-chat-branch-hint {
   margin: 0 0 var(--size-4-4);
@@ -2822,9 +3112,10 @@
 .obplugin-pdf-export-modal {
   width: min(1100px, 94vw);
   height: min(86vh, 900px);
+  max-height: min(86vh, 900px);
 }
 
-.obplugin-pdf-export-modal .modal-content {
+.obplugin-pdf-export-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -2876,7 +3167,7 @@
 }
 
 /* 标题带落盘去向（导出 - E:\ · 同名覆盖），路径长时省略而不是换行 */
-.obplugin-pdf-export-modal .modal-title {
+.obplugin-pdf-export-modal .obplugin-modal-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3079,7 +3370,7 @@
     flex-direction: column;
 }
 
-.modal-style-settings .modal-content {
+.modal-style-settings .obplugin-modal-content {
     flex-grow: 1;
     margin: 0;
     display: flex;
@@ -3465,24 +3756,16 @@
     box-shadow: none;
 }
 
-/* ---------- 样式设置弹窗（上游挂在设置页，这里用 Modal 承载） ---------- */
-/* 默认就开到接近整屏：左侧几百项配置 + 右侧预览，太小的话两边都要滚很久。
-   `.modal-container .modal.` 三级选择器：主题常用 `.theme-dark .modal { width: 80vw }`
-   这类双类名规则，只写 `.modal.xxx` 会被同优先级的主题规则压掉。 */
-.modal-container .modal.obplugin-style-settings-modal {
+/* ---------- 样式设置弹窗 ---------- */
+/* 默认就开到接近整屏：左侧几百项配置 + 右侧预览，太小的话两边都要滚很久。 */
+.obplugin-modal.obplugin-style-settings-modal {
   width: min(980px, 92vw);
   max-width: min(980px, 92vw);
   height: min(880px, 92vh);
   max-height: min(880px, 92vh);
-}
-
-/* 不少主题把 --modal-background 做成半透明 + 模糊，面板里的文字会和后面的设置页
-   叠在一起（能看到两页文字互相穿透）；用双类名压过 `.modal` 的背景声明 */
-.modal.obplugin-style-settings-modal {
   background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   box-shadow: var(--shadow-l);
-  /* 铺满时宽高写成 100vw/100vh，border-box 才不会多出边框那 2px */
   box-sizing: border-box;
 }
 
@@ -3501,17 +3784,17 @@
 
 /* 竖排：标题栏固定，内容区吃掉剩余高度。原来内容区写 height:100%，
    会连同标题栏一起超出弹窗高度，底部被裁掉一截（预览最后一行看不见）。 */
-.modal.obplugin-style-settings-modal {
+.obplugin-modal.obplugin-style-settings-modal {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.obplugin-style-settings-modal .modal-header {
+.obplugin-style-settings-modal .obplugin-modal-header {
   flex: 0 0 auto;
 }
 
-.obplugin-style-settings-modal .modal-content {
+.obplugin-style-settings-modal .obplugin-modal-content {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -3846,7 +4129,7 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
 /* 顶部保存区 + tab 栏冻结，只有下面的列表滚动；modal-content 自己不滚，
    否则输入框会跟着滚走（用户明确要求它始终钉在最顶层）。 */
 /* 固定尺寸：切 tab 只换列表内容，弹窗本身绝不能跟着内容伸缩 */
-.modal-container .modal.obplugin-palette-modal {
+.obplugin-modal.obplugin-palette-modal {
   display: flex;
   flex-direction: column;
   width: min(720px, 92vw);
@@ -3855,7 +4138,7 @@ button.obplugin-scope-head-action:hover { background: var(--background-modifier-
   overflow: hidden;
 }
 
-.obplugin-palette-modal .modal-content {
+.obplugin-palette-modal .obplugin-modal-content {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -4086,7 +4369,7 @@ button.obplugin-palette-keys:hover {
 }
 
 /* 编辑方案：名字 + JSON 快照 + 操作按钮 */
-.obplugin-scheme-edit-modal .modal-content {
+.obplugin-scheme-edit-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-2);
@@ -4196,14 +4479,11 @@ button.obplugin-palette-keys:hover {
 }
 
 /* ---------- 「实时预览」弹窗（预览从主弹窗拆出来独立成窗） ---------- */
-.modal-container .modal.obplugin-style-preview-modal {
+.obplugin-modal.obplugin-style-preview-modal {
   width: min(1040px, 90vw);
   max-width: min(1040px, 90vw);
   height: min(860px, 90vh);
   max-height: min(860px, 90vh);
-}
-
-.modal.obplugin-style-preview-modal {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4213,11 +4493,11 @@ button.obplugin-palette-keys:hover {
   box-shadow: var(--shadow-l);
 }
 
-.obplugin-style-preview-modal .modal-header {
+.obplugin-style-preview-modal .obplugin-modal-header {
   flex: 0 0 auto;
 }
 
-.obplugin-style-preview-modal .modal-content {
+.obplugin-style-preview-modal .obplugin-modal-content {
   box-sizing: border-box;
   flex: 1 1 auto;
   min-height: 0;

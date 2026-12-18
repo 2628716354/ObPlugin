@@ -4,9 +4,10 @@
  * 收藏顺序就是数组顺序（后收藏的排在后面）。点星标只改插件设置并通知面板
  * 移动卡片，卡片本身不重建，避免重复 id 与 Alpine 绑定失效。
  */
-import { Notice } from "obsidian";
+
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface FavoritesState {
   /** 收藏的功能 id，顺序即「收藏」页里的展示顺序 */
   favoriteIds: string[];

@@ -7,7 +7,7 @@
  * - 清空回收站要二次确认；
  * - 空回收站给出提示（以及「需选择移到 Obsidian 回收站」的说明）。
  */
-import { ItemView, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, setIcon, type WorkspaceLeaf } from "obsidian";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { confirmAction } from "../../../core/ui/confirm-modal";
 import { formatFileSize } from "../../../core/format";
@@ -22,6 +22,7 @@ import {
 } from "../core";
 import type { Trash, TrashItem } from "../model";
 
+import { Notice } from "../../../core/ui/notice";
 /** 按扩展名挑一个贴近文件浏览器的图标 */
 function iconForFile(name: string): string {
   const ext = name.split(".").pop()?.toLowerCase() ?? "";

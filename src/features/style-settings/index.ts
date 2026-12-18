@@ -8,7 +8,7 @@
  * 解析/校验/CSS 下发在 core/，界面在 ui/；这里只负责生命周期接管、把设置值存进
  * ObPlugin 的 data.json、以及入口（卡片按钮 / 命令）。
  */
-import { Notice } from "obsidian";
+
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import type { SettingValue } from "./core/types";
 import { SCHEME_DIR_NAME, SchemeFileStore } from "./core/scheme-files";
@@ -17,6 +17,7 @@ import { StyleSettingsRuntime, type StyleSettingsHost } from "./runtime";
 import { StyleSettingsModal } from "./ui/style-settings-modal";
 import { styleSettingsCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 let runtime: StyleSettingsRuntime | null = null;
 let modal: StyleSettingsModal | null = null;
 let saveTimer = 0;

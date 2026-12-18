@@ -6,7 +6,7 @@
  * 文档内触发的轮次答完自动写回短篇文末（`options.commit`），
  * 不依赖原来的 `/explore` 对话还在不在。
  */
-import { MarkdownView, Notice, setIcon, TFile, type Menu, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
+import { MarkdownView, setIcon, TFile, type Menu, type TAbstractFile, type WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { errorMessage } from "../../../core/errors";
 import { claimMenuItem } from "../../../core/host/menu";
@@ -16,6 +16,7 @@ import { exploreAsk, exploreGrill, runExploreAsk } from "../commands/explore";
 import { isExploreFrontmatter, MAX_EXPLORE_QUESTIONS, parseQuestions } from "../logic/explore";
 import { openLlmChatView, type LlmChatView } from "./llm-chat-view";
 
+import { Notice } from "../../../core/ui/notice";
 interface ExploreBar {
   leaf: WorkspaceLeaf;
   view: MarkdownView;

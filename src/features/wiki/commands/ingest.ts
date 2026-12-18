@@ -2,10 +2,7 @@
  * /ingest 命令实现（从 ui/llm-chat-view.ts 拆出）。
  * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
  */
-import {
-  Notice,
-  TFile,
-} from "obsidian";
+import { TFile } from "obsidian";
 import {
   parseBackendId,
 } from "../llm/backend";
@@ -46,6 +43,7 @@ import { runWikiTask } from "./task";
 
 import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
 
+import { Notice } from "../../../core/ui/notice";
 export function runIngest(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
   return runWikiTask(host, {
     session,

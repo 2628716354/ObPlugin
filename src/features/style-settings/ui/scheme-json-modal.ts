@@ -5,12 +5,16 @@
  * 而 AI 生成的 JSON 常常带旧版本主题的 key，这里会按当前主题的键清单过滤掉，
  * 并明确告诉用户丢了几项，避免「存进去一半不生效」。
  */
-import { App, Modal, Notice, Setting, TextAreaComponent } from "obsidian";
+import { App } from "obsidian";
 import { sanitizeSettingValues, type StyleScheme } from "../core/schemes";
 import type { SettingValues } from "../core/types";
 import { addPasteButton } from "../../../core/ui/clipboard";
 import { addActionButton } from "../../../core/ui/modal-actions";
 
+import { Modal } from "../../../core/ui/modal";
+import { Notice } from "../../../core/ui/notice";
+import { Setting } from "../../../core/ui/setting";
+import { TextAreaComponent } from "../../../core/ui/form";
 export interface SchemeJsonHost {
   /** 当前主题真实存在的键（含 `@@light` / `@@dark`） */
   knownKeys: ReadonlySet<string>;

@@ -366,3 +366,20 @@ describe("文本下载组件", () => {
     expect(link?.clicked).toBe(true);
   });
 });
+
+describe("自研选择器 / 轻提示", () => {
+  it("fuzzyScore 支持子序列命中并拒绝不匹配", async () => {
+    const { fuzzyScore } = await import("../src/core/ui/suggest-modal");
+    expect(fuzzyScore("", "任意")).toBe(0);
+    expect(fuzzyScore("abc", "a-b-c")).not.toBeNull();
+    expect(fuzzyScore("abc", "acb")).toBeNull();
+    expect(fuzzyScore("笔记", "我的笔记文件")).not.toBeNull();
+    // 连续命中分数高于跳字符命中
+    expect(fuzzyScore("abc", "abc")!).toBeGreaterThan(fuzzyScore("abc", "a-b-c")!);
+  });
+
+  it("无 DOM 环境 new Notice 不抛错", async () => {
+    const { Notice } = await import("../src/core/ui/notice");
+    expect(() => new Notice("测试提示")).not.toThrow();
+  });
+});

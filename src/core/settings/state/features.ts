@@ -1,7 +1,7 @@
 ﻿/**
  * 功能清单（齿轮浮层）：启停、拖拽排序、命令与功能区图标管理，以及功能自己的入口。
  */
-import { Notice } from "obsidian";
+
 import { CapabilityModal } from "../capability-modal";
 import { placeFeatureCards } from "../card-placement";
 import { normalizeFeatureOrder, orderFeatures } from "../config";
@@ -13,6 +13,7 @@ import {
 } from "../../../features/vault-switch";
 import type { AlpineScope, SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface FeatureState {
   /** 齿轮浮层里的功能列表 */
   featureItems: FeatureItem[];

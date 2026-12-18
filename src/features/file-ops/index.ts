@@ -13,7 +13,7 @@
  *
  * 仅桌面端生效；移动端只保留功能卡片，不注册任何监听。
  */
-import { Notice } from "obsidian";
+
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { getNodeRequire } from "../../core/node";
 import { vaultBasePath } from "../../core/vault-fs";
@@ -29,6 +29,7 @@ import {
 import { fileOpsSettingsCard } from "./settings-card";
 import { transferIntoVault, type TransferSource } from "./transfer";
 
+import { Notice } from "../../core/ui/notice";
 /** 内部剪贴板：即使系统剪贴板写不进去，Obsidian 内部复制/粘贴依然可用 */
 interface InternalClipboard {
   paths: string[];

@@ -6,12 +6,13 @@
  * - 支持弹窗（popout）多窗口：面板按窗格拆分，DOM 全部从窗格自己的 document 创建；
  * - 命令：固定 / 显隐 / 左右切换 / 折叠全部 / 搜索标题（默认 Alt+F）。
  */
-import { MarkdownView, Notice, type WorkspaceLeaf } from "obsidian";
+import { MarkdownView, type WorkspaceLeaf } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { normalizePosition, TOC_REFRESH_EVENT } from "./core";
 import { FloatingTocPanel } from "./panel";
 import { floatingTocSettingsCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 const PIN_COMMAND = "floating-toc-toggle-pin";
 const VISIBLE_COMMAND = "floating-toc-toggle-visible";
 const SIDE_COMMAND = "floating-toc-toggle-side";

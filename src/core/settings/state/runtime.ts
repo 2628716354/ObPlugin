@@ -1,7 +1,7 @@
 /**
  * Wiki 维护卡片的 ACP 运行时区：启用开关、运行时选择、安装 / 测试 / 卸载 / 打开目录。
  */
-import { Notice } from "obsidian";
+
 import { getRuntimeDefinition } from "../../../features/wiki/runtime/agent";
 import {
   checkRuntimeUpdate as checkUpdate,
@@ -15,6 +15,7 @@ import { errorMessage } from "../../errors";
 import { confirmAction } from "../../ui/confirm-modal";
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface RuntimeState {
   /** LLM：全局策略与 ACP 运行时状态 */
   acpEnabled: boolean;

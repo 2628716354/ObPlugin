@@ -5,7 +5,7 @@
  * 隐藏只影响输入 `/` 时的补全菜单，手动输入完整命令仍然可用。
  * 排序复用 core/ui/sortable-list 通用组件（Pointer Events + transform）。
  */
-import { App, Modal, Notice, setIcon } from "obsidian";
+import { App, setIcon } from "obsidian";
 import type { SettingsHost } from "../../../core/feature";
 import { SortableList } from "../../../core/ui/sortable-list";
 import { createIconButton } from "../../../core/ui/icon-button";
@@ -20,6 +20,8 @@ import {
 } from "../logic/slash";
 import { errorMessage } from "../../../core/errors";
 
+import { Modal } from "../../../core/ui/modal";
+import { Notice } from "../../../core/ui/notice";
 interface CommandRow {
   name: WikiCommandName;
   el: HTMLElement;

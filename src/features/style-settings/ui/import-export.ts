@@ -1,11 +1,14 @@
 /** 样式设置的导入 / 导出弹窗（自研实现）。 */
-import { App, ButtonComponent, Modal, Setting, TextAreaComponent } from "obsidian";
+import { App } from "obsidian";
 import type { SettingValue, SettingValues } from "../core/types";
 import { label } from "../core/locale";
 import { addPasteButton, addCopyButton } from "../../../core/ui/clipboard";
 import { addDownloadButton } from "../../../core/ui/download";
 import { errorMessage } from "../../../core/errors";
 
+import { ButtonComponent, TextAreaComponent } from "../../../core/ui/form";
+import { Modal } from "../../../core/ui/modal";
+import { Setting } from "../../../core/ui/setting";
 export class StyleSettingsExportModal extends Modal {
   constructor(
     app: App,

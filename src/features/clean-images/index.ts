@@ -8,7 +8,7 @@
  * 两个入口：命令「清理未引用的图片 / 全部附件」，外加一个功能区图标（默认用图片那条）。
  * 删除去向由设置决定：Obsidian 回收站（默认）/ 系统回收站 / 永久删除；永久删除必须二次确认。
  */
-import { Modal, Notice, TFile, type App } from "obsidian";
+import { TFile, type App } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { errorMessage } from "../../core/errors";
 import { formatFileSize } from "../../core/format";
@@ -24,6 +24,8 @@ import {
 } from "./core";
 import { cleanImagesSettingsCard } from "./settings-card";
 
+import { Modal } from "../../core/ui/modal";
+import { Notice } from "../../core/ui/notice";
 const IMAGE_COMMAND = "clean-unused-images";
 const ATTACHMENT_COMMAND = "clean-unused-attachments";
 

@@ -1,11 +1,12 @@
 /**
  * 版本检查与自更新（hero 区域的状态与按钮）。
  */
-import { Notice } from "obsidian";
+
 import { installRelease, reloadPlugin } from "../../updater";
 import { errorMessage } from "../../errors";
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface UpdateState {
   /** 当前版本号徽标 */
   badge: string;

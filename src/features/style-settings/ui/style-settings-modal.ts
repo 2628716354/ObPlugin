@@ -1,5 +1,5 @@
 /** 「样式设置」弹窗：只放配置项；预览拆成独立弹窗，由工具栏的「预览」按钮打开。 */
-import { App, Modal } from "obsidian";
+import { App } from "obsidian";
 import type { StyleIssue, StyleSection } from "../core/types";
 import type { StyleSettingsRuntime } from "../runtime";
 import { StyleSettingsPanel } from "./panel";
@@ -8,6 +8,7 @@ import { StyleSettingsPreviewModal } from "./preview-modal";
 import { hideTooltip } from "../../../core/ui/tooltip";
 import { errorMessage } from "../../../core/errors";
 
+import { Modal } from "../../../core/ui/modal";
 export class StyleSettingsModal extends Modal {
   private panel: StyleSettingsPanel | null = null;
   private sections: StyleSection[] = [];

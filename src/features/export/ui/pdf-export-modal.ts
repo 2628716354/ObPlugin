@@ -8,7 +8,7 @@
  * 放进普通 div 会被 Obsidian 样式污染（反过来也会污染面板）；Shadow DOM 天然隔离，
  * 也避免 iframe 撞 CSP 与 data URI 限制。
  */
-import { Modal } from "obsidian";
+
 import type { App } from "obsidian";
 import { errorMessage } from "../../../core/errors";
 import { addActionButton } from "../../../core/ui/modal-actions";
@@ -26,6 +26,7 @@ import {
 } from "../pdf/options";
 import type { MissingImageReport } from "../render/walk";
 
+import { isTopmostModal, Modal } from "../../../core/ui/modal";
 /** 导出范围：单篇 / 合并链接子笔记 / 文件夹内全部笔记（各生成一份） */
 export type PdfExportScope = "single" | "merged" | "folder";
 
@@ -201,9 +202,7 @@ export class PdfExportModal extends Modal {
 
   /** 自己是不是最上层弹窗（上面盖着别的弹窗时不要抢 Enter） */
   private isTopmost(): boolean {
-    const containers = Array.from(document.querySelectorAll(".modal-container"));
-    const own = this.modalEl.closest(".modal-container");
-    return !own || containers[containers.length - 1] === own;
+    return isTopmostModal(this.containerEl);
   }
 
   /** 标题里的去向文案：保存位置 + 同名处理，尽量短 */

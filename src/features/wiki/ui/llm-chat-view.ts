@@ -9,7 +9,7 @@
  *
  * 会话数据写入插件目录的 llm-sessions.json（Vault adapter，桌面与移动端通用）。
  */
-import { ItemView, Notice, setIcon, TFile, WorkspaceLeaf } from "obsidian";
+import { ItemView, setIcon, TFile, WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import { attachTooltip } from "../../../core/ui/tooltip";
 import { createIconButton } from "../../../core/ui/icon-button";
@@ -81,6 +81,7 @@ import {
 } from "./vault-git";
 import { WikiService } from "./wiki-service";
 
+import { Notice } from "../../../core/ui/notice";
 export const VIEW_TYPE_LLM_CHAT = "obplugin-llm-chat";
 
 /** 打开（或聚焦）右侧 LLM 对话面板；文档内追问与命令面板共用 */

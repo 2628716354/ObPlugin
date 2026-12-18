@@ -2,9 +2,10 @@
  * 批量导出用的文件夹选择器：列出全库文件夹（含「全库」根目录），输入即过滤。
  * 只做选择，导出流程由调用方接管。
  */
-import { FuzzySuggestModal, TFolder } from "obsidian";
+import { TFolder } from "obsidian";
 import type { App } from "obsidian";
 
+import { FuzzySuggestModal } from "../../../core/ui/suggest-modal";
 export class FolderPickerModal extends FuzzySuggestModal<TFolder> {
   constructor(
     app: App,

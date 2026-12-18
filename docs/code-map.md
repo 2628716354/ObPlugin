@@ -12,6 +12,12 @@
 | `src/core/host/menu.ts` | 右键菜单贡献点：`contributeFileMenuItem(scope, {id,title,icon,match,run})` 一处处理「是否显示 / 去重 / 随功能回收」；去重标记打在 `Menu` 对象上（`claimMenuItem`），跨插件实例共享 |
 | `src/core/host/plugin-settings.ts` | `openPluginSettings(host)`：打开本插件设置页并定位页签（未公开接口 + 降级 try/catch），不要在功能里各写一遍 |
 | `src/core/ui/popover.ts` | 通用浮层组件 `renderPopover({id,icon,label,content})` → `{toggle,panel}`：原生 Popover API（点外部 / Esc 由浏览器收起）+ CSS anchor positioning，样式在 styles.css 的 `.obplugin-popover` |
+| `src/core/ui/modal.ts` | 自研弹窗基础组件 `Modal`（替代 Obsidian `Modal`）：自有 `.obplugin-modal-*` DOM、遮罩 / Esc / 点遮罩关闭、焦点陷阱、层级栈、`activeDocument` 适配；`isTopmostModal(container)` 供嵌套弹窗判断 |
+| `src/core/ui/notice.ts` | 自研右上角轻提示 `Notice`（替代 Obsidian `Notice`）：自动消失 / `duration=0` 常驻、`setMessage` / `hide`、无 DOM 环境安全 no-op |
+| `src/core/ui/suggest-modal.ts` | 自研选择器 `SuggestModal` / `FuzzySuggestModal` 与 `fuzzyScore`：输入过滤、↑↓ / Enter / Esc、指令栏、空结果提示 |
+| `src/core/ui/setting.ts` | 自研设置行 `Setting`（替代 Obsidian `Setting`）：`addToggle` / `addDropdown` / `addText` / `addSlider` / `addButton`，沿用 `setting-item` 类名兼容现有样式 |
+| `src/core/ui/form.ts` | 自研表单小件 `ButtonComponent` / `TextAreaComponent`（替代 Obsidian 同名组件） |
+| `src/core/ui/menu.ts` | 自研轻量右键菜单 `Menu`（用于插件自建菜单；宿主文件菜单仍用 Obsidian `Menu`） |
 | `src/core/capabilities.ts` | 功能能力偏好纯逻辑：`capabilityKey` / `normalizeCapabilities` / `resolveCapabilityLabel` / `capabilitySummary`（不依赖 obsidian，可单测） |
 | `src/core/capability-registry.ts` | 能力登记表：`createHost()` 交给功能的 addCommand / addRibbonIcon 都经这里，按 `settings.capabilities` 决定挂不挂、叫什么、用哪个图标；支持 `apply` / `reset` / `removeCommand` / `clearFeature`，隐藏时给功能区返回脱管占位元素 |
 | `src/core/ui/tooltip.ts` | 全局悬浮提示基层组件：`attachTooltip` / `addInfoIcon` / `enhanceTooltips` / `hideTooltip`；每文档共用一个提示节点，悬停 60ms 即出、多行、越界翻转，`display` 同步显隐；支持**惰性内容** `() => string`（数量 / 状态类文案在显示那一刻才求值）；自动弹出有两道闸：指针触发要求「元素挂上之后指针真的动过」，focus 触发只认 Tab 键盘导航（点击 / 弹窗开关导致的焦点归还不弹） |
@@ -144,6 +150,6 @@
 | `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter/explore 短篇与问答复盘）、保存路径工具、纯函数（LLM 数值夹紧/对话工具/直连 ingest 提示词）、Zip Slip 条目校验；`tests/architecture.test.ts` 是架构硬检查（Node 20 兼容、`getNodeRequire` 守卫、LLM 协议层边界、悬浮提示、`workspace.on` 作用域）；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter/explore 短篇与问答复盘）、保存路径工具、纯函数（LLM 数值夹紧/对话工具/直连 ingest 提示词）、Zip Slip 条目校验；`tests/architecture.test.ts` 是架构硬检查（Node 20 兼容、`getNodeRequire` 守卫、LLM 协议层边界、悬浮提示、`workspace.on` 作用域、禁止从 `obsidian` 导入表现层 UI 组件）；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |

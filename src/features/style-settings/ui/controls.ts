@@ -1,5 +1,5 @@
 /** 自研样式设置控件：每种 @settings 类型对应一个 Obsidian Setting 行。 */
-import { Component, MarkdownRenderer, Setting, debounce } from "obsidian";
+import { Component, MarkdownRenderer, debounce } from "obsidian";
 import {
   isValidColor,
   isValidSavedColor,
@@ -33,6 +33,7 @@ import { addInfoIcon, attachTooltip } from "../../../core/ui/tooltip";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { closeColorPickers, openColorPicker } from "./color-picker";
 
+import { Setting } from "../../../core/ui/setting";
 const markdownHost = new Component();
 
 type Dropdown = ReturnType<Parameters<Setting["addDropdown"]>[0]>;

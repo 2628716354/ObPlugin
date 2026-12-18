@@ -5,12 +5,15 @@
  * 编辑：粘别人的配置、批量改色、删掉不想要的键都可以。保存时统一校验，坏 JSON 绝不
  * 落到磁盘覆盖原本能用的方案。
  */
-import { App, ButtonComponent, Modal, Notice, TextAreaComponent } from "obsidian";
+import { App } from "obsidian";
 import { parseSchemeValues, type StyleScheme } from "../core/schemes";
 import type { SettingValues } from "../core/types";
 import { addPasteButton } from "../../../core/ui/clipboard";
 import { errorMessage } from "../../../core/errors";
 
+import { ButtonComponent, TextAreaComponent } from "../../../core/ui/form";
+import { Modal } from "../../../core/ui/modal";
+import { Notice } from "../../../core/ui/notice";
 export interface SchemeEditHost {
   updateScheme(id: string, name: string, values: SettingValues): Promise<StyleScheme | null>;
   applyScheme(id: string): void;

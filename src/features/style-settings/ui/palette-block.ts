@@ -6,7 +6,7 @@
  * - 主题项：应用 = 只写「整体配色」这一个开关；「存为我的」= 应用后再快照成 JSON。
  * - 我的方案：应用 = 整批覆盖全部设置值；修改 = 直接改 JSON；删除要点两次。
  */
-import { App, Notice, Setting, setIcon } from "obsidian";
+import { App, setIcon } from "obsidian";
 import type { StyleSettingsStore } from "../core/manager";
 import type { SettingValues, StyleSection } from "../core/types";
 import { collectThemeKeys } from "../core/keys";
@@ -23,6 +23,8 @@ import { createIconButton } from "../../../core/ui/icon-button";
 import { SchemeEditModal } from "./scheme-edit-modal";
 import { ThemeKeysModal } from "./keys-modal";
 
+import { Notice } from "../../../core/ui/notice";
+import { Setting } from "../../../core/ui/setting";
 export interface PaletteHost {
   app: App;
   store: StyleSettingsStore;

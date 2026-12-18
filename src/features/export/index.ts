@@ -4,7 +4,7 @@
  *
  * 命令注册、导出流水线与设置卡片都收敛在这里；共享的保存/更新逻辑在 core。
  */
-import { Notice, TFile, TFolder } from "obsidian";
+import { TFile, TFolder } from "obsidian";
 import type { TAbstractFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { prepareSaveExport, resolvePathVariables, sanitizeFileName, writeSavePlan } from "../../core/save";
@@ -27,6 +27,7 @@ import { FolderPickerModal } from "./ui/folder-picker-modal";
 import { exportSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
 
+import { Notice } from "../../core/ui/notice";
 /** 渲染结果：字节 + 未嵌入的图片清单（口径三条流水线一致） */
 type RenderOutput = {
   bytes: Uint8Array;

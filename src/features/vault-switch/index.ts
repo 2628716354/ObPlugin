@@ -7,7 +7,7 @@
  * 实现依赖 undocumented 的 Electron IPC（vault-open）与 @electron/remote，
  * 拿不到能力时静默降级为 Obsidian 原生行为。移动端不注册任何补丁。
  */
-import { Notice, Platform } from "obsidian";
+import { Platform } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { writeClipboardText } from "../../core/ui/clipboard";
 import { getElectronBridge } from "./bridge";
@@ -15,6 +15,7 @@ import { VaultSwitchController } from "./controller";
 import { openVaultPicker } from "./picker-modal";
 import { vaultSwitchCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 /** 当前 controller（供命令与设置面板调用；停用时清空） */
 let controller: VaultSwitchController | null = null;
 

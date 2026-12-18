@@ -1,4 +1,5 @@
-import { Notice } from "obsidian";
+import { Notice } from "./notice";
+
 
 export interface ProgressNoticeOptions {
   /** 每秒在文案末尾追加已用时（`· 12s`），长任务用 */

@@ -3,7 +3,7 @@
  *
  * 走 `vault.adapter`，桌面端与移动端都能用；系统回收站不归这里管。
  */
-import { Notice, type WorkspaceLeaf } from "obsidian";
+import { type WorkspaceLeaf } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { confirmAction } from "../../core/ui/confirm-modal";
 import { TRASH_ROOT, TRASH_VIEW_TYPE } from "./core";
@@ -11,6 +11,7 @@ import { Trash } from "./model";
 import { TrashExplorerView } from "./ui/view";
 import { trashExplorerCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 const OPEN_COMMAND = "trash-explorer-open";
 const EMPTY_COMMAND = "trash-explorer-empty";
 

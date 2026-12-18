@@ -7,12 +7,13 @@
  * 所有修改走同一条串行队列，并且**在队列内部重新读取最新 meta**：
  * 连续点两次斑马纹 / 立刻改颜色时，后一次不会拿旧快照覆盖前一次。
  */
-import { Notice, TFile, type App } from "obsidian";
+import { TFile, type App } from "obsidian";
 import { errorMessage } from "../../core/errors";
 import { locateTable, updateTableMeta, type SourceTable } from "./core/source";
 import { pruneMetaToColumns } from "./core/meta";
 import type { TableMeta } from "./core/types";
 
+import { Notice } from "../../core/ui/notice";
 let writeChain: Promise<unknown> = Promise.resolve();
 
 export interface TableMutationResult {

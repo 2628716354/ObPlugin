@@ -6,9 +6,10 @@
  * 失败（未授权、焦点不在窗口、移动端 WebView）统一返回 null，由调用方提示用户手动按
  * Ctrl/⌘+V，而不是让弹窗抛错。
  */
-import { Notice } from "obsidian";
+
 import { createIconButton } from "./icon-button";
 
+import { Notice } from "./notice";
 /** 读取剪贴板纯文本；不可用或没有权限时返回 null（与「剪贴板为空」区分开） */
 export async function readClipboardText(target?: Window): Promise<string | null> {
   try {

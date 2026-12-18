@@ -7,7 +7,7 @@
  * 说明文字只挂在每行最前面的 ⓘ 图标上：提示不压在输入框上，避免遮挡输入与列表；
  * 图标用带预览的选择器（IconPickerModal），不再手填图标名。
  */
-import { App, Modal, Notice, setIcon } from "obsidian";
+import { App, setIcon } from "obsidian";
 import type ObPluginPlugin from "../../main";
 import type { CapabilityView } from "../capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "../capabilities";
@@ -17,6 +17,8 @@ import { createIconButton } from "../ui/icon-button";
 import { IconPickerModal } from "./icon-picker-modal";
 import { errorMessage } from "../errors";
 
+import { Modal } from "../ui/modal";
+import { Notice } from "../ui/notice";
 /** 卡片标题旁的齿轮按钮（静态模板，由各功能 settingsCard() 直接拼进去） */
 export function capabilityGear(featureId: string): string {
   return `

@@ -4,13 +4,15 @@
  * 为什么不放进导出弹窗：导出的是一份已有配置的 JSON，而这里输出的是**当前主题
  * 解析出来的可配置项清单**（含类型、可选值、当前值）+ 给 AI 的指令，用途完全不同。
  */
-import { App, Modal, TextAreaComponent } from "obsidian";
+import { App } from "obsidian";
 import { addCopyButton } from "../../../core/ui/clipboard";
 import { addDownloadButton } from "../../../core/ui/download";
 import { buildThemeKeysText } from "../core/keys";
 import type { SettingValues, StyleSection } from "../core/types";
 import { SchemeJsonModal, type SchemeJsonHost } from "./scheme-json-modal";
 
+import { Modal } from "../../../core/ui/modal";
+import { TextAreaComponent } from "../../../core/ui/form";
 export class ThemeKeysModal extends Modal {
   constructor(
     app: App,

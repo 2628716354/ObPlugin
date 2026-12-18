@@ -7,11 +7,12 @@
  * 拆开是为了让「另存为」对话框立刻出现 —— 渲染（解析 + 图片转 base64）可能要好几秒，
  * 放在对话框之前会让用户觉得点了没反应。
  */
-import { App, Notice, normalizePath } from "obsidian";
+import { App, normalizePath } from "obsidian";
 import { errorMessage } from "./errors";
 import { getNodeRequire } from "./node";
 import { ensureVaultFolder } from "./vault-fs";
 
+import { Notice } from "./ui/notice";
 interface ElectronDialog {
   showSaveDialogSync?: (window: unknown, options: Record<string, unknown>) => string | undefined;
 }

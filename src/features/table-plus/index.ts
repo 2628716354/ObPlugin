@@ -8,7 +8,7 @@
  *
  * 移动端可查看样式，但拖宽手柄与右键菜单只在非触屏桌面出现。
  */
-import { Notice, TFile } from "obsidian";
+import { TFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { errorMessage } from "../../core/errors";
 import { locateAllTables, updateTableMeta } from "./core/source";
@@ -17,6 +17,7 @@ import { createLivePreviewExtension } from "./live-preview";
 import { tablePlusSettingsCard } from "./settings-card";
 import { TableEnhancer } from "./view";
 
+import { Notice } from "../../core/ui/notice";
 const CLEAR_COMMAND = "table-plus-clear-note";
 
 function register(plugin: FeatureHost): FeatureRegistration {

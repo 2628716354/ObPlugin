@@ -2,9 +2,10 @@
  * 通用二次确认弹窗：删除 / 移除这类不可撤销的动作统一走这里，
  * 不要用「点两次」或 `window.confirm`（前者容易误触，后者在 Electron 里样式割裂）。
  */
-import { App, Modal } from "obsidian";
+import { App } from "obsidian";
 import { addConfirmButtons } from "./modal-actions";
 
+import { Modal } from "./modal";
 export interface ConfirmOptions {
   title: string;
   /** 正文，支持多行（\n 会按段落渲染） */

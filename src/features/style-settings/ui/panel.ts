@@ -3,7 +3,7 @@
  * 每项的说明与默认值收进 ⓘ 图标悬浮提示；搜索时忽略分类平铺全部结果。
  * 「整体配色」是第三块，把主题内置配色与我的方案放在同一层管理（见 palette-block）。
  */
-import { Setting, debounce, setIcon } from "obsidian";
+import { debounce, setIcon } from "obsidian";
 import { fuzzyMatches } from "../core/fuzzy";
 import type { CssVarValues, StyleSettingsStore } from "../core/manager";
 import { label, localizedDescription, localizedTitle } from "../core/locale";
@@ -22,6 +22,7 @@ import { renderControl } from "./controls";
 import { StyleSettingsExportModal, StyleSettingsImportModal } from "./import-export";
 import { PaletteManageModal } from "./palette-modal";
 
+import { Setting } from "../../../core/ui/setting";
 export interface PanelHost {
   store: StyleSettingsStore;
   app: import("obsidian").App;

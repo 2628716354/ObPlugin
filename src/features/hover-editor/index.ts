@@ -10,7 +10,7 @@
  * 用 `WorkspaceSplit` + `createLeafInParent` 造一个不参与布局的真实 leaf。
  * 若某次升级后不再生效，关闭本功能即可完全退回原生行为。
  */
-import { MarkdownView, Notice } from "obsidian";
+import { MarkdownView } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import {
   getPagePreviewPlugin,
@@ -20,6 +20,7 @@ import {
 import { HoverEditorManager } from "./manager";
 import { hoverEditorSettingsCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 const OPEN_COMMAND = "hover-editor-open";
 const CLOSE_COMMAND = "hover-editor-close-all";
 

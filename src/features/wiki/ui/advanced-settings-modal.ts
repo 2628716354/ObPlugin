@@ -4,12 +4,14 @@
  * 只放单个模型的连接与采样参数；全局策略与 ACP 运行时已移到主设置卡片。
  * 使用原生 DOM，避免把 Alpine 作用域带进 Modal（CSP 构建更稳）。
  */
-import { App, Modal, Notice } from "obsidian";
+import { App } from "obsidian";
 import type { SettingsHost } from "../../../core/feature";
 import { clampLlmNumbers } from "../../../core/settings/llm-fields";
 import { addConfirmButtons } from "../../../core/ui/modal-actions";
 import { LLM_PRESETS, inferPreset } from "../llm/presets";
 
+import { Modal } from "../../../core/ui/modal";
+import { Notice } from "../../../core/ui/notice";
 export class AdvancedSettingsModal extends Modal {
   constructor(
     app: App,

@@ -5,11 +5,13 @@
  *
  * 二次确认统一走 core/ui/confirm-modal.ts，不要在这里另写一份。
  */
-import { App, Modal, SuggestModal, TFile } from "obsidian";
+import { App, TFile } from "obsidian";
 import { addActionButton, addConfirmButtons } from "../../../core/ui/modal-actions";
 import { createIconButton } from "../../../core/ui/icon-button";
 import { diffLines, diffStat, type DiffHunk } from "../llm/diff";
 
+import { Modal } from "../../../core/ui/modal";
+import { SuggestModal } from "../../../core/ui/suggest-modal";
 /** 单行文本输入弹窗 */
 export class TextPromptModal extends Modal {
   constructor(
@@ -110,12 +112,11 @@ export class QuestionsModal extends Modal {
     this.splitTabs = [];
     this.splitActive = 0;
     this.splitMeta = null;
+    this.setCloseButtonVisible(true);
     this.titleEl.setText(this.options.heading);
     const split = this.options.fields.length >= 2;
-    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
-    // 多题弹窗把提示收进左侧列表底部的进度行，标题栏不再堆说明文字；
-    // 单题或旧版无 .modal-header（无法放标题栏控件）才保留提示行。
-    if (!split || !header) {
+    // 多题弹窗把提示收进左侧列表底部的进度行，标题栏不再堆说明文字
+    if (!split) {
       this.contentEl.createDiv({
         cls: "obplugin-chat-branch-hint",
         text: this.options.hint,
@@ -132,7 +133,6 @@ export class QuestionsModal extends Modal {
     const headerMounted = extra?.icon
       ? this.mountHeaderAction({ text: extra.text, icon: extra.icon, onClick: extra.onClick })
       : false;
-    if (split) this.removeCloseControls();
     if (extra && !headerMounted) {
       const run = (): void => {
         this.skipDismiss = true;
@@ -166,7 +166,6 @@ export class QuestionsModal extends Modal {
 
     window.setTimeout(() => {
       if (split) {
-        this.removeCloseControls();
         this.splitInput?.focus();
       } else {
         this.inputs[0]?.focus();
@@ -174,12 +173,10 @@ export class QuestionsModal extends Modal {
     }, 0);
   }
 
-  /** 把图标动作放进弹窗标题栏右上角；旧版 Obsidian 没有 `.modal-header` 时回退到底部按钮行 */
+  /** 把图标动作放进弹窗标题栏右上角（关闭按钮之前） */
   private mountHeaderAction(extra: { text: string; icon: string; onClick: () => void }): boolean {
-    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
-    if (!header) return false;
-    header.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
-    const button = createIconButton(header, {
+    this.headerEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
+    const button = createIconButton(this.headerEl, {
       baseClass: "clickable-icon",
       icon: extra.icon,
       tooltip: extra.text,
@@ -191,34 +188,8 @@ export class QuestionsModal extends Modal {
         this.close();
       },
     });
-    header.appendChild(button);
+    this.addHeaderAction(button);
     return true;
-  }
-
-  /**
-   * 移除多题弹窗的关闭按钮：不只认 `.modal-close-button`，
-   * Obsidian 不同版本 / 主题可能换类名或延后插入，按结构兜底。
-   */
-  private removeCloseControls(): void {
-    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
-    header
-      ?.querySelectorAll<HTMLElement>(
-        ":scope > *:not(.modal-title):not(.obplugin-modal-header-action)",
-      )
-      .forEach((el) => el.remove());
-    // Obsidian 1.15 的关闭 × 是 .modal 直属的 .modal-header-button.mod-raised.clickable-icon（内含 lucide-x），
-    // 既不带 close 字样也没有 aria-label，必须单独认这个类名。
-    this.modalEl
-      .querySelectorAll<HTMLElement>(
-        ":scope > .modal-header-button, :scope > .modal-close-button, :scope > .clickable-icon:not(.obplugin-modal-header-action)",
-      )
-      .forEach((el) => el.remove());
-    // 再扫整个 modal-container：其他版本可能把关闭 × 挂在 .modal 之外
-    this.containerEl
-      .querySelectorAll<HTMLElement>(
-        ".modal-close-button, .modal-header-button, [class*='modal-close'], [aria-label='Close'], [aria-label='关闭'], [data-tip='Close'], [data-tip='关闭'], :scope > button, :scope > [role='button'], :scope > .clickable-icon",
-      )
-      .forEach((el) => el.remove());
   }
 
   /** 单题（ask）：沿用上下结构 */
@@ -240,10 +211,8 @@ export class QuestionsModal extends Modal {
   /** 多题（grill）：左边题目列表，点击某题后右边显示该题的回答区 */
   private renderSplitQuestions(): void {
     this.modalEl.addClass("obplugin-questions-modal--split");
-    this.containerEl.addClass("obplugin-questions-container--split");
-    // 多题弹窗去掉右上角关闭 ×（DOM 层移除，不依赖具体类名 / CSS 加载顺序）：
-    // 底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保存草稿。
-    this.removeCloseControls();
+    // 多题弹窗隐藏右上角关闭 ×；底部「取消」/ Esc / 点击遮罩仍可关闭，误关仍保存草稿。
+    this.setCloseButtonVisible(false);
     const fields = this.options.fields;
     this.splitValues = fields.map((_, index) => this.options.initialValues?.[index] ?? "");
     const layout = this.contentEl.createDiv({
@@ -327,10 +296,10 @@ export class QuestionsModal extends Modal {
     if (!this.skipDismiss) {
       this.options.onDismiss?.(this.currentValues());
     }
-    this.modalEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
+    this.headerEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
     this.splitMeta = null;
     this.modalEl.removeClass("obplugin-questions-modal--split");
-    this.containerEl.removeClass("obplugin-questions-container--split");
+    this.setCloseButtonVisible(true);
     this.contentEl.empty();
   }
 }

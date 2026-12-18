@@ -3,12 +3,13 @@
  *
  * 悬停触发时先关掉未钉住的旧窗口；每次悬停都新开一个，不做同文件复用。
  */
-import { Notice, TFile, parseLinktext, type WorkspaceLeaf } from "obsidian";
+import { TFile, parseLinktext, type WorkspaceLeaf } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { HoverWindow } from "./window";
 import type { HoverRect } from "./core";
 import { detachItem } from "./internal";
 
+import { Notice } from "../../core/ui/notice";
 export class HoverEditorManager {
   /**
    * 悬浮窗层级：高于编辑器内容、低于 Obsidian 的 modal(50) / menu(65) / tooltip(70)。

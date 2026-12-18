@@ -4,7 +4,7 @@
  * 直接列出 `getIconIds()`（Obsidian 内置 + lucide），每格画真实图标 + 名字，
  * 避免让人凭记忆手填图标名。默认最多渲染 240 格，继续输入即可缩小范围。
  */
-import { App, Modal, getIconIds, setIcon } from "obsidian";
+import { App, getIconIds, setIcon } from "obsidian";
 import {
   displayIconName,
   filterIconChoices,
@@ -15,6 +15,7 @@ import { attachTooltip } from "../ui/tooltip";
 import { createIconButton } from "../ui/icon-button";
 import { createSearchInput } from "../ui/search-input";
 
+import { Modal } from "../ui/modal";
 export class IconPickerModal extends Modal {
   private readonly choices: IconChoice[];
   private gridEl!: HTMLElement;

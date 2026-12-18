@@ -5,11 +5,12 @@
  * 排序（v1.40.35）：上次切换过的目标排首项 → 已在后台有窗口的（可原地秒切）→ 其余。
  * 排除当前仓库后，只有两个仓库的场景下列表里只剩一个条目，回车即切。
  */
-import { SuggestModal } from "obsidian";
+
 import type { VaultSwitchController } from "./controller";
 import { normalizeVaultPath, orderVaultsForPicker } from "./core";
 import type { VaultEntry } from "./types";
 
+import { SuggestModal } from "../../core/ui/suggest-modal";
 function displayName(path: string): string {
   const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
   return parts[parts.length - 1] || path;

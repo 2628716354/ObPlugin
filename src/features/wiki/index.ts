@@ -3,7 +3,7 @@
  *
  * 纯逻辑在 ./logic，协议与 ACP 在 ./llm，Obsidian 接线在 ./ui。
  */
-import { Notice } from "obsidian";
+
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { selectMovesBack } from "./logic/paths";
 import { LlmChatView, openLlmChatView, VIEW_TYPE_LLM_CHAT } from "./ui/llm-chat-view";
@@ -13,6 +13,7 @@ import { WikiService } from "./ui/wiki-service";
 import { wikiSettingsCard } from "./settings-card";
 import { errorMessage } from "../../core/errors";
 
+import { Notice } from "../../core/ui/notice";
 /** Obsidian 无法注销已注册的视图，全生命周期只注册一次 */
 let viewRegistered = false;
 

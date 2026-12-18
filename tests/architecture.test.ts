@@ -72,6 +72,14 @@ const RULE_WORKSPACE_SCOPE: Rule = {
   ref: "AGENTS.md 第 3 节 / docs/conventions-notes.md「功能里的 workspace.on / document.addEventListener / 定时器一律挂 host.scope」",
 };
 
+const RULE_OBSIDIAN_UI = {
+  id: "own-ui-components",
+  title: "弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件必须用自研组件",
+  why: "Obsidian 的 Modal / Notice / Setting 等宿主 UI 的 DOM 与样式属于内部实现，升级或换主题就会变形；插件已统一提供等价自研组件。",
+  fix: "从 src/core/ui/ 导入：modal（Modal / isTopmostModal）、notice（Notice）、suggest-modal（SuggestModal / FuzzySuggestModal）、setting（Setting）、form（ButtonComponent / TextAreaComponent）、menu（自建右键菜单）。",
+  ref: "AGENTS.md 第 3 节「自研 UI 组件」/ docs/conventions-notes.md「UI 组件自研约定」",
+} satisfies Rule;
+
 function toPosix(path: string): string {
   return path.split("\\").join("/");
 }
@@ -184,6 +192,39 @@ function checkWorkspaceScope(files: SourceFile[]): Violation[] {
     );
 }
 
+const FORBIDDEN_OBSIDIAN_UI = new Set([
+  "Modal",
+  "Notice",
+  "SuggestModal",
+  "FuzzySuggestModal",
+  "Setting",
+  "ButtonComponent",
+  "TextAreaComponent",
+]);
+const OBSIDIAN_IMPORT_BLOCK = /import\s*\{([\s\S]*?)\}\s*from\s*["']obsidian["']/g;
+
+function checkObsidianUiImports(files: SourceFile[]): Violation[] {
+  const violations: Violation[] = [];
+  for (const file of files) {
+    for (const match of file.content.matchAll(OBSIDIAN_IMPORT_BLOCK)) {
+      const names = match[1]
+        .split(",")
+        .map((part) => part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0].trim())
+        .filter(Boolean);
+      const hit = names.find((name) => FORBIDDEN_OBSIDIAN_UI.has(name));
+      if (!hit) continue;
+      const line = file.content.slice(0, match.index ?? 0).split(/\r?\n/).length;
+      violations.push({
+        rule: RULE_OBSIDIAN_UI,
+        file: file.rel,
+        line,
+        text: `import { ${names.join(", ")} } from "obsidian"`,
+      });
+    }
+  }
+  return violations;
+}
+
 // ---------- 真实源码扫描 ----------
 
 describe("架构硬检查（AGENTS.md 红线）", () => {
@@ -205,6 +246,10 @@ describe("架构硬检查（AGENTS.md 红线）", () => {
 
   it("功能里不得直接 workspace.on，必须挂到 host.scope", () => {
     assertNoViolations(checkWorkspaceScope(SOURCE_FILES));
+  });
+
+  it("弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件必须用自研组件", () => {
+    assertNoViolations(checkObsidianUiImports(SOURCE_FILES));
   });
 });
 
@@ -278,5 +323,15 @@ describe("规则自检（反例必须被拦住且文案可指导修改）", () =
       { rel: "src/features/demo.ts", content: 'workspace.on("file-open", handler);\n' },
     ]);
     expectBlocked(violations, RULE_WORKSPACE_SCOPE, "src/features/demo.ts:1");
+  });
+
+  it("Obsidian UI 组件反例", () => {
+    const violations = checkObsidianUiImports([
+      {
+        rel: "src/features/demo.ts",
+        content: 'import { App, Modal, Notice } from "obsidian";\nnew Notice("x");\n',
+      },
+    ]);
+    expectBlocked(violations, RULE_OBSIDIAN_UI, "src/features/demo.ts:1");
   });
 });

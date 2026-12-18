@@ -2,10 +2,7 @@
  * /explore 命令实现（从 ui/llm-chat-view.ts 拆出）。
  * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
  */
-import {
-  Menu,
-  Notice,
-} from "obsidian";
+import { Menu } from "../../../core/ui/menu";
 import {
   errorMessage,
 } from "../ui/chat-utils";
@@ -37,6 +34,7 @@ import { runWikiTask } from "./task";
 
 import type { LlmChatView } from "../ui/llm-chat-view";
 
+import { Notice } from "../../../core/ui/notice";
 /** 文档内入口触发的提问 / 拷打：答完立即把这一轮写回短篇，避免再次找不到原会话 */
 export interface ExploreRunOptions {
   commit?: boolean;

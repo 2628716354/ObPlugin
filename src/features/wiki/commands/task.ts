@@ -4,12 +4,13 @@
  *
  * 红线：取消 ≠ 回滚。被取消时已写入的内容保留，整体撤销走「回滚最近一次 Wiki 指令」。
  */
-import { Notice } from "obsidian";
+
 import type { ChatMessage } from "../llm/types";
 import { errorMessage, isTaskCancelled } from "../ui/chat-utils";
 import type { ChatSession } from "../llm/sessions";
 import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
 
+import { Notice } from "../../../core/ui/notice";
 /** 命令可用的宿主能力；message 是本次任务的进度消息（可能为空，如 /ingest 自己建） */
 export interface WikiTaskContext {
   readonly session: ChatSession;

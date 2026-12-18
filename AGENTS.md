@@ -93,6 +93,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - 功能的命令 / 功能区图标只能经 `FeatureHost` 注册（`main.createHost()` → `CapabilityRegistry`），不要直接 `this.addCommand` / `this.addRibbonIcon`：否则卡片齿轮里改不了，用户中途隐藏又显示后，功能的 `dispose()` 也撤不掉那一次重挂的元素。另注意 `Plugin.addCommand` 会**就地**给命令 id / name 加前缀，`removeCommand` 只接受未加前缀的 id —— 撤销用原始 id、重挂传副本（细节见 `docs/conventions-notes.md`）。
 - 窗格内嵌 UI（悬浮大纲这类）**按窗格一份实例**：DOM 从 `view.contentEl.ownerDocument` 创建、容器用 `view.contentEl`（临时补 `.obplugin-toc-host` 之类定位类，销毁时摘掉）、滚动 / 点击监听挂在窗格自己的元素上，随面板销毁回收。**不要做成全局单例、也不要用 `document.querySelector` 找「当前窗格」的面板** —— 分屏与弹窗（popout）会各有一份，全局单例会串内容、只有一个窗格能高亮。
 - 悬浮编辑器依赖 Obsidian 内部接口，**统一收在 `src/features/hover-editor/internal.ts`**，不要在别处再 patch：`workspace.trigger("hover-link", 单个对象)`（不是位置参数，字段是 `targetEl` / `linktext` / `sourcePath` / `hoverParent` / `state`）；Page Preview 的 `onLinkHover(hoverParent, targetEl, linktext, sourcePath, state)` 才是真正弹预览的入口；`WorkspaceItem.containerEl` 没在公开类型里，用 `splitContainerEl()` 取。`createLeafInParent` 会顺手 `setActiveLeaf`，建 leaf 必须经 `createLeafQuietly` 否则悬停就抢焦点。弹窗（popout）窗口不接管；某次 Obsidian 升级后失效时，用户关闭功能即可完全退回原生预览，**不要为了修内部接口去改 Obsidian 全局行为**。
+- **表现层 UI 组件一律自研**：弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件 / 自建右键菜单从 `src/core/ui/` 导入（`modal.ts` / `notice.ts` / `suggest-modal.ts` / `setting.ts` / `form.ts` / `menu.ts`），不要再用 Obsidian 的 `Modal` / `Notice` / `SuggestModal` / `FuzzySuggestModal` / `Setting` / `ButtonComponent` / `TextAreaComponent`。宿主集成 API（`Vault` / `Workspace` / `MetadataCache` / `MarkdownRenderer` / `ItemView` / `PluginSettingTab` / 原生文件菜单的 `Menu`）继续用 Obsidian。原因：宿主弹窗 DOM 与样式属于内部实现，升级或换主题就会变形；自研组件行为等价但 DOM、样式、布局与焦点管理完全可控。
 
 ### 自动检查（`npm test` 强制，实现见 `tests/architecture.test.ts`）
 
@@ -103,6 +104,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - **LLM 协议层（`src/features/wiki/llm/**`）不得依赖 `obsidian` 或 DOM**（`document` / `window` / `HTMLElement` 等）：保证协议与纯逻辑可在 Node 下单测；宿主/DOM 代码放 `src/features/wiki/ui/`。
 - **悬浮提示统一走 `data-tip` / `attachTooltip`**：禁止调用 Obsidian `setTooltip(`；`data-tip` 属性里禁止写 `&#10;`（多行用真实换行 / 模板字符串里的 `\n`）。原因：`setTooltip` 延迟约 1 秒，`&#10;` 会按字面显示（v1.41.5 踩过）。
 - **功能里不得直接 `workspace.on`**（`src/core/host/scope.ts` 除外）：必须挂 `host.scope.onWorkspace`，由 scope 在停用 / 卸载时统一回收。原因：忘了 `offref` 会在热重载后残留监听、右键菜单叠出多条。
+- **弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件必须用自研组件**：禁止从 `obsidian` 导入 `Modal` / `Notice` / `SuggestModal` / `FuzzySuggestModal` / `Setting` / `ButtonComponent` / `TextAreaComponent`；统一用 `src/core/ui/` 下的等价组件。原因：宿主 UI 内部 DOM 不稳定，且自研组件便于统一改布局与交互。
 
 ## 4. 代码地图
 

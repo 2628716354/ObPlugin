@@ -6,7 +6,7 @@
  * 安装/卸载的异步过程在闭包里共享，不把瞬时量放进 Alpine 响应式状态。
  * 进度条两个转换器共用一份（`anydocProgress*`，与 ACP 的 `runtimeProgress*` 区分）。
  */
-import { Notice } from "obsidian";
+
 import {
   converterById,
   converterList,
@@ -28,6 +28,7 @@ import { errorMessage } from "../../errors";
 import { confirmAction } from "../../ui/confirm-modal";
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 /** 一个转换器在卡片上的状态字段 */
 export interface ConverterRowState {
   /** 是否已装好；卡片据此切换「下载 / 重新安装 + 移除」 */

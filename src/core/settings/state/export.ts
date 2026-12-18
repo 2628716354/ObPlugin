@@ -2,10 +2,11 @@
  * 导出功能卡片：默认导出目录与同名文件处理方式。
  * PDF 排版参数不在这里 —— 它们随「导出 PDF」弹窗一起出现，改一次即写回设置。
  */
-import { Notice } from "obsidian";
+
 import type { ConflictMode } from "../config";
 import type { SettingsContext } from "./types";
 
+import { Notice } from "../../ui/notice";
 export interface ExportState {
   /** 默认导出目录（输入框绑定） */
   exportFolder: string;

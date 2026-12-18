@@ -1,9 +1,10 @@
 /** 「整体配色」二级管理弹窗：新增 / 应用 / 存为我的 / 删除都在这里完成。 */
-import { App, Modal } from "obsidian";
+import { App } from "obsidian";
 import { hideTooltip } from "../../../core/ui/tooltip";
 import type { StyleSection } from "../core/types";
 import { renderPaletteBody, type PaletteHost } from "./palette-block";
 
+import { Modal } from "../../../core/ui/modal";
 export class PaletteManageModal extends Modal {
   private disposeBody: (() => void) | null = null;
 

@@ -5,10 +5,11 @@
  * 渲染示例笔记，样式全部由当前主题的 CSS 变量决定；所以主弹窗里改设置、这边立刻跟着变，
  * 不需要重渲染。
  */
-import { App, Modal } from "obsidian";
+import { App } from "obsidian";
 import type { StyleSection } from "../core/types";
 import { StyleSettingsPreview } from "./preview";
 
+import { Modal } from "../../../core/ui/modal";
 export class StyleSettingsPreviewModal extends Modal {
   private preview: StyleSettingsPreview | null = null;
 

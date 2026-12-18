@@ -15,7 +15,7 @@
  *
  * 仅桌面端生效（转换器要么靠 Node 的 require 加载，要么要起子进程），移动端不注册菜单。
  */
-import { Notice, TFile } from "obsidian";
+import { TFile } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { openPluginSettings } from "../../core/host/plugin-settings";
 import { getNodeRequire } from "../../core/node";
@@ -48,6 +48,7 @@ import { inspectMarkdown, issueLines, issueSummary, type QualityIssue } from "./
 import { converterStatus, doclingModelsStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 
+import { Notice } from "../../core/ui/notice";
 /** 右键菜单项标题（同时也是去重用的贡献点 id，见 core/host/menu.ts） */
 const MENU_ID = "any-to-md";
 const MENU_TITLE = "AnyToMd：转换为 Markdown";

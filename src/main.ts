@@ -13,7 +13,7 @@
  * - features/vault-switch：桌面端仓库原地切换（隐藏/唤回窗口）
  * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
  */
-import { Notice, Plugin } from "obsidian";
+import { Plugin } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "./core/feature";
 import { FeatureScope } from "./core/host/scope";
 import { contributeFileMenuItem } from "./core/host/menu";
@@ -41,6 +41,7 @@ import { hoverEditorFeature } from "./features/hover-editor";
 import { trashExplorerFeature } from "./features/trash-explorer";
 import { errorMessage } from "./core/errors";
 
+import { Notice } from "./core/ui/notice";
 export default class ObPluginPlugin extends Plugin {
   // 用 normalizeSettings(null) 生成初始值，避免与 DEFAULT_SETTINGS 共享嵌套对象引用
   settings: ObPluginSettings = normalizeSettings(null);

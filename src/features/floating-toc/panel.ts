@@ -12,7 +12,7 @@
  * - `[[链接]]` 只显示文字，点链接文字打开链接，点行的其它位置仍是跳到标题；
  * - 多窗口：DOM 一律从 `view.contentEl.ownerDocument` 创建，滚动监听挂在自己的元素上。
  */
-import { MarkdownView, Notice, setIcon } from "obsidian";
+import { MarkdownView, setIcon } from "obsidian";
 import type { FeatureHost } from "../../core/feature";
 import { createIconButton } from "../../core/ui/icon-button";
 import { writeClipboardText } from "../../core/ui/clipboard";
@@ -35,6 +35,7 @@ import {
   type TocHeading,
 } from "./core";
 
+import { Notice } from "../../core/ui/notice";
 /** 给窗格容器加的类，使绝对定位面板以它为参照；面板销毁时移除 */
 const HOST_CLASS = "obplugin-toc-host";
 const RESERVE_LEFT_CLASS = "obplugin-toc-reserve-left";
