@@ -107,7 +107,7 @@ function heroCard(): string {
         </div>
         <div class="obplugin-switch-group">
           <span class="obplugin-row-title">左侧图标导航</span>
-          <span class="obplugin-help" data-tip="分类标签收成左侧一列图标，悬停显示名称&#10;关掉则恢复顶部横排文字标签">?</span>
+          <span class="obplugin-help" data-tip="分类标签收成左侧一列图标，悬停显示名称\n关掉则恢复顶部横排文字标签">?</span>
           <label class="obplugin-switch">
             <input type="checkbox" x-model="railNav" />
             <span class="obplugin-slider"></span>
@@ -122,7 +122,7 @@ function heroCard(): string {
     <div class="obplugin-status" x-bind:data-state="statusState">
       <span class="obplugin-dot"></span>
       <span x-text="statusText"></span>
-      <span class="obplugin-help obplugin-help--inline" data-tip="并发查询多个版本源并取最新值&#10;发现新版本可直接覆盖安装并重载插件">?</span>
+      <span class="obplugin-help obplugin-help--inline" data-tip="并发查询多个版本源并取最新值\n发现新版本可直接覆盖安装并重载插件">?</span>
     </div>
   </div>`;
 }

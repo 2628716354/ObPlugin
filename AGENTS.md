@@ -94,6 +94,16 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - 窗格内嵌 UI（悬浮大纲这类）**按窗格一份实例**：DOM 从 `view.contentEl.ownerDocument` 创建、容器用 `view.contentEl`（临时补 `.obplugin-toc-host` 之类定位类，销毁时摘掉）、滚动 / 点击监听挂在窗格自己的元素上，随面板销毁回收。**不要做成全局单例、也不要用 `document.querySelector` 找「当前窗格」的面板** —— 分屏与弹窗（popout）会各有一份，全局单例会串内容、只有一个窗格能高亮。
 - 悬浮编辑器依赖 Obsidian 内部接口，**统一收在 `src/features/hover-editor/internal.ts`**，不要在别处再 patch：`workspace.trigger("hover-link", 单个对象)`（不是位置参数，字段是 `targetEl` / `linktext` / `sourcePath` / `hoverParent` / `state`）；Page Preview 的 `onLinkHover(hoverParent, targetEl, linktext, sourcePath, state)` 才是真正弹预览的入口；`WorkspaceItem.containerEl` 没在公开类型里，用 `splitContainerEl()` 取。`createLeafInParent` 会顺手 `setActiveLeaf`，建 leaf 必须经 `createLeafQuietly` 否则悬停就抢焦点。弹窗（popout）窗口不接管；某次 Obsidian 升级后失效时，用户关闭功能即可完全退回原生预览，**不要为了修内部接口去改 Obsidian 全局行为**。
 
+### 自动检查（`npm test` 强制，实现见 `tests/architecture.test.ts`）
+
+单独跑：`npx vitest run tests/architecture.test.ts`；全量：`npm run build && npm test`。违反时测试会直接输出规则 id、文件:行号、原因、正确做法与本文档参考位置。
+
+- **禁止直接使用 `Promise.withResolvers`**（仅 `src/features/wiki/llm/acp/client.ts` 的 `typeof` 特征检测降级允许）：本地 Node 22 能过、CI Node 20 会全红（v1.40.9~v1.40.13 踩过）。
+- **桌面端 Node API 必须经 `getNodeRequire()` 守卫**：`src/` 里出现 `require(...)` 调用的文件必须使用 `getNodeRequire`；禁止静态 `import ... from "node:*"` / 内置模块（`fs` / `path` / `os` / `child_process` / `electron` 等）。原因：非桌面环境没有全局 `require`，裸用直接崩。
+- **LLM 协议层（`src/features/wiki/llm/**`）不得依赖 `obsidian` 或 DOM**（`document` / `window` / `HTMLElement` 等）：保证协议与纯逻辑可在 Node 下单测；宿主/DOM 代码放 `src/features/wiki/ui/`。
+- **悬浮提示统一走 `data-tip` / `attachTooltip`**：禁止调用 Obsidian `setTooltip(`；`data-tip` 属性里禁止写 `&#10;`（多行用真实换行 / 模板字符串里的 `\n`）。原因：`setTooltip` 延迟约 1 秒，`&#10;` 会按字面显示（v1.41.5 踩过）。
+- **功能里不得直接 `workspace.on`**（`src/core/host/scope.ts` 除外）：必须挂 `host.scope.onWorkspace`，由 scope 在停用 / 卸载时统一回收。原因：忘了 `offref` 会在热重载后残留监听、右键菜单叠出多条。
+
 ## 4. 代码地图
 
 完整表格（路径 → 职责）见 `docs/code-map.md`。改代码前按需读对应行；**增删 / 重命名模块的同一提交必须同步更新该文档**。

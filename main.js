@@ -198,7 +198,8 @@ ${e}`,12e3),console.warn("[obplugin] \u4ED3\u5E93\u5207\u6362\u8BCA\u65AD",e)}fu
         </div>
         <div class="obplugin-switch-group">
           <span class="obplugin-row-title">\u5DE6\u4FA7\u56FE\u6807\u5BFC\u822A</span>
-          <span class="obplugin-help" data-tip="\u5206\u7C7B\u6807\u7B7E\u6536\u6210\u5DE6\u4FA7\u4E00\u5217\u56FE\u6807\uFF0C\u60AC\u505C\u663E\u793A\u540D\u79F0&#10;\u5173\u6389\u5219\u6062\u590D\u9876\u90E8\u6A2A\u6392\u6587\u5B57\u6807\u7B7E">?</span>
+          <span class="obplugin-help" data-tip="\u5206\u7C7B\u6807\u7B7E\u6536\u6210\u5DE6\u4FA7\u4E00\u5217\u56FE\u6807\uFF0C\u60AC\u505C\u663E\u793A\u540D\u79F0
+\u5173\u6389\u5219\u6062\u590D\u9876\u90E8\u6A2A\u6392\u6587\u5B57\u6807\u7B7E">?</span>
           <label class="obplugin-switch">
             <input type="checkbox" x-model="railNav" />
             <span class="obplugin-slider"></span>
@@ -213,7 +214,8 @@ ${e}`,12e3),console.warn("[obplugin] \u4ED3\u5E93\u5207\u6362\u8BCA\u65AD",e)}fu
     <div class="obplugin-status" x-bind:data-state="statusState">
       <span class="obplugin-dot"></span>
       <span x-text="statusText"></span>
-      <span class="obplugin-help obplugin-help--inline" data-tip="\u5E76\u53D1\u67E5\u8BE2\u591A\u4E2A\u7248\u672C\u6E90\u5E76\u53D6\u6700\u65B0\u503C&#10;\u53D1\u73B0\u65B0\u7248\u672C\u53EF\u76F4\u63A5\u8986\u76D6\u5B89\u88C5\u5E76\u91CD\u8F7D\u63D2\u4EF6">?</span>
+      <span class="obplugin-help obplugin-help--inline" data-tip="\u5E76\u53D1\u67E5\u8BE2\u591A\u4E2A\u7248\u672C\u6E90\u5E76\u53D6\u6700\u65B0\u503C
+\u53D1\u73B0\u65B0\u7248\u672C\u53EF\u76F4\u63A5\u8986\u76D6\u5B89\u88C5\u5E76\u91CD\u8F7D\u63D2\u4EF6">?</span>
     </div>
   </div>`}function Wx(e){let t=Ll.map(o=>({...o,cards:e.filter(s=>s.category===o.id)})).filter(o=>o.cards.length>0),n=t.map(o=>`
   <div class="obplugin-tab-panel" role="tabpanel" data-category="${o.id}" x-show="isTab('${o.id}')">
