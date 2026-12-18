@@ -17,6 +17,8 @@ export interface DropdownComponent {
   getValue(): string;
   onChange(cb: (value: string) => void): DropdownComponent;
   setDisabled(disabled: boolean): DropdownComponent;
+  /** 收起展开层并移除组件（面板关闭 / 节点被替换时调用） */
+  destroy(): void;
 }
 
 interface DropdownOption {
@@ -118,6 +120,11 @@ export class Dropdown implements DropdownComponent {
     this.containerEl.classList.toggle("is-disabled", disabled);
     if (disabled) this.closeMenu();
     return this;
+  }
+
+  destroy(): void {
+    this.closeMenu();
+    this.containerEl.remove();
   }
 
   private refreshLabel(): void {
@@ -363,47 +370,4 @@ export class Dropdown implements DropdownComponent {
     }
     this.positionMenu();
   };
-}
-
-/**
- * 把模板里遗留的原生 `select.dropdown` 原地升级成自研 Dropdown。
- * 原生 select 只隐藏、不删除，继续作为 Alpine `x-model` / `x-on:change` 的载体：
- * 自定义下拉选值时回写 select.value 并派发 `change`，Alpine 绑定照常生效。
- */
-export function enhanceNativeSelects(root: ParentNode): void {
-  const selects = root.querySelectorAll<HTMLSelectElement>("select.dropdown");
-  for (const select of Array.from(selects)) {
-    if (select.dataset.obpluginEnhanced === "true") continue;
-    const parent = select.parentElement;
-    if (!parent) continue;
-    select.dataset.obpluginEnhanced = "true";
-
-    const dropdown = new Dropdown(parent);
-    parent.insertBefore(dropdown.containerEl, select);
-    select.classList.add("obplugin-native-select-hidden");
-    select.setAttribute("aria-hidden", "true");
-    select.tabIndex = -1;
-
-    for (const option of Array.from(select.options)) {
-      const label = option.textContent ?? option.value;
-      if (option.disabled && !option.value) dropdown.addDivider(label);
-      else dropdown.addOption(option.value, label);
-    }
-    dropdown.setValue(select.value);
-    if (select.disabled) dropdown.setDisabled(true);
-
-    // Alpine 或外部脚本直接改 select.value 时，下次展开前同步回自定义下拉
-    const syncFromSelect = (): void => {
-      if (dropdown.getValue() !== select.value) dropdown.setValue(select.value);
-    };
-    dropdown.buttonEl.addEventListener("pointerdown", syncFromSelect, true);
-    dropdown.buttonEl.addEventListener("keydown", syncFromSelect, true);
-    select.addEventListener("change", () => dropdown.setValue(select.value));
-
-    dropdown.onChange((value) => {
-      if (select.value === value) return;
-      select.value = value;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-  }
 }

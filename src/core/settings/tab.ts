@@ -7,7 +7,7 @@ import Alpine from "@alpinejs/csp";
 import type ObPluginPlugin from "../../main";
 import type { FeatureModule } from "../feature";
 import { attachTooltip, enhanceTooltips, hideTooltip } from "../ui/tooltip";
-import { enhanceNativeSelects } from "../ui/dropdown";
+import { Dropdown } from "../ui/dropdown";
 import { capabilitySummary } from "../capabilities";
 import { orderFeatures } from "./config";
 import { categoryOf } from "./categories";
@@ -15,6 +15,64 @@ import { placeFeatureCards } from "./card-placement";
 import { FeatureScope } from "../host/scope";
 import { createSettingsState } from "./state";
 import { buildTemplate } from "./template";
+
+/**
+ * 把设置卡片模板里的原生 `select.dropdown` 升级成自研 Dropdown。
+ * 直接读写元素所在 Alpine 作用域的数据（`x-model` 字段 + `x-on:change` 方法），
+ * 升级后把原生 select 从 DOM 移除，不保留隐藏的原生控件。
+ */
+function enhanceAlpineSelects(root: HTMLElement): () => void {
+  const cleanups: Array<() => void> = [];
+  const selects = root.querySelectorAll<HTMLSelectElement>("select.dropdown");
+  for (const select of Array.from(selects)) {
+    const model = select.getAttribute("x-model");
+    const change = select.getAttribute("x-on:change");
+    const parent = select.parentElement;
+    if (!model || !parent) continue;
+    const scope = Alpine.$data(select);
+    if (!scope) continue;
+
+    const dropdown = new Dropdown(parent);
+    parent.insertBefore(dropdown.containerEl, select);
+    for (const option of Array.from(select.options)) {
+      const label = option.textContent ?? option.value;
+      if (option.disabled && !option.value) dropdown.addDivider(label);
+      else dropdown.addOption(option.value, label);
+    }
+    const readModel = (): string => {
+      const current = scope[model];
+      return current == null ? "" : String(current);
+    };
+    dropdown.setValue(readModel() || select.value);
+    if (select.disabled) dropdown.setDisabled(true);
+
+    // 状态被其它操作改动时，展开前先把值同步回自定义下拉
+    const sync = (): void => {
+      const next = readModel();
+      if (dropdown.getValue() !== next) dropdown.setValue(next);
+    };
+    dropdown.buttonEl.addEventListener("pointerdown", sync, true);
+    dropdown.buttonEl.addEventListener("keydown", sync, true);
+
+    dropdown.onChange((value) => {
+      scope[model] = value;
+      const handler = change ? scope[change] : null;
+      if (typeof handler === "function") {
+        // 现有 change 处理器只读 event.target.value（见 onPresetChange），
+        // 这里给一个最小的 change 事件形状，保持原有签名与行为
+        const event = { target: { value } } as unknown as Event;
+        (handler as (this: unknown, event?: Event) => unknown).call(scope, event);
+      }
+    });
+
+    Alpine.destroyTree(select);
+    select.remove();
+    cleanups.push(() => dropdown.destroy());
+  }
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
+}
 
 export class ObPluginSettingTab extends PluginSettingTab {
   private readonly plugin: ObPluginPlugin;
@@ -102,8 +160,8 @@ export class ObPluginSettingTab extends PluginSettingTab {
       }),
     );
     Alpine.initTree(root);
-    // 设置卡片模板里的原生 select 统一升级成自研 Dropdown（保留 Alpine 绑定）
-    enhanceNativeSelects(root);
+    // 设置卡片模板里的原生 select 统一升级成自研 Dropdown，直接绑定 Alpine 状态
+    this.scope.cleanup(enhanceAlpineSelects(root));
     // 收藏的卡片挪进「收藏」页，其余按全局顺序留在原分类页
     placeFeatureCards(root, orderedIds, this.plugin.settings.favoriteFeatures);
     // 模板里所有 `[data-tip]` 统一接上共享的即时悬浮提示

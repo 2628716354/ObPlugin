@@ -9,6 +9,8 @@ declare module "@alpinejs/csp" {
     initTree(element: HTMLElement): void;
     /** 销毁指定 DOM 树上的 Alpine 状态与副作用 */
     destroyTree(element: HTMLElement): void;
+    /** 读取元素所在 x-data 作用域的响应式数据代理 */
+    $data(element: Element): Record<string, unknown>;
   }
 
   const Alpine: AlpineInstance;

@@ -482,9 +482,6 @@
   background-color: var(--background-modifier-form-field);
   color: var(--text-normal);
 }
-.obplugin-native-select-hidden {
-  display: none !important;
-}
 
 .obplugin-field--row > .obplugin-input:focus,
 .obplugin-field--row > select.dropdown:focus {
