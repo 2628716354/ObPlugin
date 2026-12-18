@@ -206,9 +206,10 @@ export class QuestionsModal extends Modal {
         ":scope > *:not(.modal-title):not(.obplugin-modal-header-action)",
       )
       .forEach((el) => el.remove());
-    this.modalEl
+    // 扫描整个 modal-container：不同 Obsidian 版本的关闭 × 可能挂在 .modal 之外
+    this.containerEl
       .querySelectorAll<HTMLElement>(
-        ":scope > [class*='close'], :scope > [aria-label='Close'], :scope > [aria-label='关闭']",
+        ".modal-close-button, [class*='modal-close'], [aria-label='Close'], [aria-label='关闭'], [data-tip='Close'], [data-tip='关闭'], :scope > button, :scope > [role='button'], :scope > .clickable-icon",
       )
       .forEach((el) => el.remove());
   }
@@ -232,6 +233,7 @@ export class QuestionsModal extends Modal {
   /** 多题（grill）：左边题目列表，点击某题后右边显示该题的回答区 */
   private renderSplitQuestions(): void {
     this.modalEl.addClass("obplugin-questions-modal--split");
+    this.containerEl.addClass("obplugin-questions-container--split");
     // 多题弹窗去掉右上角关闭 ×（DOM 层移除，不依赖具体类名 / CSS 加载顺序）：
     // 底部「取消」/ Esc / 点击弹窗外部仍可关闭，误关仍保存草稿。
     this.removeCloseControls();
@@ -321,6 +323,7 @@ export class QuestionsModal extends Modal {
     this.modalEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
     this.splitMeta = null;
     this.modalEl.removeClass("obplugin-questions-modal--split");
+    this.containerEl.removeClass("obplugin-questions-container--split");
     this.contentEl.empty();
   }
 }
