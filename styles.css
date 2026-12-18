@@ -2479,8 +2479,8 @@
 
 /* grill me 多题弹窗：左右两块面板（左题目列表 / 右当前题作答），底边对齐 */
 .modal-container .modal.obplugin-questions-modal--split {
-  width: min(860px, calc(100vw - 48px));
-  max-width: min(860px, calc(100vw - 48px));
+  width: min(900px, calc(100vw - 48px));
+  max-width: min(900px, calc(100vw - 48px));
 }
 
 .obplugin-questions-modal--split .modal-title {
@@ -2497,11 +2497,17 @@
 
 .obplugin-chat-questions--split {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
   gap: var(--size-4-4);
-  height: min(54vh, 420px);
+  height: min(58vh, 460px);
   max-height: none;
   overflow: hidden;
+}
+
+@media (max-width: 640px) {
+  .obplugin-chat-questions--split {
+    grid-template-columns: minmax(0, 0.3fr) minmax(0, 1fr);
+  }
 }
 
 .obplugin-q-list {
@@ -2522,11 +2528,11 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   height: auto;
   margin: 0;
-  padding: 7px 10px 7px 12px;
+  padding: 6px 8px 6px 10px;
   border: none;
   border-radius: var(--radius-s);
   background-color: transparent;
@@ -2567,9 +2573,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
   border-radius: 999px;
   background-color: var(--background-modifier-border);
   color: var(--text-muted);
@@ -2587,12 +2593,12 @@
 
 .obplugin-q-tab-status {
   display: none;
-  padding: 1px 6px;
+  padding: 0 4px;
   border-radius: 999px;
   background-color: var(--background-modifier-hover);
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.5;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .obplugin-q-tab.is-answered .obplugin-q-tab-status {
