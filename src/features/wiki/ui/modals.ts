@@ -118,8 +118,11 @@ export class QuestionsModal extends Modal {
     else this.renderSingleQuestion();
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    if (this.options.extraAction) {
-      const extra = this.options.extraAction;
+    const extra = this.options.extraAction;
+    const headerMounted = extra?.icon
+      ? this.mountHeaderAction({ text: extra.text, icon: extra.icon, onClick: extra.onClick })
+      : false;
+    if (extra && !headerMounted) {
       const run = (): void => {
         this.skipDismiss = true;
         extra.onClick();
@@ -154,6 +157,30 @@ export class QuestionsModal extends Modal {
       if (split) this.splitInput?.focus();
       else this.inputs[0]?.focus();
     }, 0);
+  }
+
+  /** 把图标动作放进弹窗标题栏右上角（关闭按钮左侧）；旧版 Obsidian 没有 `.modal-header` 时回退到底部按钮行 */
+  private mountHeaderAction(extra: { text: string; icon: string; onClick: () => void }): boolean {
+    const header = this.modalEl.querySelector<HTMLElement>(".modal-header");
+    if (!header) return false;
+    header.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
+    const close = header.querySelector<HTMLElement>(".modal-close-button");
+    const closeInsideHeader = close?.parentElement === header;
+    const button = createIconButton(header, {
+      icon: extra.icon,
+      tooltip: extra.text,
+      cls: closeInsideHeader
+        ? "obplugin-modal-header-action"
+        : "obplugin-modal-header-action is-reserve-close",
+      attach: false,
+      onClick: () => {
+        this.skipDismiss = true;
+        extra.onClick();
+        this.close();
+      },
+    });
+    header.insertBefore(button, closeInsideHeader ? close : null);
+    return true;
   }
 
   /** 单题（ask）：沿用上下结构 */
@@ -245,6 +272,7 @@ export class QuestionsModal extends Modal {
     if (!this.skipDismiss) {
       this.options.onDismiss?.(this.currentValues());
     }
+    this.modalEl.querySelectorAll(".obplugin-modal-header-action").forEach((el) => el.remove());
     this.modalEl.removeClass("obplugin-questions-modal--split");
     this.contentEl.empty();
   }
