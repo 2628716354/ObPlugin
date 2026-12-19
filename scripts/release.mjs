@@ -1047,6 +1047,34 @@ async function main() {
     if (stage && /^[a-z]+$/.test(stage)) {
       if (stage === "build") build();
       if (stage === "remotes") await checkRemotes();
+      if (stage === "fullsim") {
+        await settlePendingBackground();
+        const st = readGithubToken();
+        capture("git", ["status", "--porcelain"]);
+        await checkRemotes();
+        const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
+        const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
+        const version = manifest.version;
+        const tag = `v${version}`;
+        const tagExists = Boolean(capture("git", ["tag", "--list", tag]));
+        build();
+        writeVersionFiles(version, manifest, pkg);
+        run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
+        const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
+        log(`fullsim: staged=${staged} tagExists=${tagExists}`);
+        const [g, gh] = await Promise.all([
+          pushRemoteAsync("Gitee", ["push", GITEE_REMOTE, "main", tag]),
+          pushRemoteAsync("GitHub", githubPushArgs(st, ["main", tag])),
+        ]);
+        log(`fullsim push: gitee=${g.ok} github=${gh.ok}`);
+      }
+      if (stage === "spam") {
+        for (let i = 0; i < 16; i += 1) {
+          const r = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
+          if (r.status !== 0) log(`父进程第 ${i} 次 git 失败：${r.status}`);
+        }
+        log("selftest spam 完成 16 次 git 调用");
+      }
       if (stage === "write") {
         const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
         const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
