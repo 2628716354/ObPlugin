@@ -1047,6 +1047,23 @@ async function main() {
     if (stage && /^[a-z]+$/.test(stage)) {
       if (stage === "build") build();
       if (stage === "remotes") await checkRemotes();
+      if (stage === "write") {
+        const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
+        const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
+        writeVersionFiles(manifest.version, manifest, pkg);
+        run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
+        const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
+        log(`selftest write: staged=${staged} tagExists=${Boolean(capture("git", ["tag", "--list", `v${manifest.version}`]))}`);
+      }
+      if (stage === "realpush") {
+        const st = readGithubToken();
+        ensureGithubRemote();
+        const [a, b] = await Promise.all([
+          pushRemoteAsync("Gitee", ["push", GITEE_REMOTE, "main"]),
+          pushRemoteAsync("GitHub", githubPushArgs(st, ["main"])),
+        ]);
+        log(`realpush: gitee=${a.ok} github=${b.ok}`);
+      }
       if (stage === "push") {
         const st = readGithubToken();
         ensureGithubRemote();
