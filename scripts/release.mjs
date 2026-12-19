@@ -764,8 +764,14 @@ function buildChangelog(previousTag) {
   const args = previousTag
     ? ["log", "--pretty=format:- %s (%h)", `${previousTag}..HEAD`]
     : ["log", "--pretty=format:- %s (%h)", "-20"];
-  const lines = capture("git", args) || "- 首次发布";
-  return `## 更新内容\n\n${lines}\n`;
+  // changelog 只是 Release 说明，git 读失败不能拖垮附件同步（v1.72.6 实测后台子进程里失败过一次）
+  const result = spawnSync("git", args, { cwd: projectRoot, encoding: "utf8" });
+  const lines = result.status === 0 ? (result.stdout ?? "").trim() : "";
+  if (!lines && result.status !== 0) {
+    const detail = result.error?.message || (result.stderr || "").trim() || `退出码 ${result.status}`;
+    log(`警告：生成 changelog 失败（${detail}），使用占位说明`);
+  }
+  return `## 更新内容\n\n${lines || "- 见提交记录"}\n`;
 }
 
 /** 构建：tsc 类型检查 + esbuild 打包 */
@@ -968,6 +974,11 @@ async function runBackgroundSync() {
       cwd: projectRoot,
       encoding: "utf8",
     });
+    if (previousTag.status !== 0) {
+      const detail =
+        previousTag.error?.message || (previousTag.stderr || "").trim() || `退出码 ${previousTag.status}`;
+      log(`警告：无法解析 ${tag} 的上一 tag（${detail}），changelog 改用最近提交`);
+    }
     const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
     step("后台创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
     const purgeTask = (async () => {
