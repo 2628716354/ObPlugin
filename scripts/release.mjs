@@ -928,6 +928,7 @@ function startBackgroundReleaseSync({ owner, repo, tag, version }) {
       stdio: ["ignore", fd, fd],
       env: {
         ...process.env,
+        ...(process.env.OBPLUGIN_DEBUG_BG === "1" ? { OBPLUGIN_RELEASE_SELFTEST: "1" } : {}),
         [BG_ENV]: "1",
         OBPLUGIN_RELEASE_TAG: tag,
         OBPLUGIN_RELEASE_VERSION: version,
@@ -965,6 +966,17 @@ async function runBackgroundSync() {
     const repo = process.env.OBPLUGIN_RELEASE_REPO || "";
     if (!tag || !version || !owner || !repo) {
       throw new Error("后台同步缺少 tag / version / owner / repo 环境变量");
+    }
+    if (process.env.OBPLUGIN_RELEASE_SELFTEST === "1") {
+      const r = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
+      const r2 = spawnSync("cmd", ["/c", "echo hi"], { cwd: projectRoot, encoding: "utf8" });
+      log(
+        `后台自测：argv=${JSON.stringify(process.argv)} pid=${process.pid} ppid=${process.ppid} ` +
+          `gitStatus=${r.status} signal=${r.signal} error=${JSON.stringify(r.error ? { code: r.error.code, message: r.error.message } : null)} ` +
+          `stdout=${JSON.stringify((r.stdout || "").slice(0, 80))} stderr=${JSON.stringify((r.stderr || "").slice(0, 80))} ` +
+          `cmdStatus=${r2.status} cmdErr=${JSON.stringify(r2.error ? r2.error.code : null)} cmdOut=${JSON.stringify((r2.stdout || "").slice(0, 40))}`,
+      );
+      process.exit(0);
     }
     const token = readGithubToken();
     if (!token) throw new Error(tokenHint());
@@ -1027,6 +1039,37 @@ async function runBackgroundSync() {
 async function main() {
   if (process.env[BG_ENV] === "1") {
     await runBackgroundSync();
+    return;
+  }
+  if (process.argv.includes("--bgt-selftest")) {
+    const idx = process.argv.indexOf("--bgt-selftest");
+    const stage = process.argv[idx + 1];
+    if (stage && /^[a-z]+$/.test(stage)) {
+      if (stage === "build") build();
+      if (stage === "remotes") await checkRemotes();
+      if (stage === "push") {
+        const st = readGithubToken();
+        ensureGithubRemote();
+        const [a, b] = await Promise.all([
+          pushRemoteAsync("Gitee", ["push", "--dry-run", GITEE_REMOTE, "main"]),
+          pushRemoteAsync("GitHub", githubPushArgs(st, ["--dry-run", "main"])),
+        ]);
+        log(`dry-run push: gitee=${a.ok} github=${b.ok}`);
+      }
+      if (stage === "commit") {
+        const st = capture("git", ["status", "--porcelain"]);
+        log(`selftest commit 前置：${st || "clean"}`);
+      }
+    }
+    if (process.argv.includes("--delay")) await new Promise((resolvePromise) => setTimeout(resolvePromise, 9000));
+    process.env.OBPLUGIN_RELEASE_SELFTEST = "1";
+    const bg = startBackgroundReleaseSync({
+      owner: "2628716354",
+      repo: "ObPlugin",
+      tag: "v1.72.8",
+      version: "1.72.8",
+    });
+    console.log("selftest spawned", bg.pid);
     return;
   }
 
