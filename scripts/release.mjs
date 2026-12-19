@@ -238,6 +238,15 @@ function isAncestor(maybeAncestor, descendant) {
   return result.status === 0;
 }
 
+/** 本地对象库是否已有该提交（远端 SHA 通常就是本地历史里的旧提交，无需每次都 fetch） */
+function hasLocalCommit(sha) {
+  const result = spawnSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  return result.status === 0;
+}
+
 /**
  * 发布前预检双远端可达（带超时），并确认远端 main 没有领先本地。
  * 先在本地就把「网络 / 代理 / 仓库地址」问题暴露出来，避免推完 Gitee 才发现 GitHub 不通，
@@ -288,15 +297,17 @@ async function checkRemotes() {
       continue;
     }
 
-    // 远端 SHA 的对象本地未必有，先取回来才能判断祖先关系
-    const fetched = spawnSync("git", ["fetch", "--quiet", remote, "refs/heads/main"], {
-      cwd: projectRoot,
-      encoding: "utf8",
-      timeout: 60000,
-    });
-    if (fetched.status !== 0) {
-      log(`警告：无法从 ${label} 取回 main（跳过领先检查）`);
-      continue;
+    // 本地没有该对象时才 fetch；正常发版时远端 main 就是本地历史里的旧提交，可跳过网络拉取
+    if (!hasLocalCommit(remoteMain)) {
+      const fetched = spawnSync("git", ["fetch", "--quiet", remote, "refs/heads/main"], {
+        cwd: projectRoot,
+        encoding: "utf8",
+        timeout: 60000,
+      });
+      if (fetched.status !== 0) {
+        log(`警告：无法从 ${label} 取回 main（跳过领先检查）`);
+        continue;
+      }
     }
 
     if (isAncestor(remoteMain, headSha)) {
@@ -328,12 +339,40 @@ function resolveGithubProxy() {
 }
 
 /** 用 Token 方式推送到 GitHub，避免凭据管理器弹窗 */
-function pushToGithub(token, refs) {
+function githubPushArgs(token, refs) {
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
   const args = ["-c", `http.https://github.com.extraheader=AUTHORIZATION: basic ${basic}`];
   const proxy = resolveGithubProxy();
   if (proxy) args.push("-c", `http.https://github.com.proxy=${proxy}`);
-  return run("git", [...args, "push", GITHUB_REMOTE, ...refs]);
+  return [...args, "push", GITHUB_REMOTE, ...refs];
+}
+
+/**
+ * 并发推送：输出照常透传，但错误信息只取 stdout/stderr/退出码。
+ * 不能打印 error.message —— execFile 的 message 含完整命令行（GitHub 推送参数里有 token）。
+ */
+async function pushRemoteAsync(label, args, hint = "") {
+  const startedAt = Date.now();
+  const result = await execAsync("git", args, {
+    timeout: 120000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const output = [result.stdout, result.stderr]
+    .map((text) => (text || "").trim())
+    .filter(Boolean)
+    .join("\n");
+  if (output) console.log(output);
+  if (result.error) {
+    const exit = result.error.code ?? result.error.signal ?? "?";
+    return {
+      ok: false,
+      label,
+      elapsed: Date.now() - startedAt,
+      detail: `退出码 ${exit}${(result.stderr || "").trim() ? `\n${(result.stderr || "").trim()}` : ""}`,
+      hint,
+    };
+  }
+  return { ok: true, label, elapsed: Date.now() - startedAt };
 }
 
 /** api.github.com 直连偶发 ConnectTimeout，回退到 curl + 已配置的 github 代理 */
@@ -754,38 +793,55 @@ async function main() {
     log(`已创建 tag ${tag}`);
   }
 
-  // 7) 推送 Gitee（沿用现有凭据）与 GitHub（Token + 可选代理）
+  // 7) 并发推送 Gitee（沿用现有凭据）与 GitHub（Token + 可选代理）
   const githubUrl = ensureGithubRemote();
 
-  step(`推送 Gitee（${GITEE_REMOTE}）`);
-  // main 与 tag 合并为一次 push，少一次连接握手
-  if (run("git", ["push", GITEE_REMOTE, "main", tag]) !== 0) {
-    fail(`推送 main / ${tag} 到 ${GITEE_REMOTE} 失败`);
-  }
-
-  step(`推送 GitHub（${GITHUB_REMOTE}）`);
-  if (pushToGithub(token, ["main", tag]) !== 0) {
+  step(`推送 Gitee（${GITEE_REMOTE}）+ GitHub（${GITHUB_REMOTE}）（并发）`);
+  // 两者互不依赖；main 与 tag 合并为一次 push，少一次连接握手
+  const [giteePush, githubPush] = await Promise.all([
+    pushRemoteAsync("Gitee", ["push", GITEE_REMOTE, "main", tag]),
+    pushRemoteAsync(
+      "GitHub",
+      githubPushArgs(token, ["main", tag]),
+      `若提示连接被重置，请确认代理可用：\n  $env:GITHUB_PROXY = "http://127.0.0.1:7897"`,
+    ),
+  ]);
+  const pushFailures = [giteePush, githubPush].filter((result) => !result.ok);
+  if (pushFailures.length > 0) {
     fail(
-      `推送 main / ${tag} 到 ${GITHUB_REMOTE} 失败。\n若提示连接被重置，请确认代理可用：\n` +
-        `  $env:GITHUB_PROXY = "http://127.0.0.1:7897"`,
+      pushFailures
+        .map((result) => {
+          const remoteText = result.label === "Gitee" ? `（${GITEE_REMOTE}）` : `（${GITHUB_REMOTE}）`;
+          return (
+            `推送 main / ${tag} 到 ${result.label}${remoteText} 失败（${formatDuration(result.elapsed)}）：${result.detail}` +
+            (result.hint ? `\n${result.hint}` : "")
+          );
+        })
+        .join("\n"),
     );
   }
+  log(`推送耗时：Gitee ${formatDuration(giteePush.elapsed)}，GitHub ${formatDuration(githubPush.elapsed)}`);
 
-  // 8) 创建 GitHub Release 并上传附件
+  // 8) 创建 GitHub Release、上传附件，同时并发刷新 jsDelivr 缓存
+  //    jsDelivr 只依赖 GitHub 分支已推送（上面已完成），不依赖 Release 附件，可并行
   const { owner, repo } = parseRepoSlug(githubUrl);
   const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
     cwd: projectRoot,
     encoding: "utf8",
   });
   const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
-  step("创建 Release 并同步附件");
+  step("创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
+  const purgeTask = (async () => {
+    const startedAt = Date.now();
+    await purgeJsDelivrCache(owner, repo);
+    return Date.now() - startedAt;
+  })();
   const release = await ensureRelease(token, owner, repo, tag, changelog);
-  await syncAssets(token, owner, repo, release.id);
-
-  // 9) 刷新 jsDelivr 的 CDN 缓存：停留旧版本的客户端只会读 @main/manifest.json，
-  //    不刷新的话它会一直拿到旧版本号，检测不到刚发布的新版本。
-  step("刷新 jsDelivr 缓存");
-  await purgeJsDelivrCache(owner, repo);
+  const [, purgeDuration] = await Promise.all([
+    syncAssets(token, owner, repo, release.id),
+    purgeTask,
+  ]);
+  log(`jsDelivr 刷新耗时：${formatDuration(purgeDuration)}（与附件上传并行）`);
   finishSteps();
 
   log(`发布完成：${tag}（总耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
