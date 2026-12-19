@@ -4,6 +4,8 @@ main.js.map
 data.json
 .deploy-vault
 .gh-token
+.release-bg.json
+.release-bg.log
 .DS_Store
 debug.log
 .workbuddy/

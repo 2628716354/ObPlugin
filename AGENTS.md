@@ -43,13 +43,13 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 
 **版本位判定**（`scripts/version-policy.mjs`，纯函数有单测）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` → minor；其余 → patch。判定理由会打进发布日志。发版前务必让提交信息如实反映类型，否则 auto 会判错；确实要偏离时用 `--bump` 显式覆盖。
 
-`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。脚本逐阶段打印 `▶` / `✓（耗时）` 与总耗时；双远端 `ls-remote` 预检并发、远端提交已在本地时跳过 fetch；Gitee 与 GitHub 推送并发（每个远端的 `main + tag` 合并为一次 push）；Release 三个暂存附件上传并发、jsDelivr 三路径刷新并发，且 **jsDelivr 刷新与 Release 附件同步并发**（只依赖 GitHub 分支已推；必须解析 purge 响应体的 `paths.*.throttled`——限流时仍返回 HTTP 200；purge 后回读 `@main/manifest.json` 校验版本，旧则等待重试，被限流则停止重试，见 `docs/release-notes.md`）。**只做这类无风险并发，双通道兜底与附件回读校验必须保留**（原因见 `docs/release-notes.md`）。
+`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 并发推 Gitee / GitHub → **启动后台子进程完成「创建 Release 并同步三个附件 + 刷新 jsDelivr 缓存」，主命令立即返回**（实测约 9–10s）。后台进程产物从发布 tag 读取（`git show <tag>:file`，防止工作区之后被改）、成功后删除 `.release-bg.json` 锁；失败写 `status: failed` 保留锁，日志在 `.release-bg.log`（两者均已 gitignore）。下次发版开头 `settlePendingBackground()`：上一轮还在跑就等它结束（上限 90s），已失败 / 进程消失则打印警告并清锁。主流程任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推并重跑后台同步）。脚本逐阶段打印 `▶` / `✓（耗时）` 与总耗时；双远端 `ls-remote` 预检并发、远端提交已在本地时跳过 fetch；Gitee 与 GitHub 推送并发（每个远端的 `main + tag` 合并为一次 push）；后台内 Release 三个暂存附件上传并发、jsDelivr 三路径刷新并发，且 **jsDelivr 刷新与 Release 附件同步并发**（必须解析 purge 响应体的 `paths.*.throttled`——限流时仍返回 HTTP 200；purge 后回读 `@main/manifest.json` 校验版本，旧则等待重试，被限流则停止重试，见 `docs/release-notes.md`）。**后台化和并发都不允许删掉双通道兜底与附件回读校验**（原因见 `docs/release-notes.md`）。
 
 - **发版前必须确认远端没有领先**：多个会话 / 多台机器可能同时开发同一个仓库。脚本预检会 `git fetch` 并比较远端 main 与本地 HEAD，远端领先或有分叉时**在升版本号之前就失败**（否则会留下「版本已升、tag 已建、push 被拒」的半成品）。手动开发时也要先 `git fetch --all` 再动手，避免重复实现别人已发布的功能
 
 - `styles.css` 是**手写源文件**，`npm run build` 只产出 `main.js`；两者都必须进 git（Release 附件依赖仓库根文件）
-- **发版后不要执行 `npm run deploy`**：发版链路到「远端 Release 附件 + jsDelivr 缓存刷新」为止，用户在插件设置里点「检查更新」拉取。`npm run deploy` 只是本地调试手段（只复制文件到指定 Vault，**Obsidian 需执行「Reload app without saving」或关开一次插件**才会加载新 `main.js`），发版后执行是多余的、还会绕开真实更新链路；只有用户明确要求本地调试时才用。`--skip-build` 仅用于刚构建完直接复制、避免重复构建
-- Release 附件用「`.uploading` 暂存名上传 → 删旧 → 重命名」的准原子流程，避免上传失败留下缺 `main.js` 的 Release；重命名失败会自动直接补传
+- **发版后不要执行 `npm run deploy`**：发版命令推完双远端就返回，后台继续同步 Release 附件与刷新 jsDelivr；插件检测更新靠四源取最大版本、自更新下载走 Gitee raw，推送完成即可在设置面板点「检查更新」拉取。`npm run deploy` 只是本地调试手段（只复制文件到指定 Vault，**Obsidian 需执行「Reload app without saving」或关开一次插件**才会加载新 `main.js`），发版后执行是多余的、还会绕开真实更新链路；只有用户明确要求本地调试时才用。`--skip-build` 仅用于刚构建完直接复制、避免重复构建
+- Release 附件用「`.uploading` 暂存名上传 → 删旧 → 重命名 → 回读校验」的准原子流程（后台进程里同样保留），避免上传失败留下缺 `main.js` 的 Release；重命名失败会自动直接补传；后台失败看 `.release-bg.log`（日志里带已完成阶段与 `--no-bump` 续跑提示）
 - 发版后不要手工再改版本号，也不要单独 `git push` tag，版本一致性由脚本保证
 
 ### 凭证与网络
@@ -87,7 +87,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - 所有会改动 Wiki 的指令执行前后都要 Git 快照；**取消 ≠ 回滚**。
 - LLM 协议层不依赖 obsidian / DOM；ACP 只做协议，桌面端子进程走守卫。
 - 发版前确认远端没领先；**发版后如有后续提交，必须单独推送两个远端**（v1.40.37 后漏推过一次）。
-- **发版后不要执行本地 `npm run deploy`**（只用于本地调试）；发版流程到远端 Release + jsDelivr 为止，用户通过插件「检查更新」拉取。
+- **发版后不要执行本地 `npm run deploy`**（只用于本地调试）；推送完成即可在插件里「检查更新」拉取，Release 附件与 jsDelivr 由后台进程继续完成（看 `.release-bg.log`）。
 - 自研 UI 组件 / 样式实现时与宿主行为等价即可：能对照宿主 `app.css` / `theme.css` / `app.js` 就对照，不方便或成本高时不必强求，发版后由用户实机看差异；不要只凭 build + 单测通过就认为视觉一定没问题。
 - 仓库切换：隐藏窗口只能自己 show 自己；几何只做差量；show 失败绝不 hide 当前窗口。
 - 文件拖拽**原生优先**：直接拖必须留给 Obsidian，只有按住 Ctrl / Cmd 才转成系统级拖拽；「全部接管 + 按落点分派」实测会废掉原生拖放并造成拖拽状态残留，不要再试。

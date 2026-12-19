@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
  * 发布脚本：一条命令完成
- *   构建 → 升版本 → 提交 → 打 tag → 推 Gitee → 推 GitHub → 创建 GitHub Release（含附件）
+ *   构建 → 升版本 → 提交 → 打 tag → 并发推 Gitee / GitHub
+ *   随后立即返回；GitHub Release 创建、附件上传与 jsDelivr 刷新由后台子进程继续完成
  *
- * BRAT 安装插件依赖 GitHub Release 里的 main.js / manifest.json，
- * 所以这里会把构建产物打包上传为 Release 附件，Gitee 与 GitHub 双远程保持同步。
+ * 插件自更新走 Gitee raw 下载、版本检测取四源最大版本，推送完成即可更新；
+ * Release 附件（供 BRAT / 手动下载）与 jsDelivr 缓存不阻塞发版，日志见 .release-bg.log。
  *
  * 用法：
  *   npm run release                      # 按提交类型自动判定（feat → minor，BREAKING → major，其余 patch）
@@ -29,8 +30,8 @@
  * 说明：国内网络下 github.com 常被重置，但 api.github.com 通常直连可用，
  * 因此 git 推送走代理 + Token，Release 创建/附件上传走 GitHub API。
  */
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFile, spawnSync } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bumpVersion, decideBump } from "./version-policy.mjs";
@@ -55,6 +56,10 @@ const GITEE_REMOTE = process.env.GITEE_REMOTE || "origin";
 const GITHUB_REMOTE = process.env.GITHUB_REMOTE || "github";
 const GITHUB_REPO = process.env.GITHUB_REPO || "https://github.com/2628716354/ObPlugin.git";
 const RELEASE_ASSETS = ["main.js", "manifest.json", "styles.css"];
+/** 后台附件同步：子进程环境标识 + 锁 / 日志文件（均已 gitignore，不会弄脏工作区） */
+const BG_ENV = "OBPLUGIN_RELEASE_ASSETS_ONLY";
+const BG_LOCK_FILE = ".release-bg.json";
+const BG_LOG_FILE = ".release-bg.log";
 const API_HEADERS = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
@@ -107,7 +112,91 @@ function resumeHint() {
 
 function fail(message) {
   console.error(`\n[release] 失败：${message}${resumeHint()}\n`);
+  if (process.env[BG_ENV] === "1") markBackgroundFailed(message);
   process.exit(1);
+}
+
+function bgLockPath() {
+  return join(projectRoot, BG_LOCK_FILE);
+}
+
+function bgLogPath() {
+  return join(projectRoot, BG_LOG_FILE);
+}
+
+function readBackgroundLock() {
+  try {
+    const parsed = JSON.parse(readFileSync(bgLockPath(), "utf8"));
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBackgroundLock(state) {
+  writeFileSync(bgLockPath(), `${JSON.stringify(state, null, 2)}\n`, "utf8");
+}
+
+function markBackgroundFailed(message) {
+  try {
+    const current = readBackgroundLock() ?? {};
+    writeBackgroundLock({
+      ...current,
+      status: "failed",
+      error: message,
+      finishedAt: new Date().toISOString(),
+    });
+  } catch {
+    /* 锁写入失败不影响退出码；日志里仍有完整报错 */
+  }
+}
+
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+/**
+ * 上一轮后台附件同步若还在跑，先等它结束；若已失败 / 进程消失，记录警告并清掉锁。
+ * 同一 Release 的附件只能由一个进程改（连续发版或 --no-bump 重发时可能重叠）。
+ */
+async function settlePendingBackground() {
+  const lock = readBackgroundLock();
+  if (!lock) return;
+  const tag = lock.tag ?? "?";
+  if (lock.status === "failed") {
+    log(`警告：上次后台附件同步未完成（${tag}：${lock.error ?? "见日志"}），日志：${BG_LOG_FILE}`);
+    rmSync(bgLockPath(), { force: true });
+    return;
+  }
+  if (!isProcessAlive(lock.pid)) {
+    log(`警告：上次后台附件同步进程已不在（${tag}，pid ${lock.pid ?? "?"}，可能被中断）；日志：${BG_LOG_FILE}`);
+    rmSync(bgLockPath(), { force: true });
+    return;
+  }
+  log(`上次后台附件同步仍在进行（${tag}，pid ${lock.pid}），等待其完成后再继续…`);
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+    if (!existsSync(bgLockPath())) {
+      log("上一次后台附件同步已完成");
+      return;
+    }
+    const current = readBackgroundLock();
+    if (!current || current.status === "failed" || !isProcessAlive(current.pid)) break;
+  }
+  const remaining = readBackgroundLock();
+  if (remaining) {
+    fail(
+      `上一次后台附件同步未在 90 秒内完成（${remaining.tag ?? "?"}，日志：${BG_LOG_FILE}），` +
+        "请先查看日志 / 等待完成后再发版",
+    );
+  }
 }
 
 /** 解析命令行参数 */
@@ -561,17 +650,31 @@ const STAGING_SUFFIX = ".uploading";
  * BRAT 直接装不了。新内容全部就位之前，正式附件始终保持可用。
  * 重命名失败时用已校验的字节直接补传正式名，保证最终附件完整。
  */
-async function syncAssets(token, owner, repo, releaseId) {
-  // 0) 预检：本地产物齐全且非空，此阶段完全不动 Release
+async function syncAssets(token, owner, repo, releaseId, { assetRef = "" } = {}) {
+  // 0) 预检：产物齐全且非空，此阶段完全不动 Release。
+  //    后台子进程从发布 tag 读取（git show），避免等待期间工作区被改动导致传错内容。
   const payloads = [];
   for (const fileName of RELEASE_ASSETS) {
-    const filePath = join(projectRoot, fileName);
-    if (!existsSync(filePath)) {
-      if (fileName === "styles.css") continue; // 早期版本可没有样式文件
-      fail(`缺少 ${fileName}，请先执行 npm run build`);
+    let data;
+    if (assetRef) {
+      const result = spawnSync("git", ["show", `${assetRef}:${fileName}`], {
+        cwd: projectRoot,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+      if (result.status !== 0 || !result.stdout || result.stdout.length === 0) {
+        if (fileName === "styles.css" && result.status !== 0) continue; // 早期版本可没有样式文件
+        fail(`无法从 ${assetRef} 读取 ${fileName}，请确认 tag 内容完整`);
+      }
+      data = result.stdout;
+    } else {
+      const filePath = join(projectRoot, fileName);
+      if (!existsSync(filePath)) {
+        if (fileName === "styles.css") continue; // 早期版本可没有样式文件
+        fail(`缺少 ${fileName}，请先执行 npm run build`);
+      }
+      data = readFileSync(filePath);
+      if (data.length === 0) fail(`${fileName} 为空，请先执行 npm run build`);
     }
-    const data = readFileSync(filePath);
-    if (data.length === 0) fail(`${fileName} 为空，请先执行 npm run build`);
     payloads.push({ fileName, data });
   }
 
@@ -700,10 +803,10 @@ function writeVersionFiles(version, manifest, pkg) {
  * 回读 @main manifest 比对 expectedVersion，不一致就等 1.5s 重试，直到确认或超时。
  * 失败只警告，不影响发布结果（旧客户端仍可通过 BRAT 手动更新）。
  */
-async function purgeJsDelivrCache(owner, repo, expectedVersion) {
+async function purgeJsDelivrCache(owner, repo, expectedVersion, headRef = "HEAD") {
   // jsDelivr 对 @main 还有一层「分支 → commit」解析缓存，只清单个文件不一定生效，
   // 所以文件、目录、当前 commit 三种路径一起清（实测这样才会立刻返回新版本号）。
-  const head = capture("git", ["rev-parse", "HEAD"]);
+  const head = capture("git", ["rev-parse", headRef]);
   const urls = [
     `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`,
     `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/`,
@@ -789,7 +892,116 @@ async function purgeJsDelivrCache(owner, repo, expectedVersion) {
   }
 }
 
+/**
+ * 后台启动「Release 创建 + 附件同步 + jsDelivr 刷新」：
+ * 插件自更新只依赖 Gitee raw 下载与四源最大版本号检测，这两步不阻塞发版返回；
+ * 子进程 detached 运行，输出写日志文件，完成自动删锁，失败留锁 + 日志供排查。
+ */
+function startBackgroundReleaseSync({ owner, repo, tag, version }) {
+  const logHeader = `\n===== ObPlugin 后台同步 ${tag} ${new Date().toISOString()} =====\n`;
+  appendFileSync(bgLogPath(), logHeader, "utf8");
+  const lock = {
+    status: "running",
+    tag,
+    version,
+    owner,
+    repo,
+    pid: null,
+    startedAt: new Date().toISOString(),
+    logFile: BG_LOG_FILE,
+  };
+  writeBackgroundLock(lock);
+
+  const fd = openSync(bgLogPath(), "a");
+  let child;
+  try {
+    child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+      cwd: projectRoot,
+      detached: true,
+      windowsHide: true,
+      stdio: ["ignore", fd, fd],
+      env: {
+        ...process.env,
+        [BG_ENV]: "1",
+        OBPLUGIN_RELEASE_TAG: tag,
+        OBPLUGIN_RELEASE_VERSION: version,
+        OBPLUGIN_RELEASE_OWNER: owner,
+        OBPLUGIN_RELEASE_REPO: repo,
+      },
+    });
+  } finally {
+    closeSync(fd);
+  }
+  if (!child.pid) {
+    rmSync(bgLockPath(), { force: true });
+    fail(`无法启动后台附件同步进程，请查看日志：${BG_LOG_FILE}`);
+  }
+  child.on("error", (error) => {
+    try {
+      appendFileSync(bgLogPath(), `[release] 后台进程启动失败：${error.message}\n`, "utf8");
+    } catch {
+      /* 日志写不进也只更新锁 */
+    }
+    markBackgroundFailed(`后台进程启动失败：${error.message}`);
+  });
+  child.unref();
+  lock.pid = child.pid;
+  writeBackgroundLock(lock);
+  return { pid: child.pid };
+}
+
+/** 后台子进程入口：只做 Release 创建 / 附件同步 / jsDelivr 刷新 */
+async function runBackgroundSync() {
+  try {
+    const tag = process.env.OBPLUGIN_RELEASE_TAG || "";
+    const version = process.env.OBPLUGIN_RELEASE_VERSION || "";
+    const owner = process.env.OBPLUGIN_RELEASE_OWNER || "";
+    const repo = process.env.OBPLUGIN_RELEASE_REPO || "";
+    if (!tag || !version || !owner || !repo) {
+      throw new Error("后台同步缺少 tag / version / owner / repo 环境变量");
+    }
+    const token = readGithubToken();
+    if (!token) throw new Error(tokenHint());
+
+    log(`后台同步开始：${tag}`);
+    const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", `${tag}^`], {
+      cwd: projectRoot,
+      encoding: "utf8",
+    });
+    const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
+    step("后台创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
+    const purgeTask = (async () => {
+      const startedAt = Date.now();
+      await purgeJsDelivrCache(owner, repo, version, tag);
+      return Date.now() - startedAt;
+    })();
+    const release = await ensureRelease(token, owner, repo, tag, changelog);
+    const [, purgeDuration] = await Promise.all([
+      syncAssets(token, owner, repo, release.id, { assetRef: tag }),
+      purgeTask,
+    ]);
+    log(`jsDelivr 刷新耗时：${formatDuration(purgeDuration)}（与附件上传并行）`);
+    finishSteps();
+    rmSync(bgLockPath(), { force: true });
+    log(`后台同步完成：${tag}（耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
+    process.exit(0);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`\n[release] 后台同步失败：${message}\n`);
+    markBackgroundFailed(message);
+    process.exit(1);
+  }
+}
+
 async function main() {
+  if (process.env[BG_ENV] === "1") {
+    await runBackgroundSync();
+    return;
+  }
+
+  // 上一轮后台附件同步若尚未结束，先等它 / 记录上次失败，避免并发改同一个 Release
+  await settlePendingBackground();
+
   const options = parseArgs(process.argv.slice(2));
 
   // 1) Token 提前校验，避免推完才失败
@@ -889,32 +1101,25 @@ async function main() {
   }
   log(`推送耗时：Gitee ${formatDuration(giteePush.elapsed)}，GitHub ${formatDuration(githubPush.elapsed)}`);
 
-  // 8) 创建 GitHub Release、上传附件，同时并发刷新 jsDelivr 缓存
-  //    jsDelivr 只依赖 GitHub 分支已推送（上面已完成），不依赖 Release 附件，可并行
+  // 8) GitHub Release 创建、附件上传与 jsDelivr 刷新交给后台进程：
+  //    插件检测更新靠四源取最大版本（Gitee raw 等已随推送生效）、自更新下载走 Gitee raw，
+  //    不依赖 Release 附件，所以发版可以立即返回（失败只留日志与锁，下次发版会提示）。
   const { owner, repo } = parseRepoSlug(githubUrl);
-  const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", "HEAD^"], {
-    cwd: projectRoot,
-    encoding: "utf8",
-  });
-  const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
-  step("创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
-  const purgeTask = (async () => {
-    const startedAt = Date.now();
-    await purgeJsDelivrCache(owner, repo, version);
-    return Date.now() - startedAt;
-  })();
-  const release = await ensureRelease(token, owner, repo, tag, changelog);
-  const [, purgeDuration] = await Promise.all([
-    syncAssets(token, owner, repo, release.id),
-    purgeTask,
-  ]);
-  log(`jsDelivr 刷新耗时：${formatDuration(purgeDuration)}（与附件上传并行）`);
+  step("启动后台同步 Release 附件与 jsDelivr 缓存");
+  const background = startBackgroundReleaseSync({ owner, repo, tag, version });
   finishSteps();
 
   log(`发布完成：${tag}（总耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
   console.log(`\nGitee ：https://gitee.com/goodzs/ObPlugin`);
   console.log(`GitHub：https://github.com/${owner}/${repo}`);
-  console.log(`Release：${release.html_url}`);
+  console.log(`Release：https://github.com/${owner}/${repo}/releases/tag/${tag}`);
+  console.log(
+    `\n后台同步：pid ${background.pid ?? "?"}，日志 ${BG_LOG_FILE}（成功后锁文件自动清除）`,
+  );
+  console.log(
+    `插件面板现已可通过 Gitee raw 检测并下载 ${tag}；` +
+      `后台若失败，日志会给出续跑方式（npm run release -- --no-bump）。`,
+  );
   console.log(`\nBRAT 安装：Obsidian → BRAT → Add Beta plugin → 输入 ${owner}/${repo}\n`);
 }
 
