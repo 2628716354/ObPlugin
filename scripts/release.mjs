@@ -189,6 +189,11 @@ async function settlePendingBackground() {
   const lock = readBackgroundLock();
   if (!lock) return;
   const tag = lock.tag ?? "?";
+  if (lock.status === "done") {
+    // 上一轮已成功，只是清理留给正常父进程（后台子进程删东西会触发 safe-delete 外部回收程序）
+    cleanupBackgroundArtifacts();
+    return;
+  }
   if (lock.status === "failed") {
     log(`警告：上次后台附件同步未完成（${tag}：${lock.error ?? "见日志"}），日志：${BG_LOG_FILE}`);
     cleanupBackgroundArtifacts();
@@ -524,7 +529,11 @@ function githubApiViaProxy(token, method, path, body) {
     }
     return text ? JSON.parse(text) : {};
   } finally {
-    rmSync(configPath, { force: true });
+    try {
+      rmSync(configPath, { force: true });
+    } catch {
+      /* 临时配置清理失败不覆盖原始错误 / 结果 */
+    }
   }
 }
 
@@ -624,7 +633,11 @@ function uploadAssetViaProxy(token, url, uploadName, data) {
     log(`已上传附件 ${uploadName}（${data.length} 字节，经代理）`);
     return created;
   } finally {
-    rmSync(tmp, { force: true });
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* 临时文件清理失败不覆盖原始错误 / 结果 */
+    }
   }
 }
 
@@ -909,7 +922,7 @@ async function purgeJsDelivrCache(owner, repo, expectedVersion, head = "") {
 /**
  * 后台启动「Release 创建 + 附件同步 + jsDelivr 刷新」：
  * 插件自更新只依赖 Gitee raw 下载与四源最大版本号检测，这两步不阻塞发版返回；
- * 子进程 detached 运行，输出写日志文件，完成自动删锁，失败留锁 + 日志供排查。
+ * 子进程 detached 运行，输出写日志文件，成功后把锁标记 done（由下次发版清理），失败留锁 + 日志供排查。
  *
  * 父进程在 spawn 前把 changelog、commit SHA 与三个产物拷贝成快照：
  * 后台子进程可能已脱离父进程的命令会话（WorkBuddy 沙箱会拒绝它再启动 git / curl 等子进程，
@@ -1038,14 +1051,16 @@ async function runBackgroundSync() {
     ]);
     log(`jsDelivr 刷新耗时：${formatDuration(purgeDuration)}（与附件上传并行）`);
     finishSteps();
-    cleanupBackgroundArtifacts();
+    // 不在这里删锁 / 快照：脱离命令会话的后台进程里 rmSync 会触发 safe-delete 外部回收程序，
+    // 而它 spawn 子进程会被拒（退出码 5）。标记 done，由下次发版在正常父进程里清理。
+    const latest = readBackgroundLock() ?? state;
+    writeBackgroundLock({ ...latest, status: "done", finishedAt: new Date().toISOString() });
     log(`后台同步完成：${tag}（耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
     process.exit(0);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`\n[release] 后台同步失败：${message}\n`);
     markBackgroundFailed(message);
-    rmSync(bgAssetPath(), { recursive: true, force: true });
     process.exit(1);
   }
 }
@@ -1171,7 +1186,7 @@ async function main() {
   console.log(`GitHub：https://github.com/${owner}/${repo}`);
   console.log(`Release：https://github.com/${owner}/${repo}/releases/tag/${tag}`);
   console.log(
-    `\n后台同步：pid ${background.pid ?? "?"}，日志 ${BG_LOG_FILE}（成功后锁文件自动清除）`,
+    `\n后台同步：pid ${background.pid ?? "?"}，日志 ${BG_LOG_FILE}（成功后锁标记 done，下次发版自动清理锁与快照）`,
   );
   console.log(
     `插件面板现已可通过 Gitee raw 检测并下载 ${tag}；` +
