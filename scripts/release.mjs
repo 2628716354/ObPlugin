@@ -970,6 +970,11 @@ async function runBackgroundSync() {
     if (!token) throw new Error(tokenHint());
 
     log(`后台同步开始：${tag}`);
+    const gitProbe = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
+    log(
+      `调试信息：root=${projectRoot} cwd=${process.cwd()} git版本探测=${gitProbe.status} ` +
+        `stderr=${JSON.stringify((gitProbe.stderr || "").slice(0, 200))}`,
+    );
     const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", `${tag}^`], {
       cwd: projectRoot,
       encoding: "utf8",
