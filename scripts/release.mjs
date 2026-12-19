@@ -970,10 +970,25 @@ async function runBackgroundSync() {
     if (!token) throw new Error(tokenHint());
 
     log(`后台同步开始：${tag}`);
+    const envSummary = {
+      NODE_OPTIONS: process.env.NODE_OPTIONS ?? "",
+      HTTPS_PROXY: process.env.HTTPS_PROXY ?? "<unset>",
+      MSYSTEM: process.env.MSYSTEM ?? "<unset>",
+      npm_lifecycle_event: process.env.npm_lifecycle_event ?? "<unset>",
+      ComSpec: process.env.ComSpec ?? process.env.COMSPEC ?? "<unset>",
+    };
+    log(`调试信息：root=${projectRoot} cwd=${process.cwd()} env=${JSON.stringify(envSummary)}`);
     const gitProbe = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
     log(
-      `调试信息：root=${projectRoot} cwd=${process.cwd()} git版本探测=${gitProbe.status} ` +
-        `stderr=${JSON.stringify((gitProbe.stderr || "").slice(0, 200))}`,
+      `调试信息：git直连=${gitProbe.status} stderr=${JSON.stringify((gitProbe.stderr || "").slice(0, 200))}`,
+    );
+    const gitShell = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8", shell: true });
+    const gitCmd = spawnSync("cmd", ["/c", "git --version"], { cwd: projectRoot, encoding: "utf8" });
+    const nodeChild = spawnSync(process.execPath, ["-e", "console.log('ok')"], { encoding: "utf8" });
+    log(
+      `调试信息：shell=${gitShell.status}/${JSON.stringify((gitShell.stderr || "").slice(0, 120))} ` +
+        `cmd=${gitCmd.status}/${JSON.stringify((gitCmd.stderr || "").slice(0, 120))} ` +
+        `node=${nodeChild.status}/${JSON.stringify((nodeChild.stderr || "").slice(0, 120))}`,
     );
     const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", `${tag}^`], {
       cwd: projectRoot,
