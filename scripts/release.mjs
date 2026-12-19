@@ -713,26 +713,56 @@ async function purgeJsDelivrCache(owner, repo, expectedVersion) {
   }
 
   const purgeOnce = async (round) => {
-    const failures = [];
-    await Promise.all(
+    const outcomes = await Promise.all(
       urls.map(async (url) => {
         try {
           const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          if (round === 1) log(`已刷新 jsDelivr 缓存：${url}`);
+          // purge 接口被限流时仍返回 HTTP 200 + status finished，但 paths.*.throttled = true，
+          // 实际没有清缓存。必须读响应体，不能只看 HTTP 状态码。
+          let payload = null;
+          try {
+            payload = await response.json();
+          } catch {
+            payload = null;
+          }
+          const entries =
+            payload && payload.paths && typeof payload.paths === "object"
+              ? Object.values(payload.paths)
+              : [];
+          const limited = entries.find((entry) => entry && entry.throttled === true);
+          if (limited) {
+            return {
+              ok: false,
+              throttled: true,
+              message: `${url} 被限流（throttlingReset=${limited.throttlingReset ?? "?"}）`,
+            };
+          }
+          return { ok: true, message: url };
         } catch (error) {
           // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
-          failures.push(`${url}（${error.message}）`);
+          return { ok: false, throttled: false, message: `${url}（${error.message}）` };
         }
       }),
     );
-    for (const failure of failures) log(`警告：刷新 jsDelivr 缓存失败（${failure}）`);
+    for (const outcome of outcomes) {
+      if (outcome.ok) {
+        if (round === 1) log(`已刷新 jsDelivr 缓存：${outcome.message}`);
+      } else {
+        log(`警告：刷新 jsDelivr 缓存失败（${outcome.message}）`);
+      }
+    }
+    return { throttled: outcomes.some((outcome) => outcome.throttled) };
   };
 
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 10_000;
   for (let round = 1; ; round += 1) {
-    await purgeOnce(round);
+    const purgeResult = await purgeOnce(round);
     if (!expectedVersion) return;
+    if (purgeResult.throttled) {
+      log("警告：jsDelivr purge 被限流，停止重试（不影响发布；插件检查更新会从 Gitee / GitHub 等其余源取最大版本）");
+      return;
+    }
     try {
       const response = await fetch(
         `https://cdn.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`,
