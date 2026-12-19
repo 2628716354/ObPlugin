@@ -30,7 +30,16 @@
  * 说明：国内网络下 github.com 常被重置，但 api.github.com 通常直连可用，
  * 因此 git 推送走代理 + Token，Release 创建/附件上传走 GitHub API。
  */
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,6 +69,8 @@ const RELEASE_ASSETS = ["main.js", "manifest.json", "styles.css"];
 const BG_ENV = "OBPLUGIN_RELEASE_ASSETS_ONLY";
 const BG_LOCK_FILE = ".release-bg.json";
 const BG_LOG_FILE = ".release-bg.log";
+/** 发布产物快照：父进程在 spawn 前拷贝好，后台子进程只读这里，不读工作区、也不调用 git */
+const BG_ASSET_DIR = ".release-bg-assets";
 const API_HEADERS = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
@@ -137,6 +148,15 @@ function writeBackgroundLock(state) {
   writeFileSync(bgLockPath(), `${JSON.stringify(state, null, 2)}\n`, "utf8");
 }
 
+function bgAssetPath(fileName = "") {
+  return join(projectRoot, BG_ASSET_DIR, fileName);
+}
+
+function cleanupBackgroundArtifacts({ keepLock = false } = {}) {
+  rmSync(bgAssetPath(), { recursive: true, force: true });
+  if (!keepLock) rmSync(bgLockPath(), { force: true });
+}
+
 function markBackgroundFailed(message) {
   try {
     const current = readBackgroundLock() ?? {};
@@ -171,12 +191,12 @@ async function settlePendingBackground() {
   const tag = lock.tag ?? "?";
   if (lock.status === "failed") {
     log(`警告：上次后台附件同步未完成（${tag}：${lock.error ?? "见日志"}），日志：${BG_LOG_FILE}`);
-    rmSync(bgLockPath(), { force: true });
+    cleanupBackgroundArtifacts();
     return;
   }
   if (!isProcessAlive(lock.pid)) {
     log(`警告：上次后台附件同步进程已不在（${tag}，pid ${lock.pid ?? "?"}，可能被中断）；日志：${BG_LOG_FILE}`);
-    rmSync(bgLockPath(), { force: true });
+    cleanupBackgroundArtifacts();
     return;
   }
   log(`上次后台附件同步仍在进行（${tag}，pid ${lock.pid}），等待其完成后再继续…`);
@@ -650,31 +670,19 @@ const STAGING_SUFFIX = ".uploading";
  * BRAT 直接装不了。新内容全部就位之前，正式附件始终保持可用。
  * 重命名失败时用已校验的字节直接补传正式名，保证最终附件完整。
  */
-async function syncAssets(token, owner, repo, releaseId, { assetRef = "" } = {}) {
-  // 0) 预检：产物齐全且非空，此阶段完全不动 Release。
-  //    后台子进程从发布 tag 读取（git show），避免等待期间工作区被改动导致传错内容。
+async function syncAssets(token, owner, repo, releaseId) {
+  // 0) 预检：读取父进程拷贝好的发布快照（不读工作区、不调用 git）。
+  //    后台子进程可能脱离父进程的沙箱会话，外部命令（git/curl 回退）未必能启动，
+  //    所以这里只做本地文件读取与 HTTP 请求。
   const payloads = [];
   for (const fileName of RELEASE_ASSETS) {
-    let data;
-    if (assetRef) {
-      const result = spawnSync("git", ["show", `${assetRef}:${fileName}`], {
-        cwd: projectRoot,
-        maxBuffer: 16 * 1024 * 1024,
-      });
-      if (result.status !== 0 || !result.stdout || result.stdout.length === 0) {
-        if (fileName === "styles.css" && result.status !== 0) continue; // 早期版本可没有样式文件
-        fail(`无法从 ${assetRef} 读取 ${fileName}，请确认 tag 内容完整`);
-      }
-      data = result.stdout;
-    } else {
-      const filePath = join(projectRoot, fileName);
-      if (!existsSync(filePath)) {
-        if (fileName === "styles.css") continue; // 早期版本可没有样式文件
-        fail(`缺少 ${fileName}，请先执行 npm run build`);
-      }
-      data = readFileSync(filePath);
-      if (data.length === 0) fail(`${fileName} 为空，请先执行 npm run build`);
+    const filePath = bgAssetPath(fileName);
+    if (!existsSync(filePath)) {
+      if (fileName === "styles.css") continue; // 早期版本可没有样式文件
+      fail(`后台快照缺少 ${fileName}，请先执行 npm run build`);
     }
+    const data = readFileSync(filePath);
+    if (data.length === 0) fail(`后台快照中的 ${fileName} 为空`);
     payloads.push({ fileName, data });
   }
 
@@ -809,10 +817,10 @@ function writeVersionFiles(version, manifest, pkg) {
  * 回读 @main manifest 比对 expectedVersion，不一致就等 1.5s 重试，直到确认或超时。
  * 失败只警告，不影响发布结果（旧客户端仍可通过 BRAT 手动更新）。
  */
-async function purgeJsDelivrCache(owner, repo, expectedVersion, headRef = "HEAD") {
+async function purgeJsDelivrCache(owner, repo, expectedVersion, head = "") {
   // jsDelivr 对 @main 还有一层「分支 → commit」解析缓存，只清单个文件不一定生效，
   // 所以文件、目录、当前 commit 三种路径一起清（实测这样才会立刻返回新版本号）。
-  const head = capture("git", ["rev-parse", headRef]);
+  // head 由父进程算好传入，后台子进程不调用 git。
   const urls = [
     `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`,
     `https://purge.jsdelivr.net/gh/${owner}/${repo}@main/`,
@@ -902,10 +910,45 @@ async function purgeJsDelivrCache(owner, repo, expectedVersion, headRef = "HEAD"
  * 后台启动「Release 创建 + 附件同步 + jsDelivr 刷新」：
  * 插件自更新只依赖 Gitee raw 下载与四源最大版本号检测，这两步不阻塞发版返回；
  * 子进程 detached 运行，输出写日志文件，完成自动删锁，失败留锁 + 日志供排查。
+ *
+ * 父进程在 spawn 前把 changelog、commit SHA 与三个产物拷贝成快照：
+ * 后台子进程可能已脱离父进程的命令会话（WorkBuddy 沙箱会拒绝它再启动 git / curl 等子进程，
+ * 实测在真实发版后 git --version 都返回退出码 5），所以子进程只做文件读取与 HTTP 请求，
+ * 不读工作区（避免等待期间被改动）、也不执行任何外部命令。
  */
+function prepareBackgroundSnapshot(lock) {
+  const assetDir = bgAssetPath();
+  rmSync(assetDir, { recursive: true, force: true });
+  mkdirSync(assetDir, { recursive: true });
+  const assets = [];
+  for (const fileName of RELEASE_ASSETS) {
+    const filePath = join(projectRoot, fileName);
+    if (!existsSync(filePath)) {
+      if (fileName === "styles.css") continue; // 早期版本可没有样式文件
+      fail(`缺少 ${fileName}，无法准备后台附件快照`);
+    }
+    const data = readFileSync(filePath);
+    if (data.length === 0) fail(`${fileName} 为空，无法准备后台附件快照`);
+    writeFileSync(bgAssetPath(fileName), data);
+    assets.push(fileName);
+  }
+  lock.assets = assets;
+}
+
 function startBackgroundReleaseSync({ owner, repo, tag, version }) {
-  const logHeader = `\n===== ObPlugin 后台同步 ${tag} ${new Date().toISOString()} =====\n`;
-  appendFileSync(bgLogPath(), logHeader, "utf8");
+  const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", `${tag}^`], {
+    cwd: projectRoot,
+    encoding: "utf8",
+  });
+  if (previousTag.status !== 0) {
+    const detail =
+      previousTag.error?.message || (previousTag.stderr || "").trim() || `退出码 ${previousTag.status}`;
+    log(`警告：无法解析 ${tag} 的上一 tag（${detail}），changelog 改用最近提交`);
+  }
+  const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
+  const headResult = spawnSync("git", ["rev-parse", "HEAD"], { cwd: projectRoot, encoding: "utf8" });
+  const head = headResult.status === 0 ? (headResult.stdout ?? "").trim() : "";
+
   const lock = {
     status: "running",
     tag,
@@ -915,7 +958,12 @@ function startBackgroundReleaseSync({ owner, repo, tag, version }) {
     pid: null,
     startedAt: new Date().toISOString(),
     logFile: BG_LOG_FILE,
+    head,
+    changelog,
+    assets: [],
   };
+  prepareBackgroundSnapshot(lock);
+  appendFileSync(bgLogPath(), `\n===== ObPlugin 后台同步 ${tag} ${new Date().toISOString()} =====\n`, "utf8");
   writeBackgroundLock(lock);
 
   const fd = openSync(bgLogPath(), "a");
@@ -928,7 +976,6 @@ function startBackgroundReleaseSync({ owner, repo, tag, version }) {
       stdio: ["ignore", fd, fd],
       env: {
         ...process.env,
-        ...(process.env.OBPLUGIN_DEBUG_BG === "1" ? { OBPLUGIN_RELEASE_SELFTEST: "1" } : {}),
         [BG_ENV]: "1",
         OBPLUGIN_RELEASE_TAG: tag,
         OBPLUGIN_RELEASE_VERSION: version,
@@ -940,7 +987,7 @@ function startBackgroundReleaseSync({ owner, repo, tag, version }) {
     closeSync(fd);
   }
   if (!child.pid) {
-    rmSync(bgLockPath(), { force: true });
+    cleanupBackgroundArtifacts();
     fail(`无法启动后台附件同步进程，请查看日志：${BG_LOG_FILE}`);
   }
   child.on("error", (error) => {
@@ -957,7 +1004,7 @@ function startBackgroundReleaseSync({ owner, repo, tag, version }) {
   return { pid: child.pid };
 }
 
-/** 后台子进程入口：只做 Release 创建 / 附件同步 / jsDelivr 刷新 */
+/** 后台子进程入口：只做 Release 创建 / 附件同步 / jsDelivr 刷新（不调用 git / 外部命令） */
 async function runBackgroundSync() {
   try {
     const tag = process.env.OBPLUGIN_RELEASE_TAG || "";
@@ -967,71 +1014,38 @@ async function runBackgroundSync() {
     if (!tag || !version || !owner || !repo) {
       throw new Error("后台同步缺少 tag / version / owner / repo 环境变量");
     }
-    if (process.env.OBPLUGIN_RELEASE_SELFTEST === "1") {
-      const r = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
-      const r2 = spawnSync("cmd", ["/c", "echo hi"], { cwd: projectRoot, encoding: "utf8" });
-      log(
-        `后台自测：argv=${JSON.stringify(process.argv)} pid=${process.pid} ppid=${process.ppid} ` +
-          `gitStatus=${r.status} signal=${r.signal} error=${JSON.stringify(r.error ? { code: r.error.code, message: r.error.message } : null)} ` +
-          `stdout=${JSON.stringify((r.stdout || "").slice(0, 80))} stderr=${JSON.stringify((r.stderr || "").slice(0, 80))} ` +
-          `cmdStatus=${r2.status} cmdErr=${JSON.stringify(r2.error ? r2.error.code : null)} cmdOut=${JSON.stringify((r2.stdout || "").slice(0, 40))}`,
-      );
-      process.exit(0);
-    }
     const token = readGithubToken();
     if (!token) throw new Error(tokenHint());
 
+    const state = readBackgroundLock() ?? {};
+    const changelog =
+      typeof state.changelog === "string" && state.changelog.trim()
+        ? state.changelog
+        : "## 更新内容\n\n- 见提交记录\n";
+    const head = typeof state.head === "string" ? state.head : "";
+
     log(`后台同步开始：${tag}`);
-    const envSummary = {
-      NODE_OPTIONS: process.env.NODE_OPTIONS ?? "",
-      HTTPS_PROXY: process.env.HTTPS_PROXY ?? "<unset>",
-      MSYSTEM: process.env.MSYSTEM ?? "<unset>",
-      npm_lifecycle_event: process.env.npm_lifecycle_event ?? "<unset>",
-      ComSpec: process.env.ComSpec ?? process.env.COMSPEC ?? "<unset>",
-    };
-    log(`调试信息：root=${projectRoot} cwd=${process.cwd()} env=${JSON.stringify(envSummary)}`);
-    const gitProbe = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
-    log(
-      `调试信息：git直连=${gitProbe.status} stderr=${JSON.stringify((gitProbe.stderr || "").slice(0, 200))}`,
-    );
-    const gitShell = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8", shell: true });
-    const gitCmd = spawnSync("cmd", ["/c", "git --version"], { cwd: projectRoot, encoding: "utf8" });
-    const nodeChild = spawnSync(process.execPath, ["-e", "console.log('ok')"], { encoding: "utf8" });
-    log(
-      `调试信息：shell=${gitShell.status}/${JSON.stringify((gitShell.stderr || "").slice(0, 120))} ` +
-        `cmd=${gitCmd.status}/${JSON.stringify((gitCmd.stderr || "").slice(0, 120))} ` +
-        `node=${nodeChild.status}/${JSON.stringify((nodeChild.stderr || "").slice(0, 120))}`,
-    );
-    const previousTag = spawnSync("git", ["describe", "--tags", "--abbrev=0", `${tag}^`], {
-      cwd: projectRoot,
-      encoding: "utf8",
-    });
-    if (previousTag.status !== 0) {
-      const detail =
-        previousTag.error?.message || (previousTag.stderr || "").trim() || `退出码 ${previousTag.status}`;
-      log(`警告：无法解析 ${tag} 的上一 tag（${detail}），changelog 改用最近提交`);
-    }
-    const changelog = buildChangelog(previousTag.status === 0 ? previousTag.stdout.trim() : "");
     step("后台创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
     const purgeTask = (async () => {
       const startedAt = Date.now();
-      await purgeJsDelivrCache(owner, repo, version, tag);
+      await purgeJsDelivrCache(owner, repo, version, head);
       return Date.now() - startedAt;
     })();
     const release = await ensureRelease(token, owner, repo, tag, changelog);
     const [, purgeDuration] = await Promise.all([
-      syncAssets(token, owner, repo, release.id, { assetRef: tag }),
+      syncAssets(token, owner, repo, release.id),
       purgeTask,
     ]);
     log(`jsDelivr 刷新耗时：${formatDuration(purgeDuration)}（与附件上传并行）`);
     finishSteps();
-    rmSync(bgLockPath(), { force: true });
+    cleanupBackgroundArtifacts();
     log(`后台同步完成：${tag}（耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
     process.exit(0);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`\n[release] 后台同步失败：${message}\n`);
     markBackgroundFailed(message);
+    rmSync(bgAssetPath(), { recursive: true, force: true });
     process.exit(1);
   }
 }
@@ -1039,82 +1053,6 @@ async function runBackgroundSync() {
 async function main() {
   if (process.env[BG_ENV] === "1") {
     await runBackgroundSync();
-    return;
-  }
-  if (process.argv.includes("--bgt-selftest")) {
-    const idx = process.argv.indexOf("--bgt-selftest");
-    const stage = process.argv[idx + 1];
-    if (stage && /^[a-z]+$/.test(stage)) {
-      if (stage === "build") build();
-      if (stage === "remotes") await checkRemotes();
-      if (stage === "fullsim") {
-        await settlePendingBackground();
-        const st = readGithubToken();
-        capture("git", ["status", "--porcelain"]);
-        await checkRemotes();
-        const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
-        const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
-        const version = manifest.version;
-        const tag = `v${version}`;
-        const tagExists = Boolean(capture("git", ["tag", "--list", tag]));
-        build();
-        writeVersionFiles(version, manifest, pkg);
-        run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
-        const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
-        log(`fullsim: staged=${staged} tagExists=${tagExists}`);
-        const [g, gh] = await Promise.all([
-          pushRemoteAsync("Gitee", ["push", GITEE_REMOTE, "main", tag]),
-          pushRemoteAsync("GitHub", githubPushArgs(st, ["main", tag])),
-        ]);
-        log(`fullsim push: gitee=${g.ok} github=${gh.ok}`);
-      }
-      if (stage === "spam") {
-        for (let i = 0; i < 16; i += 1) {
-          const r = spawnSync("git", ["--version"], { cwd: projectRoot, encoding: "utf8" });
-          if (r.status !== 0) log(`父进程第 ${i} 次 git 失败：${r.status}`);
-        }
-        log("selftest spam 完成 16 次 git 调用");
-      }
-      if (stage === "write") {
-        const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
-        const pkg = JSON.parse(readFileSync(join(projectRoot, "package.json"), "utf8"));
-        writeVersionFiles(manifest.version, manifest, pkg);
-        run("git", ["add", "manifest.json", "package.json", "versions.json", "main.js"]);
-        const staged = spawnSync("git", ["diff", "--cached", "--quiet"], { cwd: projectRoot }).status === 1;
-        log(`selftest write: staged=${staged} tagExists=${Boolean(capture("git", ["tag", "--list", `v${manifest.version}`]))}`);
-      }
-      if (stage === "realpush") {
-        const st = readGithubToken();
-        ensureGithubRemote();
-        const [a, b] = await Promise.all([
-          pushRemoteAsync("Gitee", ["push", GITEE_REMOTE, "main"]),
-          pushRemoteAsync("GitHub", githubPushArgs(st, ["main"])),
-        ]);
-        log(`realpush: gitee=${a.ok} github=${b.ok}`);
-      }
-      if (stage === "push") {
-        const st = readGithubToken();
-        ensureGithubRemote();
-        const [a, b] = await Promise.all([
-          pushRemoteAsync("Gitee", ["push", "--dry-run", GITEE_REMOTE, "main"]),
-          pushRemoteAsync("GitHub", githubPushArgs(st, ["--dry-run", "main"])),
-        ]);
-        log(`dry-run push: gitee=${a.ok} github=${b.ok}`);
-      }
-      if (stage === "commit") {
-        const st = capture("git", ["status", "--porcelain"]);
-        log(`selftest commit 前置：${st || "clean"}`);
-      }
-    }
-    if (process.argv.includes("--delay")) await new Promise((resolvePromise) => setTimeout(resolvePromise, 9000));
-    process.env.OBPLUGIN_RELEASE_SELFTEST = "1";
-    const bg = startBackgroundReleaseSync({
-      owner: "2628716354",
-      repo: "ObPlugin",
-      tag: "v1.72.8",
-      version: "1.72.8",
-    });
-    console.log("selftest spawned", bg.pid);
     return;
   }
 

@@ -6,6 +6,7 @@ data.json
 .gh-token
 .release-bg.json
 .release-bg.log
+.release-bg-assets/
 .DS_Store
 debug.log
 .workbuddy/
