@@ -692,11 +692,15 @@ function writeVersionFiles(version, manifest, pkg) {
 }
 
 /**
- * 通知 jsDelivr 重新拉取 main 分支的 manifest.json。
+ * 通知 jsDelivr 重新拉取 main 分支的 manifest.json，并回读 @main 校验实际版本。
  * 停留旧版本的客户端只读 jsDelivr 的 @main/manifest.json，不刷缓存会一直拿到旧版本号。
+ *
+ * 注意：GitHub push 刚结束就立刻 purge 时，jsDelivr 解析 @main 可能仍读到旧提交——
+ * purge 返回 finished，但 @main 还是旧版本（v1.72.4 实测踩到）。所以每轮 purge 后
+ * 回读 @main manifest 比对 expectedVersion，不一致就等 1.5s 重试，直到确认或超时。
  * 失败只警告，不影响发布结果（旧客户端仍可通过 BRAT 手动更新）。
  */
-async function purgeJsDelivrCache(owner, repo) {
+async function purgeJsDelivrCache(owner, repo, expectedVersion) {
   // jsDelivr 对 @main 还有一层「分支 → commit」解析缓存，只清单个文件不一定生效，
   // 所以文件、目录、当前 commit 三种路径一起清（实测这样才会立刻返回新版本号）。
   const head = capture("git", ["rev-parse", "HEAD"]);
@@ -707,19 +711,52 @@ async function purgeJsDelivrCache(owner, repo) {
   if (/^[0-9a-f]{7,40}$/.test(head)) {
     urls.push(`https://purge.jsdelivr.net/gh/${owner}/${repo}@${head}/manifest.json`);
   }
-  // 三个地址互不依赖，并发刷新（失败仍只记警告，不影响发布结果）
-  await Promise.all(
-    urls.map(async (url) => {
-      try {
-        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        log(`已刷新 jsDelivr 缓存：${url}`);
-      } catch (error) {
-        // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
-        log(`警告：刷新 jsDelivr 缓存失败（${url}，${error.message}）`);
+
+  const purgeOnce = async (round) => {
+    const failures = [];
+    await Promise.all(
+      urls.map(async (url) => {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          if (round === 1) log(`已刷新 jsDelivr 缓存：${url}`);
+        } catch (error) {
+          // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
+          failures.push(`${url}（${error.message}）`);
+        }
+      }),
+    );
+    for (const failure of failures) log(`警告：刷新 jsDelivr 缓存失败（${failure}）`);
+  };
+
+  const deadline = Date.now() + 15_000;
+  for (let round = 1; ; round += 1) {
+    await purgeOnce(round);
+    if (!expectedVersion) return;
+    try {
+      const response = await fetch(
+        `https://cdn.jsdelivr.net/gh/${owner}/${repo}@main/manifest.json`,
+        { signal: AbortSignal.timeout(8000), headers: { "Cache-Control": "no-cache" } },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const manifest = await response.json();
+      if (manifest.version === expectedVersion) {
+        log(
+          `jsDelivr 校验通过：@main manifest 版本 ${manifest.version}` +
+            (round > 1 ? `（第 ${round} 轮刷新后）` : ""),
+        );
+        return;
       }
-    }),
-  );
+      log(`警告：jsDelivr @main 仍返回 ${manifest.version}（期望 ${expectedVersion}），准备重试`);
+    } catch (error) {
+      log(`警告：校验 jsDelivr @main manifest 失败（${error.message}），准备重试`);
+    }
+    if (Date.now() + 1500 > deadline) {
+      log("警告：jsDelivr 缓存未在限定时间内确认新版本（不影响发布结果，可稍后手动刷新）");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
 }
 
 async function main() {
@@ -833,7 +870,7 @@ async function main() {
   step("创建 Release 并同步附件 + 刷新 jsDelivr 缓存（并发）");
   const purgeTask = (async () => {
     const startedAt = Date.now();
-    await purgeJsDelivrCache(owner, repo);
+    await purgeJsDelivrCache(owner, repo, version);
     return Date.now() - startedAt;
   })();
   const release = await ensureRelease(token, owner, repo, tag, changelog);

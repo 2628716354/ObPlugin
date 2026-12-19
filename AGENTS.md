@@ -43,7 +43,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 
 **版本位判定**（`scripts/version-policy.mjs`，纯函数有单测）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` → minor；其余 → patch。判定理由会打进发布日志。发版前务必让提交信息如实反映类型，否则 auto 会判错；确实要偏离时用 `--bump` 显式覆盖。
 
-`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。脚本逐阶段打印 `▶` / `✓（耗时）` 与总耗时；双远端 `ls-remote` 预检并发、远端提交已在本地时跳过 fetch；Gitee 与 GitHub 推送并发（每个远端的 `main + tag` 合并为一次 push）；Release 三个暂存附件上传、jsDelivr 三路径刷新均并发，且 **jsDelivr 刷新与 Release 附件同步并发**（只依赖 GitHub 分支已推）。**只做这类无风险并发，双通道兜底与附件回读校验必须保留**（原因见 `docs/release-notes.md`）。
+`scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 推 Gitee → 推 GitHub（代理 + token）→ 创建 Release 并同步三个附件 → **刷新 jsDelivr 缓存**。任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推补传）。脚本逐阶段打印 `▶` / `✓（耗时）` 与总耗时；双远端 `ls-remote` 预检并发、远端提交已在本地时跳过 fetch；Gitee 与 GitHub 推送并发（每个远端的 `main + tag` 合并为一次 push）；Release 三个暂存附件上传并发、jsDelivr 三路径刷新并发，且 **jsDelivr 刷新与 Release 附件同步并发**（只依赖 GitHub 分支已推；purge 后必须回读 `@main/manifest.json` 校验版本，旧则等待重试——push 后立刻 purge 可能清到旧 commit，见 `docs/release-notes.md`）。**只做这类无风险并发，双通道兜底与附件回读校验必须保留**（原因见 `docs/release-notes.md`）。
 
 - **发版前必须确认远端没有领先**：多个会话 / 多台机器可能同时开发同一个仓库。脚本预检会 `git fetch` 并比较远端 main 与本地 HEAD，远端领先或有分叉时**在升版本号之前就失败**（否则会留下「版本已升、tag 已建、push 被拒」的半成品）。手动开发时也要先 `git fetch --all` 再动手，避免重复实现别人已发布的功能
 
