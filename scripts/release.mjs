@@ -30,7 +30,7 @@
  * 因此 git 推送走代理 + Token，Release 创建/附件上传走 GitHub API。
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bumpVersion, decideBump } from "./version-policy.mjs";
@@ -67,10 +67,31 @@ function log(message) {
 
 /** 已完成的发布阶段；失败时用于告知停在哪、怎么续跑 */
 const progress = [];
+const scriptStartedAt = Date.now();
+let currentPhase = { name: "", startedAt: scriptStartedAt };
 
+function formatDuration(ms) {
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** 进入下一阶段：先结算上一阶段耗时，再输出新阶段标题 */
 function step(name) {
+  const now = Date.now();
+  if (currentPhase.name) {
+    const duration = now - currentPhase.startedAt;
+    log(`✓ ${currentPhase.name}（${formatDuration(duration)}）`);
+  }
   progress.push(name);
+  currentPhase = { name, startedAt: now };
   log(`▶ ${name}`);
+}
+
+/** 结算最后一个阶段（用于结尾打印总耗时） */
+function finishSteps() {
+  if (!currentPhase.name) return;
+  const duration = Date.now() - currentPhase.startedAt;
+  log(`✓ ${currentPhase.name}（${formatDuration(duration)}）`);
+  currentPhase = { name: "", startedAt: Date.now() };
 }
 
 function resumeHint() {
@@ -121,6 +142,20 @@ function capture(command, args) {
   if (result.error) fail(`无法执行 ${command}：${result.error.message}`);
   if (result.status !== 0) fail(`${command} ${args.join(" ")} 执行失败\n${result.stderr || ""}`);
   return (result.stdout ?? "").trim();
+}
+
+/** 异步执行命令并收集输出（用于互不依赖的远端探测并发执行） */
+function execAsync(command, args, options = {}) {
+  return new Promise((resolvePromise) => {
+    execFile(
+      command,
+      args,
+      { cwd: projectRoot, encoding: "utf8", ...options },
+      (error, stdout, stderr) => {
+        resolvePromise({ error, stdout: stdout ?? "", stderr: stderr ?? "" });
+      },
+    );
+  });
 }
 
 /** 自上个 tag 以来的提交（subject + body），交给 version-policy 判定版本位 */
@@ -212,36 +247,35 @@ function isAncestor(maybeAncestor, descendant) {
  * 远端可能已被别人推到更高版本。若不提前检查，脚本会先升版本号再被 push 拒绝，
  * 本地留下一个已升版本但没发出去的半成品（还会误建本地 tag）。
  */
-function checkRemotes() {
+async function checkRemotes() {
   ensureGithubRemote();
   const headSha = capture("git", ["rev-parse", "HEAD"]);
 
-  for (const [remote, label] of [
-    [GITEE_REMOTE, "Gitee（origin）"],
-    [GITHUB_REMOTE, "GitHub（github）"],
-  ]) {
-    const result = spawnSync("git", ["ls-remote", "--heads", remote], {
-      cwd: projectRoot,
-      encoding: "utf8",
-      timeout: 15000,
-    });
+  // 两个远端的 ls-remote 互不依赖，并发探测（原先串行等一次 GitHub 握手）
+  const probes = await Promise.all(
+    [
+      { remote: GITEE_REMOTE, label: "Gitee（origin）" },
+      { remote: GITHUB_REMOTE, label: "GitHub（github）" },
+    ].map(async ({ remote, label }) => ({
+      remote,
+      label,
+      result: await execAsync("git", ["ls-remote", "--heads", remote], { timeout: 15000 }),
+    })),
+  );
 
+  for (const { remote, label, result } of probes) {
+    const proxyHint =
+      remote === GITHUB_REMOTE
+        ? 'GitHub 需要代理时可设置：$env:GITHUB_PROXY = "http://127.0.0.1:7897"'
+        : "";
     if (result.error) {
+      const detail = (result.stderr || "").trim();
       fail(
-        `${label} 不可达：${result.error.message}\n` +
-          (remote === GITHUB_REMOTE
-            ? 'GitHub 需要代理时可设置：$env:GITHUB_PROXY = "http://127.0.0.1:7897"'
-            : ""),
+        `${label} 不可达：${result.error.message}${detail ? `\n${detail}` : ""}` +
+          (proxyHint ? `\n${proxyHint}` : ""),
       );
     }
-    if (result.status !== 0) {
-      fail(
-        `${label} 不可达，请先确认网络 / 代理 / 仓库地址：\n${(result.stderr || "").trim()}\n` +
-          (remote === GITHUB_REMOTE
-            ? 'GitHub 需要代理时可设置：$env:GITHUB_PROXY = "http://127.0.0.1:7897"'
-            : ""),
-      );
-    }
+    // execFile 非零退出也走 error（error.code 为退出码 / 信号），上面已统一拦截
     log(`${label} 可达`);
 
     const remoteMain = parseRemoteHead(result.stdout, "refs/heads/main");
@@ -510,13 +544,14 @@ async function syncAssets(token, owner, repo, releaseId) {
     await githubApi(token, "DELETE", `${assetPath}/${asset.id}`);
   }
 
-  // 2) 新内容全部以暂存名上传（正式附件此刻仍完整可用）
-  const staged = [];
-  for (const { fileName, data } of payloads) {
-    const uploadName = `${fileName}${STAGING_SUFFIX}`;
-    const created = await uploadAsset(token, owner, repo, releaseId, uploadName, data);
-    staged.push({ fileName, data, id: created?.id });
-  }
+  // 2) 新内容全部以暂存名并发上传（正式附件此刻仍完整可用）
+  const staged = await Promise.all(
+    payloads.map(async ({ fileName, data }) => {
+      const uploadName = `${fileName}${STAGING_SUFFIX}`;
+      const created = await uploadAsset(token, owner, repo, releaseId, uploadName, data);
+      return { fileName, data, id: created?.id };
+    }),
+  );
 
   // 3) 全部就位后再删除正式名旧附件
   for (const { fileName } of payloads) {
@@ -633,16 +668,19 @@ async function purgeJsDelivrCache(owner, repo) {
   if (/^[0-9a-f]{7,40}$/.test(head)) {
     urls.push(`https://purge.jsdelivr.net/gh/${owner}/${repo}@${head}/manifest.json`);
   }
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      log(`已刷新 jsDelivr 缓存：${url}`);
-    } catch (error) {
-      // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
-      log(`警告：刷新 jsDelivr 缓存失败（${url}，${error.message}）`);
-    }
-  }
+  // 三个地址互不依赖，并发刷新（失败仍只记警告，不影响发布结果）
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        log(`已刷新 jsDelivr 缓存：${url}`);
+      } catch (error) {
+        // AbortSignal.timeout 超时是 TimeoutError，不是 AbortError；这里只记日志，无需区分
+        log(`警告：刷新 jsDelivr 缓存失败（${url}，${error.message}）`);
+      }
+    }),
+  );
 }
 
 async function main() {
@@ -659,7 +697,7 @@ async function main() {
 
   // 2.5) 双远端预检：网络 / 代理不可用时提前失败，别推到一半才发现
   step("预检双远端可达");
-  checkRemotes();
+  await checkRemotes();
 
   // 3) 计算新版本号
   const manifest = JSON.parse(readFileSync(join(projectRoot, "manifest.json"), "utf8"));
@@ -720,19 +758,17 @@ async function main() {
   const githubUrl = ensureGithubRemote();
 
   step(`推送 Gitee（${GITEE_REMOTE}）`);
-  if (run("git", ["push", GITEE_REMOTE, "main"]) !== 0) fail(`推送 main 到 ${GITEE_REMOTE} 失败`);
-  if (run("git", ["push", GITEE_REMOTE, tag]) !== 0) fail(`推送 tag ${tag} 到 ${GITEE_REMOTE} 失败`);
+  // main 与 tag 合并为一次 push，少一次连接握手
+  if (run("git", ["push", GITEE_REMOTE, "main", tag]) !== 0) {
+    fail(`推送 main / ${tag} 到 ${GITEE_REMOTE} 失败`);
+  }
 
   step(`推送 GitHub（${GITHUB_REMOTE}）`);
-  if (pushToGithub(token, ["main"]) !== 0) {
+  if (pushToGithub(token, ["main", tag]) !== 0) {
     fail(
-      `推送 main 到 ${GITHUB_REMOTE} 失败。\n若提示连接被重置，请确认代理可用：\n` +
+      `推送 main / ${tag} 到 ${GITHUB_REMOTE} 失败。\n若提示连接被重置，请确认代理可用：\n` +
         `  $env:GITHUB_PROXY = "http://127.0.0.1:7897"`,
     );
-  }
-  if (pushToGithub(token, [tag]) !== 0) {
-    if (tagExists) log(`提示：tag ${tag} 推送 GitHub 未成功（远端可能已存在），继续`);
-    else fail(`推送 tag ${tag} 到 ${GITHUB_REMOTE} 失败`);
   }
 
   // 8) 创建 GitHub Release 并上传附件
@@ -750,8 +786,9 @@ async function main() {
   //    不刷新的话它会一直拿到旧版本号，检测不到刚发布的新版本。
   step("刷新 jsDelivr 缓存");
   await purgeJsDelivrCache(owner, repo);
+  finishSteps();
 
-  log(`发布完成：${tag}`);
+  log(`发布完成：${tag}（总耗时 ${formatDuration(Date.now() - scriptStartedAt)}）`);
   console.log(`\nGitee ：https://gitee.com/goodzs/ObPlugin`);
   console.log(`GitHub：https://github.com/${owner}/${repo}`);
   console.log(`Release：${release.html_url}`);
