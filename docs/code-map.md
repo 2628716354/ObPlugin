@@ -47,7 +47,8 @@
 | `src/core/errors.ts` | 唯一的 `errorMessage()`（异常文案提取），别再内联 `error instanceof Error ? …` |
 | `src/core/time.ts` | 唯一的日期格式化：`formatDateTime` / `formatDate` / `formatMonth` / `formatCompactDate` / `formatStamp`（输出格式被文件名与测试断言依赖，改动前先看测试） |
 | `src/core/format.ts` | 唯一的体积文案 `formatFileSize(byte)`（1024 进制，B 取整、KB 以上一位小数，负数 / NaN 归零）；clean-images 与 trash-explorer 原来各写一份，v1.69.2 合并 |
-| `src/core/paths.ts` | 路径字符串归一化：`unifySlashes()`（`\` → `/`）、`trimTrailingSlashes()`、`safeDecodeUri()`（非法 `%` 编码原样返回）与 `fileExtension()`（小写扩展名，不含点；`.gitignore` 这类点开头返回空串）；只做纯字符串转换，大小写折叠 / `..` 折叠留给各功能自己的规则 |
+| `src/core/paths.ts` | 路径字符串归一化：`unifySlashes()`（`\` → `/`）、`trimTrailingSlashes()`、`safeDecodeUri()`（非法 `%` 编码原样返回）、`fileExtension()`（小写扩展名，不含点；`.gitignore` 这类点开头返回空串）与 `isSafeArchiveEntry()`（压缩包条目 Zip Slip 校验：拒绝 `..` / 绝对路径 / 盘符 / 反斜杠，全项目唯一实现）；只做纯字符串转换，大小写折叠 / `..` 折叠留给各功能自己的规则 |
+| `src/core/markdown.ts` | `maskCode()`：把围栏代码块与行内代码替换成等长空格（保留换行与 UTF-16 偏移），供 lint 的加粗检查与压缩包导入的链接改写跳过代码区，全项目唯一实现 |
 | `src/core/frontmatter.ts` | 唯一的 front matter 拆分 `splitFrontmatter(content)`（支持 BOM、`---` 行尾空白，未命中时 `body` 原样返回）；wiki 标签处理与导出「去 frontmatter」共用 |
 | `src/core/escape.ts` | 唯一的 HTML / XML 转义：`escapeHtml`（`& < > "`）与 `escapeXml`（多转 `'`）；`escapeAttr`（设置模板）另有实现，少转 `>` 是有意的 |
 | `src/core/number.ts` | 唯一的数值校验 + 夹紧 `clampNumber(value, {fallback, min, max, round, coerceString})`；设置面板数字字段统一走它 |
@@ -151,6 +152,7 @@
 | `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载 |
 | `scripts/release.mjs` | 发版全流程（双远端预检、分步进度、失败续跑提示、CDN purge） |
 | `scripts/deploy.mjs` | 本地部署到 Vault |
-| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter/explore 短篇与问答复盘）、保存路径工具、纯函数（LLM 数值夹紧/对话工具/直连 ingest 提示词）、Zip Slip 条目校验；`tests/architecture.test.ts` 是架构硬检查（Node 20 兼容、`getNodeRequire` 守卫、LLM 协议层边界、悬浮提示、`workspace.on` 作用域、禁止从 `obsidian` 导入表现层 UI 组件）；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
+| `src/features/zip-import/` | 「压缩包导入」：`core.ts` 纯逻辑（`resolveAttachmentFolder` 归一 Obsidian 附件目录、`encodeMarkdownLinkPath` 只转义会破坏 Markdown 链接的字符、`planZipImport` 规划 md 扁平化落 Vault 根 / 附件落附件目录、重名加 `(1)` 不覆盖、Zip Slip 校验与 `__MACOSX` 跳过、用 `maskCode` 跳过代码区重写 `![alt](path)` 与 `![[path|alt]]`、记录未匹配图片链接）；`index.ts` 用 `fflate.unzipSync` 解压、读 `app.vault.getConfig("attachmentFolderPath")`（兜底 `.obsidian/app.json`）并用 `adapter.writeBinary` / `adapter.write` 落盘，注册命令 + `.zip` 右键菜单；`settings-card.ts` 显示当前附件目录与导入入口。**Windows 打包工具会把条目名写成反斜杠，导入层先 `unifySlashes` 再 `isSafeArchiveEntry` 校验** |
+| `tests/` | vitest 单元测试：设置迁移、版本检查、图片元信息/解析、共享遍历层（含高亮/注释/HTML）、DOCX 列表编号与行内格式（解包产物断言）、EPUB 章节渲染/目录嵌套/链接递归与 zip 结构、LLM（SSE / 上下文 / 会话 / 协议）、ACP（启动参数、JSON-RPC 传输、客户端流式与反向请求）、diff、Wiki（路径/初始化/ingest/lint/索引/检索/日志/待办/斜杠命令/标签与 frontmatter/explore 短篇与问答复盘）、保存路径工具、纯函数（LLM 数值夹紧/对话工具/直连 ingest 提示词）、Zip Slip 条目校验、压缩包导入（附件目录归一 / 图片链接重写 / 重名避让 / 代码区保护 / 反斜杠条目 / fflate 对接）；`tests/architecture.test.ts` 是架构硬检查（Node 20 兼容、`getNodeRequire` 守卫、LLM 协议层边界、悬浮提示、`workspace.on` 作用域、禁止从 `obsidian` 导入表现层 UI 组件）；`tests/mocks/obsidian.ts` 是运行时替身，`tests/pack-docx.ts` 负责解包 DOCX 产物 |
 | `vitest.config.ts` | 测试配置（`obsidian` alias 指向替身，Node 环境） |
 | `.github/workflows/ci.yml` | CI：`npm ci` → `npm run build` → `npm test` |

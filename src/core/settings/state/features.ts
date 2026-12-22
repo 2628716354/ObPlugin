@@ -11,6 +11,10 @@ import {
   openVaultSwitchPicker,
   vaultSwitchStatus,
 } from "../../../features/vault-switch";
+import {
+  attachmentFolderLabel,
+  openZipImportPicker as startZipImportPicker,
+} from "../../../features/zip-import";
 import type { AlpineScope, SettingsContext } from "./types";
 
 import { Notice } from "../../ui/notice";
@@ -27,6 +31,10 @@ export interface FeatureState {
   openCapabilities(featureId: string): void;
   /** 打开仓库选择器 */
   openVaultSwitchPicker(): void;
+  /** 压缩包导入：当前 Obsidian 附件目录文案 */
+  zipImportAttachmentFolder: string;
+  /** 压缩包导入：打开文件选择器 */
+  openZipImportPicker(): void;
   isFeatureOn(id: string): boolean;
   toggleFeature(id: string): Promise<void>;
   /** 齿轮菜单拖拽手柄上的空点击：阻止 label 误触开关 */
@@ -54,10 +62,11 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
   const featureEnabled: Record<string, boolean> = {};
   for (const item of featureItems) featureEnabled[item.id] = item.enabled;
 
-  return {
+  const state: FeatureState = {
     featureItems,
     featureEnabled,
     vaultSwitchStatus: vaultSwitchStatus(),
+    zipImportAttachmentFolder: "读取中…",
 
     openStyleSettings(): void {
       openStyleSettings();
@@ -72,6 +81,10 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
     openVaultSwitchPicker(this: FeatureState): void {
       openVaultSwitchPicker();
       this.vaultSwitchStatus = vaultSwitchStatus();
+    },
+
+    openZipImportPicker(): void {
+      void startZipImportPicker(plugin.app);
     },
 
     isFeatureOn(this: FeatureState, id: string): boolean {
@@ -120,4 +133,10 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
       placeFeatureCards(root, sequence, plugin.settings.favoriteFeatures);
     },
   };
+
+  void attachmentFolderLabel(plugin.app).then((label) => {
+    state.zipImportAttachmentFolder = label;
+  });
+
+  return state;
 }

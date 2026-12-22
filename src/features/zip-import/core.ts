@@ -1,0 +1,241 @@
+/**
+ * 压缩包导入的纯逻辑：解压条目 → 规划落盘路径 → 重写 Markdown 图片链接。
+ *
+ * 约定（不依赖 obsidian / DOM，可直接单测）：
+ * - `.md` 一律扁平化放到 Vault 根目录（保留文件名，不保留包内层目录）；
+ * - 其余文件（图片 / 附件等）按 Obsidian 的「附件文件夹路径」放到指定附件目录，
+ *   只取文件名，不保留包内层目录；
+ * - 目标路径已存在时自动加 ` (1)` / ` (2)`，绝不覆盖已有笔记或附件；
+ * - Markdown 里的本地图片链接（标准 `![alt](path)` 与 Obsidian `![[path|alt]]`）
+ *   按「原压缩包路径 → 新附件路径」映射改写，代码围栏 / 行内代码里的文字不碰。
+ */
+import { maskCode } from "../../core/markdown";
+import { fileExtension, isSafeArchiveEntry, safeDecodeUri, unifySlashes } from "../../core/paths";
+
+export interface ZipEntry {
+  /** 压缩包内条目名（正斜杠相对路径） */
+  name: string;
+  data: Uint8Array;
+}
+
+export interface ZipImportOptions {
+  /** Obsidian 指定的附件目录（Vault 相对路径，空串 / "./" / "/" 表示 Vault 根） */
+  attachmentFolder: string;
+  /** 目标路径在 Vault 里是否已存在；用于避让重名，不覆盖 */
+  exists?: (path: string) => boolean;
+}
+
+export interface ZipWrittenFile {
+  path: string;
+  bytes: number;
+}
+
+export interface ZipWrittenAttachment extends ZipWrittenFile {
+  /** 附件原始字节，供 vault.adapter.writeBinary 写盘 */
+  data: Uint8Array;
+}
+
+export interface ZipWrittenMarkdown extends ZipWrittenFile {
+  /** 已重写图片链接的 UTF-8 正文 */
+  content: string;
+}
+
+export interface ZipImportPlan {
+  markdown: ZipWrittenMarkdown[];
+  attachments: ZipWrittenAttachment[];
+  /** 被跳过的条目（目录、__MACOSX、AppleDouble 等） */
+  skipped: string[];
+  /** 指向包内不存在附件的本地图片链接（保持原样，提示用户核对） */
+  unresolvedLinks: { mdPath: string; link: string }[];
+}
+
+/** 把 Obsidian `attachmentFolderPath` 归一成 Vault 相对目录；无效 / 指向根时返回空串 */
+export function resolveAttachmentFolder(raw: string | null | undefined): string {
+  const trimmed = unifySlashes(raw ?? "").trim().replace(/^\/+|\/+$/g, "");
+  if (!trimmed || trimmed === "." || trimmed === "./") return "";
+  const segments = trimmed.split("/").filter((segment) => segment && segment !== ".");
+  if (segments.some((segment) => segment === "..")) return "";
+  return segments.join("/");
+}
+
+/** 把 Vault 相对路径拼成 Markdown 链接可用的路径：只转义会破坏语法的字符，保留中文可读 */
+export function encodeMarkdownLinkPath(path: string): string {
+  return path.replace(/[\s()?#%]/g, (char) => {
+    if (char === " ") return "%20";
+    if (char === "(") return "%28";
+    if (char === ")") return "%29";
+    if (char === "#") return "%23";
+    if (char === "?") return "%3F";
+    return "%25";
+  });
+}
+
+function basenameOf(path: string): string {
+  return path.split("/").pop() ?? "";
+}
+
+function splitExt(name: string): { stem: string; ext: string } {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? { stem: name.slice(0, dot), ext: name.slice(dot) } : { stem: name, ext: "" };
+}
+
+function joinVaultPath(folder: string, name: string): string {
+  return folder ? `${folder}/${name}` : name;
+}
+
+function normalizeEntryPath(name: string): string {
+  return unifySlashes(name).replace(/^\.\/+/, "").replace(/^\/+/, "");
+}
+
+function isIgnoredEntry(name: string): boolean {
+  if (name.endsWith("/")) return true;
+  if (name.startsWith("__MACOSX/") || name.startsWith("._")) return true;
+  const base = basenameOf(name).toLowerCase();
+  return base === ".ds_store" || base === "thumbs.db";
+}
+
+/** 重名避让：加 ` (1)`、` (2)`，绝不覆盖 */
+function uniquePath(path: string, taken: Set<string>, exists: (path: string) => boolean): string {
+  if (!exists(path)) {
+    taken.add(path);
+    return path;
+  }
+  const { stem, ext } = splitExt(path);
+  for (let index = 1; index < 1000; index += 1) {
+    const candidate = `${stem} (${index})${ext}`;
+    if (!exists(candidate)) {
+      taken.add(candidate);
+      return candidate;
+    }
+  }
+  throw new Error(`无法为重名文件分配路径：${path}`);
+}
+
+/** 从 Markdown 链接目标解析到压缩包附件的新路径；找不到返回 null */
+function resolveAttachment(
+  rawTarget: string,
+  byEntryPath: Map<string, string>,
+): string | null {
+  const decoded = safeDecodeUri(rawTarget.trim().replace(/^<|>$/g, ""));
+  const key = normalizeEntryPath(decoded).toLowerCase();
+  if (!key) return null;
+  const exact = byEntryPath.get(key);
+  if (exact) return exact;
+  // 只写文件名时按 basename 兜底；重名则不做猜测
+  const base = basenameOf(key);
+  const matches = [...byEntryPath.entries()].filter(([entry]) => basenameOf(entry) === base);
+  return matches.length === 1 ? matches[0][1] : null;
+}
+
+function isExternalTarget(target: string): boolean {
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target.trim());
+}
+
+const MD_LINK_RE = /(!?\[[^\]]*\])\((<[^>]+>|[^)\s]+)([ \t]+"[^"]*")?\)/g;
+const WIKI_EMBED_RE = /!\[\[([^\]]+)\]\]/g;
+
+/** 重写一篇 Markdown 的本地图片 / 附件链接 */
+function rewriteMarkdown(
+  content: string,
+  mdPath: string,
+  byEntryPath: Map<string, string>,
+  unresolved: ZipImportPlan["unresolvedLinks"],
+): string {
+  const masked = maskCode(content);
+  const outsideCode = (index: number): boolean => masked[index] === content[index];
+
+  let next = content.replace(
+    MD_LINK_RE,
+    (match, prefix: string, target: string, title: string | undefined, offset: number) => {
+      if (!outsideCode(offset + prefix.length)) return match;
+      if (isExternalTarget(target)) return match;
+      const resolved = resolveAttachment(target, byEntryPath);
+      if (!resolved) {
+        if (prefix.startsWith("!")) unresolved.push({ mdPath, link: match });
+        return match;
+      }
+      return `${prefix}(${encodeMarkdownLinkPath(resolved)}${title ?? ""})`;
+    },
+  );
+
+  const maskedWiki = maskCode(next);
+  next = next.replace(WIKI_EMBED_RE, (match, body: string, offset: number) => {
+    if (maskedWiki[offset] !== next[offset]) return match;
+    const [rawTarget, ...aliasParts] = body.split("|");
+    const target = (rawTarget ?? "").split("#")[0];
+    if (isExternalTarget(target)) return match;
+    const resolved = resolveAttachment(target, byEntryPath);
+    if (!resolved) {
+      unresolved.push({ mdPath, link: match });
+      return match;
+    }
+    const alias = aliasParts.length > 0 ? `|${aliasParts.join("|")}` : "";
+    return `![[${resolved}${alias}]]`;
+  });
+
+  return next;
+}
+
+/**
+ * 把解压出的条目规划成落盘清单；不安全的条目名（Zip Slip）直接抛错。
+ */
+export function planZipImport(
+  entries: Iterable<ZipEntry>,
+  options: ZipImportOptions,
+): ZipImportPlan {
+  const attachmentFolder = resolveAttachmentFolder(options.attachmentFolder);
+  const taken = new Set<string>();
+  const exists = (path: string): boolean => taken.has(path) || Boolean(options.exists?.(path));
+
+  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  const marked: ZipEntry[] = [];
+  const skipped: string[] = [];
+  for (const entry of sorted) {
+    // Windows 打包工具常把目录分隔符写成反斜杠（如 assets\fig.png），
+    // 先统一成 / 再做 Zip Slip 判定：既兼容真实世界的包，也照样拦住 .. / 绝对路径 / 盘符
+    const name = unifySlashes(entry.name);
+    if (!isSafeArchiveEntry(name)) {
+      throw new Error(`压缩包包含不安全的路径，已中止导入：${entry.name}`);
+    }
+    if (isIgnoredEntry(name)) {
+      skipped.push(entry.name);
+      continue;
+    }
+    marked.push({ name: normalizeEntryPath(name), data: entry.data });
+  }
+
+  const markdownEntries = marked.filter((entry) => fileExtension(entry.name) === "md");
+  const attachmentEntries = marked.filter((entry) => fileExtension(entry.name) !== "md");
+
+  // 先分配附件路径，建立「原条目路径 → 新附件路径」映射，再改 Markdown 链接
+  const byEntryPath = new Map<string, string>();
+  const attachments: ZipWrittenAttachment[] = [];
+  for (const entry of attachmentEntries) {
+    const name = basenameOf(entry.name);
+    if (!name) {
+      skipped.push(entry.name);
+      continue;
+    }
+    const target = uniquePath(joinVaultPath(attachmentFolder, name), taken, exists);
+    byEntryPath.set(entry.name.toLowerCase(), target);
+    attachments.push({ path: target, bytes: entry.data.byteLength, data: entry.data });
+  }
+
+  const markdown: ZipWrittenMarkdown[] = [];
+  const unresolvedLinks: ZipImportPlan["unresolvedLinks"] = [];
+  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
+  for (const entry of markdownEntries) {
+    const name = basenameOf(entry.name);
+    if (!name) {
+      skipped.push(entry.name);
+      continue;
+    }
+    const path = uniquePath(name, taken, exists);
+    const original = decoder.decode(entry.data);
+    const content = rewriteMarkdown(original, path, byEntryPath, unresolvedLinks);
+    markdown.push({ path, content, bytes: encoder.encode(content).byteLength });
+  }
+
+  return { markdown, attachments, skipped, unresolvedLinks };
+}

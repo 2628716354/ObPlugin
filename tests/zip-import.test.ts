@@ -1,0 +1,175 @@
+import { strToU8, unzipSync, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import {
+  encodeMarkdownLinkPath,
+  planZipImport,
+  resolveAttachmentFolder,
+  type ZipEntry,
+} from "../src/features/zip-import/core";
+import { isSafeArchiveEntry } from "../src/core/paths";
+
+const encoder = new TextEncoder();
+const entry = (name: string, content: string): ZipEntry => ({
+  name,
+  data: encoder.encode(content),
+});
+
+describe("压缩包导入 · 附件目录与路径安全", () => {
+  it("归一 Obsidian 的附件文件夹设置", () => {
+    expect(resolveAttachmentFolder("附件/图片")).toBe("附件/图片");
+    expect(resolveAttachmentFolder("/附件/图片/")).toBe("附件/图片");
+    expect(resolveAttachmentFolder("./")).toBe("");
+    expect(resolveAttachmentFolder("/")).toBe("");
+    expect(resolveAttachmentFolder("")).toBe("");
+    expect(resolveAttachmentFolder("附件/../越界")).toBe("");
+  });
+
+  it("Markdown 链接只转义破坏语法的字符，保留中文", () => {
+    expect(encodeMarkdownLinkPath("附件/图片/fig 1-1.png")).toBe("附件/图片/fig%201-1.png");
+    expect(encodeMarkdownLinkPath("附件/图(1)#2.png")).toBe("附件/图%281%29%232.png");
+  });
+
+  it("压缩包路径安全检查仍然拦住 Zip Slip", () => {
+    expect(isSafeArchiveEntry("LIN2.1协议_完整版.assets/fig_1-1.png")).toBe(true);
+    expect(isSafeArchiveEntry("../../evil.md")).toBe(false);
+    expect(isSafeArchiveEntry("..\\evil.md")).toBe(false);
+    expect(isSafeArchiveEntry("C:/Windows/system.ini")).toBe(false);
+  });
+});
+
+describe("压缩包导入 · 规划与链接重写", () => {
+  it("md 放根目录、附件放指定附件目录，并重写图片链接", () => {
+    const md = [
+      "---",
+      "title: LIN 入门",
+      "---",
+      "",
+      "# LIN 入门",
+      "",
+      "![图1.1 LIN 在汽车中的应用](LIN2.1协议_完整版.assets/fig_1-1.png)",
+      "![图1.2](LIN2.1协议_完整版.assets/fig%202-2.png)",
+      "![[LIN2.1协议_完整版.assets/fig_3-1.png|图3.1]]",
+      "",
+      "```md",
+      "![不改代码](LIN2.1协议_完整版.assets/fig_1-1.png)",
+      "```",
+      "行内代码 `![也不改](LIN2.1协议_完整版.assets/fig_1-1.png)`",
+      "",
+      "![外部图](https://example.com/a.png)",
+    ].join("\n");
+    const entries: ZipEntry[] = [
+      entry("LIN2.1协议_完整版.assets/fig_1-1.png", "png1"),
+      entry("LIN2.1协议_完整版.assets/fig 2-2.png", "png2"),
+      entry("LIN2.1协议_完整版.assets/fig_3-1.png", "png3"),
+      entry("LIN2.1协议_完整版.md", md),
+      entry("__MACOSX/._ignored", "junk"),
+      entry("LIN2.1协议_完整版.assets/.DS_Store", "junk"),
+      entry("docs/nested/", ""),
+    ];
+
+    const plan = planZipImport(entries, { attachmentFolder: "附件/图片" });
+    expect(plan.markdown).toHaveLength(1);
+    expect(plan.markdown[0].path).toBe("LIN2.1协议_完整版.md");
+    expect(plan.markdown[0].content).toContain(
+      "![图1.1 LIN 在汽车中的应用](附件/图片/fig_1-1.png)",
+    );
+    expect(plan.markdown[0].content).toContain("![图1.2](附件/图片/fig%202-2.png)");
+    expect(plan.markdown[0].content).toContain("![[附件/图片/fig_3-1.png|图3.1]]");
+    expect(plan.markdown[0].content).toContain(
+      "![不改代码](LIN2.1协议_完整版.assets/fig_1-1.png)",
+    );
+    expect(plan.markdown[0].content).toContain(
+      "![也不改](LIN2.1协议_完整版.assets/fig_1-1.png)",
+    );
+    expect(plan.markdown[0].content).toContain("![外部图](https://example.com/a.png)");
+    expect(plan.attachments.map((item) => item.path)).toEqual([
+      "附件/图片/fig 2-2.png",
+      "附件/图片/fig_1-1.png",
+      "附件/图片/fig_3-1.png",
+    ]);
+    expect(plan.skipped).toHaveLength(3);
+    expect(plan.unresolvedLinks).toEqual([]);
+  });
+
+  it("目标已存在时自动加 (1)，并把图片链接指向改名后的附件", () => {
+    const entries: ZipEntry[] = [
+      entry("assets/fig.png", "png"),
+      entry("notes/A.md", "# A\n![图](assets/fig.png)"),
+    ];
+    const existing = new Set(["A.md", "附件/图片/fig.png"]);
+    const plan = planZipImport(entries, {
+      attachmentFolder: "附件/图片",
+      exists: (path) => existing.has(path),
+    });
+    expect(plan.markdown[0].path).toBe("A (1).md");
+    expect(plan.attachments[0].path).toBe("附件/图片/fig (1).png");
+    expect(plan.markdown[0].content).toBe("# A\n![图](附件/图片/fig%20%281%29.png)");
+  });
+
+  it("附件目录指向 Vault 根时同样可用；不安全的条目直接抛错", () => {
+    const entries: ZipEntry[] = [entry("assets/a.png", "png"), entry("A.md", "![a](assets/a.png)")];
+    const plan = planZipImport(entries, { attachmentFolder: "./" });
+    expect(plan.attachments[0].path).toBe("a.png");
+    expect(plan.markdown[0].content).toBe("![a](a.png)");
+
+    expect(() =>
+      planZipImport([entry("../outside.md", "# evil")], { attachmentFolder: "附件" }),
+    ).toThrow(/不安全的路径/);
+    expect(() =>
+      planZipImport([entry("..\\..\\outside.md", "# evil")], { attachmentFolder: "附件" }),
+    ).toThrow(/不安全的路径/);
+  });
+
+  it("兼容 Windows 工具打包的反斜杠条目名", () => {
+    const plan = planZipImport(
+      [
+        entry("LIN2.1协议_完整版.assets\\fig_1-1.png", "png"),
+        entry("LIN2.1协议_完整版.md", "# LIN\n\n![图1.1](LIN2.1协议_完整版.assets/fig_1-1.png)"),
+      ],
+      { attachmentFolder: "附件/图片" },
+    );
+    expect(plan.attachments[0].path).toBe("附件/图片/fig_1-1.png");
+    expect(plan.markdown[0].content).toBe("# LIN\n\n![图1.1](附件/图片/fig_1-1.png)");
+    expect(plan.unresolvedLinks).toEqual([]);
+  });
+
+  it("记录找不到附件的本地图片链接，保持原文不丢", () => {
+    const plan = planZipImport([entry("A.md", "![缺图](assets/missing.png)")], {
+      attachmentFolder: "附件",
+    });
+    expect(plan.attachments).toEqual([]);
+    expect(plan.markdown[0].content).toBe("![缺图](assets/missing.png)");
+    expect(plan.unresolvedLinks).toEqual([
+      { mdPath: "A.md", link: "![缺图](assets/missing.png)" },
+    ]);
+  });
+
+  it("不同子目录的同名附件各自避让，链接分别指向对应文件", () => {
+    const plan = planZipImport(
+      [
+        entry("a/fig.png", "png-a"),
+        entry("b/fig.png", "png-b"),
+        entry("A.md", "![一](a/fig.png)\n![二](b/fig.png)"),
+      ],
+      { attachmentFolder: "附件/图片" },
+    );
+    expect(plan.attachments.map((item) => item.path)).toEqual([
+      "附件/图片/fig.png",
+      "附件/图片/fig (1).png",
+    ]);
+    expect(plan.markdown[0].content).toBe(
+      "![一](附件/图片/fig.png)\n![二](附件/图片/fig%20%281%29.png)",
+    );
+  });
+
+  it("与 fflate 解压结果直接对接", () => {
+    const zipped = zipSync({
+      "LIN.assets/fig_1-1.png": strToU8("png"),
+      "LIN.md": strToU8("# LIN\n\n![图1.1](LIN.assets/fig_1-1.png)"),
+    });
+    const entries = Object.entries(unzipSync(zipped)).map(([name, data]) => ({ name, data }));
+    const plan = planZipImport(entries, { attachmentFolder: "附件/图片" });
+    expect(plan.markdown[0].path).toBe("LIN.md");
+    expect(plan.markdown[0].content).toBe("# LIN\n\n![图1.1](附件/图片/fig_1-1.png)");
+  });
+});

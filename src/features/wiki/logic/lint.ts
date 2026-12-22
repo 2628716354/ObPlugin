@@ -3,6 +3,7 @@
  * 孤儿页与中文加粗失效（CommonMark flanking）。
  * 纯函数，输入是页面路径与内容，不读文件系统。
  */
+import { maskCode } from "../../../core/markdown";
 import { normalizeVaultPath } from "./paths";
 import { findFrontmatterLinks, parseFrontmatterTags } from "./tags";
 
@@ -40,56 +41,6 @@ const PARAGRAPH_SEP = /\r?\n[ \t]*\r?\n/g;
 function firstHeading(content: string): string | null {
   const match = content.match(/^\s*#\s+(.+?)\s*$/m);
   return match ? match[1].trim() : null;
-}
-
-/** 把围栏代码块 / 行内代码替换成等长空格（保留换行与偏移），避免误报代码里的链接 / ** */
-function maskCode(content: string): string {
-  const chars = content.split("");
-  const blank = (start: number, end: number): void => {
-    for (let index = Math.max(0, start); index < Math.min(chars.length, end); index += 1) {
-      if (chars[index] !== "\n" && chars[index] !== "\r") chars[index] = " ";
-    }
-  };
-
-  let fence: { char: string; length: number; start: number } | null = null;
-  let offset = 0;
-  for (const line of content.split("\n")) {
-    const lineStart = offset;
-    offset += line.length + 1;
-    if (!fence) {
-      const open = line.match(/^ {0,3}(`{3,}|~{3,})/);
-      if (open) fence = { char: open[1][0], length: open[1].length, start: lineStart };
-    } else {
-      const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/);
-      if (close && close[1][0] === fence.char && close[1].length >= fence.length) {
-        blank(fence.start, offset);
-        fence = null;
-      }
-    }
-  }
-  if (fence) blank(fence.start, chars.length);
-
-  // 行内代码：等长反引号串配对（只在围栏已屏蔽后的文本上找，避免把围栏反引号当行内代码）
-  const current = chars.join("");
-  const runs: { start: number; length: number }[] = [];
-  const re = /`+/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(current))) {
-    runs.push({ start: match.index, length: match[0].length });
-  }
-  let index = 0;
-  while (index < runs.length) {
-    const opener = runs[index];
-    let closer = index + 1;
-    while (closer < runs.length && runs[closer].length !== opener.length) closer += 1;
-    if (closer < runs.length) {
-      blank(opener.start, runs[closer].start + runs[closer].length);
-      index = closer + 1;
-    } else {
-      index += 1;
-    }
-  }
-  return chars.join("");
 }
 
 function linkTargets(masked: string): string[] {

@@ -32,3 +32,11 @@ export function fileExtension(path: string): string {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
+
+/** 压缩包条目必须是普通相对路径：拒绝 .. / 绝对路径 / Windows 盘符与反斜杠（Zip Slip 防护） */
+export function isSafeArchiveEntry(name: string): boolean {
+  if (!name || name.startsWith("/") || name.includes("\\") || /^[A-Za-z]:/.test(name)) {
+    return false;
+  }
+  return !name.split("/").includes("..");
+}

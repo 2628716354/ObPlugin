@@ -6,6 +6,8 @@
  */
 import { unzipSync } from "fflate";
 import { nodeApi, type NodeApi } from "../../../core/node-api";
+import { isSafeArchiveEntry } from "../../../core/paths";
+export { isSafeArchiveEntry } from "../../../core/paths";
 import { migrateDirectoryOnce, runtimeRoot } from "../../../core/runtime-root";
 import { ACP_RUNTIME_VERSION } from "./agent";
 
@@ -87,14 +89,6 @@ export function findExecutable(
     /* 目录不存在 */
   }
   return null;
-}
-
-/** 解压条目必须是普通相对路径：拒绝 .. / 绝对路径 / Windows 盘符与反斜杠 */
-export function isSafeArchiveEntry(name: string): boolean {
-  if (!name || name.startsWith("/") || name.includes("\\") || /^[A-Za-z]:/.test(name)) {
-    return false;
-  }
-  return !name.split("/").includes("..");
 }
 
 export function extractArchive(

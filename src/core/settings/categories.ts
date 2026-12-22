@@ -60,6 +60,7 @@ const FEATURE_CATEGORY: Record<string, string> = {
   "clean-images": "system",
   "trash-explorer": "system",
   "vault-switch": "system",
+  "zip-import": "system",
 };
 
 /** 未登记功能的兜底分类 */
