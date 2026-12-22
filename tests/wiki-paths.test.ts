@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
   hasParentSegment,
+  hasUnsafeWikiPathChars,
   isUnder,
   isWikiPage,
   joinVaultPath,
   normalizeVaultPath,
   normalizeWikiPagePath,
+  rewriteWikiLinks,
+  sanitizeWikiPagePath,
+  sanitizeWikiPathSegment,
   selectMovesBack,
   slugifyTitle,
   titleFromPath,
   wikiDir,
+  wikiRenameLinkPairs,
 } from "../src/features/wiki/logic/paths";
 
 describe("Wiki 路径", () => {
@@ -58,7 +63,46 @@ describe("Wiki 路径", () => {
     expect(wikiDir("", "wiki")).toBe("wiki");
     expect(titleFromPath("LLM Wiki/wiki/主题/页.md")).toBe("页");
     expect(slugifyTitle("Hello World: 你好/世界")).toBe("Hello-World-你好-世界");
+    expect(slugifyTitle("C# 图像处理")).toBe("CSharp-图像处理");
     expect(slugifyTitle("   ")).toBe("untitled");
+  });
+
+  it("清洗文件名里的 Obsidian 链接特殊字符：# 转 Sharp，其余非法字符转 -", () => {
+    expect(sanitizeWikiPathSegment("C#工业视觉学习路线.md")).toBe(
+      "CSharp工业视觉学习路线.md",
+    );
+    expect(sanitizeWikiPathSegment("a|b^c[d].md")).toBe("a-b-c-d-.md");
+    expect(sanitizeWikiPathSegment("  ")).toBe("untitled");
+    expect(hasUnsafeWikiPathChars("C#.md")).toBe(true);
+    expect(hasUnsafeWikiPathChars("CSharp.md")).toBe(false);
+    expect(normalizeWikiPagePath("LLM Wiki", "开发工具/C#工业视觉学习路线.md")).toBe(
+      "LLM Wiki/wiki/开发工具/CSharp工业视觉学习路线.md",
+    );
+    expect(sanitizeWikiPagePath("LLM Wiki", "LLM Wiki/wiki/开发工具/C#.md")).toBe(
+      "LLM Wiki/wiki/开发工具/CSharp.md",
+    );
+    expect(sanitizeWikiPagePath("LLM Wiki", "LLM Wiki/raw/C#.md")).toBeNull();
+  });
+
+  it("改名后改写 wikilink 目标但保留别名与标题锚点", () => {
+    const root = "LLM Wiki";
+    const pairs = wikiRenameLinkPairs(
+      root,
+      "LLM Wiki/wiki/开发工具/C#工业视觉学习路线.md",
+      "LLM Wiki/wiki/开发工具/CSharp工业视觉学习路线.md",
+    );
+    const content = [
+      "见 [[LLM Wiki/wiki/开发工具/C#工业视觉学习路线|C#工业视觉学习路线]]",
+      "与 [[开发工具/C#工业视觉学习路线#小节]]、[[C#工业视觉学习路线.md]]",
+      "普通文字 C#工业视觉学习路线 不改",
+    ].join("\n");
+    const next = rewriteWikiLinks(content, pairs);
+    expect(next).toContain(
+      "[[LLM Wiki/wiki/开发工具/CSharp工业视觉学习路线|C#工业视觉学习路线]]",
+    );
+    expect(next).toContain("[[开发工具/CSharp工业视觉学习路线#小节]]");
+    expect(next).toContain("[[CSharp工业视觉学习路线.md]]");
+    expect(next).toContain("普通文字 C#工业视觉学习路线 不改");
   });
 });
 

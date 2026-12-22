@@ -4,7 +4,11 @@
  * 纯函数，输入是页面路径与内容，不读文件系统。
  */
 import { maskCode } from "../../../core/markdown";
-import { normalizeVaultPath } from "./paths";
+import {
+  hasUnsafeWikiPathChars,
+  normalizeVaultPath,
+  sanitizeWikiPathSegment,
+} from "./paths";
 import { findFrontmatterLinks, parseFrontmatterTags } from "./tags";
 
 export interface LintPage {
@@ -17,6 +21,7 @@ export type LintIssueKind =
   | "missing-title"
   | "duplicate-title"
   | "empty-page"
+  | "invalid-path"
   | "invalid-tag"
   | "duplicate-tag"
   | "frontmatter-link"
@@ -41,6 +46,14 @@ const PARAGRAPH_SEP = /\r?\n[ \t]*\r?\n/g;
 function firstHeading(content: string): string | null {
   const match = content.match(/^\s*#\s+(.+?)\s*$/m);
   return match ? match[1].trim() : null;
+}
+
+/** 正文是否除标题行外还有内容（只有 `# 标题` 的占位页也算空文档） */
+function hasBodyContent(body: string): boolean {
+  return body.split(/\r?\n/).some((line) => {
+    const trimmed = line.trim();
+    return trimmed !== "" && !/^#{1,6}\s/.test(trimmed);
+  });
 }
 
 function linkTargets(masked: string): string[] {
@@ -234,6 +247,18 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
     const body = parsed.body;
     if (!body.trim()) {
       issues.push({ kind: "empty-page", path, detail: "页面内容为空" });
+    } else if (!hasBodyContent(body)) {
+      issues.push({ kind: "empty-page", path, detail: "页面只有标题，没有正文" });
+    }
+
+    const fileName = path.split("/").pop() ?? "";
+    if (hasUnsafeWikiPathChars(fileName)) {
+      const safeName = sanitizeWikiPathSegment(fileName);
+      issues.push({
+        kind: "invalid-path",
+        path,
+        detail: `文件名含 Obsidian 链接特殊字符（如 # 会被当成标题分隔符，[[.../C#笔记]] 会解析成 C 页面的标题块）；建议改为「${safeName}」`,
+      });
     }
 
     const heading = firstHeading(body);
@@ -288,7 +313,7 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
   // 孤儿页：没有任何其他页面链接到它。只有一页时不报（无页可链）
   if (info.length > 1) {
     for (const { path, parsed } of info) {
-      if (!parsed.body.trim()) continue;
+      if (!hasBodyContent(parsed.body)) continue;
       if (inbound.has(path)) continue;
       issues.push({
         kind: "orphan-page",
@@ -315,7 +340,7 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
 
 export function formatLintReport(issues: LintIssue[]): string {
   if (issues.length === 0) {
-    return "Wiki 体检通过：未发现断链、缺标题、重复标题、空页面、标签、属性链接、孤儿页或加粗失效问题。";
+    return "Wiki 体检通过：未发现断链、缺标题、重复标题、空页面、文件名非法、标签、属性链接、孤儿页或加粗失效问题。";
   }
   const lines = [`Wiki 体检：共 ${issues.length} 个问题`, ""];
   for (const issue of issues) {

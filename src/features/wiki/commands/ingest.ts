@@ -261,7 +261,8 @@ export async function ingestNoteByAgent(host: LlmChatHost,
     }
 
     await host.wiki.refreshIndex();
-    const afterPages = await host.wiki.listPages();
+    // 代理直接落盘也可能写出含 # 的文件名：落盘后统一改名并同步改写正文链接
+    const afterPages = (await host.wiki.fixUnsafePagePaths(await host.wiki.listPages())).pages;
     const after = snapshotOf(afterPages);
     const diff = diffPageSnapshots(before, after);
     const touched = [...diff.created, ...diff.updated];

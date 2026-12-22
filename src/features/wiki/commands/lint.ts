@@ -30,8 +30,9 @@ import { runWikiTask } from "./task";
 import type { LlmChatHost } from "./host";
 
 export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> {
-  // 取消文案要带上已清理的属性链接数量，所以放在任务闭包外
+  // 取消文案要带上已清理 / 改名的数量，所以放在任务闭包外
   let cleanedPaths: string[] = [];
+  let renamedPaths: { from: string; to: string }[] = [];
   return runWikiTask(host, {
     session,
     busyNotice: "正在处理 Wiki 任务，可点击停止按钮中断",
@@ -54,7 +55,10 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
       host.assertActive();
       const cleaned = await host.wiki.cleanAuthorLinks(loaded);
       cleanedPaths = cleaned.changed;
-      const { issues, report, pages } = await host.wiki.lint(cleaned.pages);
+      // 文件名含 # 等字符会被 wikilink 当标题分隔符：先改名并同步改写链接，再体检
+      const normalized = await host.wiki.fixUnsafePagePaths(cleaned.pages);
+      renamedPaths = normalized.renames;
+      const { issues, report, pages } = await host.wiki.lint(normalized.pages);
       host.assertActive();
 
       let index = "";
@@ -231,6 +235,16 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
           "",
         );
       }
+      if (renamedPaths.length > 0) {
+        lines.push(`已规范 ${renamedPaths.length} 个含 # 等链接特殊字符的文件名（并同步改写 [[链接]]）：`);
+        lines.push(
+          ...renamedPaths
+            .slice(0, 8)
+            .map((item) => `- \`${item.from}\` → \`${item.to}\``),
+        );
+        if (renamedPaths.length > 8) lines.push(`- …等 ${renamedPaths.length} 个`);
+        lines.push("");
+      }
       if (cleanedPaths.length > 0) {
         lines.push(
           `已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（关系图谱不再出现孤立作者节点）：`,
@@ -261,10 +275,16 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
       host.rememberChanges(progress.content, changes);
     },
     // 取消不自动回退：已处理完的页面是完整的，保留更省事；要整体撤销有专门命令
-    cancelled: () =>
-      cleanedPaths.length > 0
-        ? `已停止全局体检：AI 的改动未应用；已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（属于修复，保留不撤销）。`
-        : "已停止全局体检，未应用任何改动。",
+    cancelled: () => {
+      const fixes: string[] = [];
+      if (renamedPaths.length > 0) fixes.push(`规范 ${renamedPaths.length} 个含特殊字符的文件名`);
+      if (cleanedPaths.length > 0) {
+        fixes.push(`清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接`);
+      }
+      return fixes.length > 0
+        ? `已停止全局体检：AI 的改动未应用；已${fixes.join("、")}（属于修复，保留不撤销）。`
+        : "已停止全局体检，未应用任何改动。";
+    },
     failed: (_ctx, error) => ({ content: `全局体检失败：${errorMessage(error)}` }),
   });
 }

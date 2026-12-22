@@ -172,6 +172,27 @@ describe("Wiki 全局体检结果解析", () => {
     expect(() => parseLintPlan("not json", "AWiki", 5, [])).toThrow(/不是合法 JSON/);
   });
 
+  it("路径含 # 时规整为 CSharp 并同步改写正文链接", () => {
+    const plan = parseLintPlan(
+      JSON.stringify({
+        summary: "",
+        pages: [
+          {
+            path: "ai/C#笔记.md",
+            title: "C# 笔记",
+            content: "# C# 笔记\n见 [[ai/C#笔记|C# 笔记]]",
+          },
+        ],
+        delete: [],
+      }),
+      "AWiki",
+      5,
+      [],
+    );
+    expect(plan.pages[0].path).toBe("AWiki/wiki/ai/CSharp笔记.md");
+    expect(plan.pages[0].content).toContain("[[ai/CSharp笔记|C# 笔记]]");
+  });
+
   it("拒绝空正文，避免把原页面清空", () => {
     expect(() =>
       parseLintPlan(

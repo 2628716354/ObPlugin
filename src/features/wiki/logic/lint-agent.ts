@@ -10,7 +10,14 @@
  */
 import { excerpt, stripCodeFence } from "./json";
 import type { LintIssue } from "./lint";
-import { normalizeWikiPagePath, titleFromPath } from "./paths";
+import {
+  hasUnsafeWikiPathChars,
+  normalizeVaultPath,
+  normalizeWikiPagePath,
+  rewriteWikiLinks,
+  titleFromPath,
+  wikiRenameLinkPairs,
+} from "./paths";
 import { normalizeTags } from "./tags";
 
 /** 送给模型的单个页面摘要 */
@@ -187,7 +194,7 @@ export function buildLintOutlinePrompt(input: LintPromptInput): string {
     "4. 没有问题的页面不要放进来——不要为了整齐而大改正常页面。",
     "5. **这一轮不要逐字精读正文**：靠目录的路径/标题/标签、索引、问题清单和上面少量节选判断结构即可。拿不准要不要改的页面，直接放进 `rewrite`，下一轮会给全文由那一轮决定改不改。",
     "6. 只读目录 + 节选就能定的结构问题（删空页、合并重复页、统一标签）现在就定下来，不要留给下一轮。",
-    `7. 路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；标签最多 ${maxTags} 个。`,
+    `7. 路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；文件名 / 目录名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp，正文链接里的 # 只用于标题小节）；标签最多 ${maxTags} 个。`,
     "",
     "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
     OUTLINE_SCHEMA,
@@ -238,7 +245,7 @@ export function buildLintRewritePrompt(input: {
     "1. 只处理上面给了全文的页面，不要凭空改写没给正文的页面。",
     "2. 需要改就产出完整页面内容（保留全部有价值信息）；确实不需要改的页面不要出现在 `pages` 里。改写时顺手：按问题清单的修法消除 `cjk-bold`（调语序或在标点一侧补半角空格）；合并/改写后在正文用 `[[页面相对路径|标题]]` 链接相关页面，避免留下 `orphan-page`。",
     "3. 合并重复内容时，保留页写进 `pages`，被并入的源页写进 `delete`。",
-    `4. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；标签最多 ${maxTags} 个。`,
+    `4. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；文件名 / 目录名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp，正文链接里的 # 只用于标题小节）；标签最多 ${maxTags} 个。`,
     "5. `pages` 里只放你实际改动的页面，action 固定为 update。",
     "6. frontmatter 的 author 等属性禁止写 `[[wiki 链接]]`（会在关系图谱生成孤立作者节点），请直接删除这类属性。",
     "",
@@ -327,6 +334,7 @@ export function parseLintPlan(
 
   const pages: LintPlanPage[] = [];
   const seen = new Set<string>();
+  const linkPairs: { from: string; to: string }[] = [];
   for (const item of Array.isArray(record.pages) ? record.pages : []) {
     if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
     const page = item as Record<string, unknown>;
@@ -336,6 +344,9 @@ export function parseLintPlan(
     if (!path) throw new Error(`页面路径不合法：${rawPath}`);
     if (seen.has(path)) throw new Error(`页面路径重复：${path}`);
     seen.add(path);
+    if (hasUnsafeWikiPathChars(rawPath)) {
+      linkPairs.push(...wikiRenameLinkPairs(root, normalizeVaultPath(rawPath), path));
+    }
     const content = typeof page.content === "string" ? page.content : "";
     // 空正文会直接把原页面清空：宁可本批失败，也不能静默覆盖
     if (!content.trim()) throw new Error(`页面内容为空，拒绝覆盖：${path}`);
@@ -346,6 +357,11 @@ export function parseLintPlan(
       content,
       tags: normalizeTags(page.tags, maxTags),
     });
+  }
+  if (linkPairs.length > 0) {
+    for (const page of pages) {
+      page.content = rewriteWikiLinks(page.content, linkPairs);
+    }
   }
 
   const existingSet = new Set(existing);

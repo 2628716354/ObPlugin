@@ -9,11 +9,14 @@
  */
 import { excerpt, stripCodeFence } from "./json";
 import {
+  hasUnsafeWikiPathChars,
   normalizeVaultPath,
   normalizeWikiPagePath,
+  rewriteWikiLinks,
   slugifyTitle,
   titleFromPath,
   wikiDir,
+  wikiRenameLinkPairs,
 } from "./paths";
 import { normalizeTags } from "./tags";
 
@@ -196,12 +199,17 @@ export function validateIngestPages(
 ): IngestPage[] {
   const result: IngestPage[] = [];
   const seen = new Set<string>();
+  const linkPairs: { from: string; to: string }[] = [];
 
   for (const page of pages) {
     const path = normalizeWikiPagePath(root, page.path);
     if (!path) throw new Error(`页面路径不合法：${page.path}`);
     if (seen.has(path)) throw new Error(`页面路径重复：${path}`);
     seen.add(path);
+    // 路径含 # 等字符时会被规整成 CSharp…：同步改写其他页面里指向旧名的 [[链接]]
+    if (hasUnsafeWikiPathChars(page.path)) {
+      linkPairs.push(...wikiRenameLinkPairs(root, normalizeVaultPath(page.path), path));
+    }
     result.push({
       path,
       title: page.title.trim() || titleFromPath(path),
@@ -209,6 +217,11 @@ export function validateIngestPages(
       tags: normalizeTags(page.tags, maxTags),
       ...(page.action ? { action: page.action } : {}),
     });
+  }
+  if (linkPairs.length > 0) {
+    for (const page of result) {
+      page.content = rewriteWikiLinks(page.content, linkPairs);
+    }
   }
   return result;
 }
@@ -278,7 +291,7 @@ export function buildAgentIngestPrompt(options: AgentIngestPromptOptions): strin
     `2. 把素材拆解成主题页面，在 \`${wikiBase}/\` 下创建新文件或直接修改已有文件；同一主题合并到已有页面，不要重复建页。建页粒度：只有覆盖一个可复用主题、有独立信息量且以后会被其他笔记引用才新建；只在文中被零星提及的概念不建页，在相关页面一句话带过并加 [[链接]] 即可；建页前自问「删掉这一页会丢什么」，答不上来就并入相关页面。`,
     "3. 每个页面以 `# 标题` 开头，正文用 Markdown；页面之间用 [[相对路径|页面标题]] 互相链接：新页面必须链接到相关的已有页面，被链接的已有页面也要在正文里回补指向新页面的 [[链接]]。新内容与已有页面说法矛盾时，两边都标注 `> [!contradiction] 冲突点说明`，不要静默覆盖旧观点。",
     `4. 只允许修改 \`${wikiBase}/\` 下的 .md 文件。禁止删除任何文件，禁止改动该目录之外的文件（包括 raw/ 与 legacy/），禁止执行有破坏性的命令。`,
-    "5. 页面路径相对页面目录，不要带 wiki 前缀，禁止使用 `..` 越界。",
+    "5. 页面路径相对页面目录，不要带 wiki 前缀，禁止使用 `..` 越界；页面文件名 / 目录名不得包含 `#`、`|`、`^`、`[`、`]` 等 Obsidian 链接特殊字符（如 `C#` 写成 `CSharp`），正文 [[链接]] 里的 `#` 只用于指向标题小节。",
     ...tagRule,
     "7. 完成后只回复一段简短总结：列出新建 / 更新的页面路径（相对 wiki 目录）。不要粘贴页面全文。",
     "",
@@ -325,7 +338,7 @@ export function buildIngestPrompt(
     "1. 只输出一个 JSON 对象，不要输出解释文字或 Markdown 代码块以外的内容；",
     structure,
     '3. 每个页面都必须有以 "# " 开头的一级标题，正文使用 Markdown；',
-    "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；",
+    "4. path 使用相对路径（不要带 wiki 前缀，不要用 .. 越界），一个主题一个页面；文件名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp），[[链接]] 里的 # 只用于指向标题小节；",
     "5. 互相链接：新页面用 [[主题/页面|页面标题]] 链接相关的已有页面；被链接的已有页面也要回补指向新页面的 [[链接]]（用 update 返回合并后的全文，并在同一回复里输出新页面），不要留下孤儿页。",
     "5.1 矛盾标注：新内容与已有页面说法冲突时，两边都加引述块 `> [!contradiction] 冲突点说明`，不要静默覆盖或删掉旧观点。",
     "5.2 建页粒度：覆盖一个可复用主题、有独立信息量、以后会被其他笔记引用才单独建页；零星提及的概念不建页（在相关页一句话带过并加 [[链接]]）；已有相关页优先 update / append 合并，不造空洞占位页；建页前自问「删掉这一页会丢什么」，答不上来就并入相关页面。",

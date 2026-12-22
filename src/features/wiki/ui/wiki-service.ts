@@ -20,8 +20,11 @@ import {
   joinVaultPath,
   legacyArchivePath,
   normalizeVaultPath,
+  rewriteWikiLinks,
+  sanitizeWikiPagePath,
   titleFromPath,
   wikiDir,
+  wikiRenameLinkPairs,
 } from "../logic/paths";
 import {
   listAllTags,
@@ -234,6 +237,71 @@ export class WikiService {
     const list = pages ?? (await this.listPages());
     const issues = lintWiki(list.map((page) => ({ path: page.path, content: page.content })));
     return { issues, report: formatLintReport(issues), pages: list };
+  }
+
+  /**
+   * 确定性修复文件名里的 Obsidian 链接特殊字符（如 `C#笔记` → `CSharp笔记`）：
+   * 重命名 `<wikiRoot>/wiki` 下的页面，并同步改写所有页面正文 wikilink 里的旧目标。
+   * 重名时自动加 `-1` 避让；不覆盖已有文件。
+   */
+  async fixUnsafePagePaths(
+    pages?: WikiPage[],
+  ): Promise<{ pages: WikiPage[]; renames: { from: string; to: string }[] }> {
+    const list = pages ?? (await this.listPages());
+    const adapter = this.app.vault.adapter;
+    const planned: { page: WikiPage; to: string }[] = [];
+    const taken = new Set(list.map((page) => page.path));
+
+    for (const page of list) {
+      const safe = sanitizeWikiPagePath(this.root(), page.path);
+      if (!safe || safe === page.path) continue;
+      const stem = safe.replace(/\.md$/i, "");
+      let target = safe;
+      let suffix = 1;
+      while (taken.has(target) || (await adapter.exists(target))) {
+        target = `${stem}-${suffix}.md`;
+        suffix += 1;
+      }
+      taken.delete(page.path);
+      taken.add(target);
+      planned.push({ page, to: target });
+    }
+    if (planned.length === 0) return { pages: list, renames: [] };
+
+    const renames = planned.map(({ page, to }) => ({ from: page.path, to }));
+    const newPathByOld = new Map(renames.map((item) => [item.from, item.to]));
+    const linkPairs = renames.flatMap((item) =>
+      wikiRenameLinkPairs(this.root(), item.from, item.to),
+    );
+
+    for (const { page, to } of planned) {
+      await this.ensureParent(to);
+      const file = this.app.vault.getAbstractFileByPath(page.path);
+      if (file instanceof TFile) {
+        await this.app.vault.rename(file, to);
+      } else {
+        await adapter.write(to, page.content);
+        await adapter.remove(page.path);
+      }
+    }
+
+    const updated: WikiPage[] = [];
+    for (const page of list) {
+      const path = newPathByOld.get(page.path) ?? page.path;
+      const content = rewriteWikiLinks(page.content, linkPairs);
+      if (content !== page.content) await adapter.write(path, content);
+      const parsed = parseFrontmatterTags(content);
+      updated.push({
+        path,
+        title: detectTitle(path, content),
+        content,
+        body: parsed.body,
+        tags: parsed.tags,
+      });
+    }
+    updated.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
+    await this.refreshIndex();
+    return { pages: updated, renames };
   }
 
   /**

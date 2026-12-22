@@ -68,9 +68,41 @@ export function isWikiPage(root: string, path: string): boolean {
 }
 
 /**
+ * 页面 / 目录名里的 Obsidian 链接危险字符改写：
+ * `#` 会被 wikilink 当成标题分隔符（`[[C#笔记]]` → 页面 C 的标题「笔记」），
+ * 统一改成 `Sharp`（`C#` → `CSharp`）；`| ^ [ ]` 与 Windows 非法字符改写为 `-`。
+ */
+export function sanitizeWikiPathSegment(segment: string): string {
+  const cleaned = segment
+    .replace(/#/g, "Sharp")
+    .replace(/[\\/:*?"<>|^\[\]\r\n\t]/g, "-")
+    .trim()
+    .replace(/[. ]+$/g, "");
+  return cleaned || "untitled";
+}
+
+/** 路径是否含会被 Obsidian 链接语法吃掉的字符（用于 lint 发现旧页面） */
+export function hasUnsafeWikiPathChars(path: string): boolean {
+  return /[#|^\[\]]/.test(path);
+}
+
+/** 把 `<root>/wiki` 下的页面路径按改名规则清洗；不在 wiki 下返回 null */
+export function sanitizeWikiPagePath(root: string, path: string): string | null {
+  const wikiBase = wikiDir(root, "wiki");
+  if (!isUnder(wikiBase, path)) return null;
+  const normalized = normalizeVaultPath(path);
+  if (!normalized) return null;
+  const relative = normalized.slice(wikiBase.length).replace(/^\/+/, "");
+  if (!relative) return null;
+  const safe = relative.split("/").map(sanitizeWikiPathSegment).join("/");
+  return joinVaultPath(wikiBase, safe);
+}
+
+/**
  * 把 AI 返回的页面路径规整为 `<root>/wiki/...md`。
  * - 缺 `.md` 自动补；
  * - 相对路径自动落到 wiki 目录；
+ * - 文件名中的 `#` 等危险字符清洗掉（`#` → `Sharp`）；
  * - 含 `..` 或无法规整时返回 null。
  */
 export function normalizeWikiPagePath(root: string, raw: string): string | null {
@@ -82,19 +114,30 @@ export function normalizeWikiPagePath(root: string, raw: string): string | null 
   if (!path.toLowerCase().endsWith(".md")) path = `${path}.md`;
 
   const wikiBase = wikiDir(root, "wiki");
-  if (!isUnder(wikiBase, path)) {
+  let relative: string;
+  if (isUnder(wikiBase, path)) {
+    relative = path.slice(wikiBase.length).replace(/^\/+/, "");
+  } else if (path.startsWith("wiki/")) {
     // 模型可能把 wiki/ 前缀也带上；root 非空时避免拼成 wiki/wiki
-    const relative = path.startsWith("wiki/") ? path.slice("wiki/".length) : path;
-    path = joinVaultPath(wikiBase, relative);
+    relative = path.slice("wiki/".length);
+  } else {
+    relative = path;
   }
-  return isWikiPage(root, path) ? path : null;
+  const safe = relative
+    .split("/")
+    .filter(Boolean)
+    .map(sanitizeWikiPathSegment)
+    .join("/");
+  const normalized = joinVaultPath(wikiBase, safe);
+  return isWikiPage(root, normalized) ? normalized : null;
 }
 
-/** 由标题生成文件名：保留 CJK / 字母 / 数字，其余替换为 - */
+/** 由标题生成文件名：保留 CJK / 字母 / 数字，`#` 转 Sharp，其余危险字符替换为 - */
 export function slugifyTitle(title: string, fallback = "untitled"): string {
   const slug = title
     .normalize("NFKC")
-    .replace(/[\\/:*?"<>|#[\]^]/g, "-")
+    .replace(/#/g, "Sharp")
+    .replace(/[\\/:*?"<>|^\[\]\r\n\t]/g, "-")
     .replace(/\s+/g, "-")
     .replace(/^-+|-+$/g, "")
     .replace(/-{2,}/g, "-")
@@ -142,4 +185,74 @@ export function selectMovesBack(
 ): { from: string; to: string }[] {
   const has = new Set(existing);
   return moved.filter((item) => has.has(item.to) && !has.has(item.from));
+}
+
+/**
+ * 页面改名后把正文 wikilink 目标里的旧名字换掉（别名 / 标题锚点保持原样）。
+ *
+ * 只改 `[[...]]` / `![[...]]` 的 `|` 之前的目标部分；`#` 作为标题锚点若出现在
+ * 旧文件名之后会随旧名字一起保留（如 `[[C#笔记#小节]]` → `[[CSharp笔记#小节]]`）。
+ */
+export function rewriteWikiLinks(
+  content: string,
+  replacements: { from: string; to: string }[],
+): string {
+  const pairs = replacements
+    .filter((item) => item.from && item.to && item.from !== item.to)
+    .toSorted((a, b) => b.from.length - a.from.length);
+  if (pairs.length === 0 || !content.includes("[[")) return content;
+
+  return content.replace(/(!?\[\[)([^\]\n]+)(\]\])/g, (whole, open, inner, close) => {
+    const pipe = inner.indexOf("|");
+    const target = pipe >= 0 ? inner.slice(0, pipe) : inner;
+    const tail = pipe >= 0 ? inner.slice(pipe) : "";
+    let next = target;
+    for (const pair of pairs) {
+      if (next.includes(pair.from)) next = next.split(pair.from).join(pair.to);
+    }
+    return next === target ? whole : `${open}${next}${tail}${close}`;
+  });
+}
+
+/**
+ * 由旧页面路径 → 新页面路径推导需要在 wikilink 目标里替换的字符串对。
+ *
+ * 覆盖常见写法：完整 Vault 路径（含 root/wiki 前缀）、相对 wiki 目录的路径、
+ * 纯文件名（`[[C#笔记|标题]]`），以及带 `.md` 后缀的链接。
+ */
+export function wikiRenameLinkPairs(
+  root: string,
+  oldPath: string,
+  newPath: string,
+): { from: string; to: string }[] {
+  const wikiBase = wikiDir(root, "wiki");
+  const oldFull = normalizeVaultPath(oldPath);
+  const newFull = normalizeVaultPath(newPath);
+  const oldNoExt = oldFull.replace(/\.md$/i, "");
+  const newNoExt = newFull.replace(/\.md$/i, "");
+  const oldBase = titleFromPath(oldNoExt);
+  const newBase = titleFromPath(newNoExt);
+  if (oldBase === newBase && oldNoExt === newNoExt) return [];
+
+  const newRel = newNoExt.startsWith(`${wikiBase}/`)
+    ? newNoExt.slice(wikiBase.length + 1)
+    : newNoExt;
+  const pairs: { from: string; to: string }[] = [];
+  if (oldBase !== newBase) pairs.push({ from: oldBase, to: newBase });
+
+  const oldRelCandidates = new Set<string>();
+  if (oldNoExt.startsWith(`${wikiBase}/`)) {
+    oldRelCandidates.add(oldNoExt.slice(wikiBase.length + 1));
+  } else if (oldNoExt.startsWith("wiki/")) {
+    oldRelCandidates.add(oldNoExt.slice("wiki/".length));
+  } else if (oldNoExt.includes("/")) {
+    oldRelCandidates.add(oldNoExt);
+  }
+  for (const rel of oldRelCandidates) {
+    if (rel && rel !== oldBase && rel !== newRel) pairs.push({ from: rel, to: newRel });
+  }
+  if (oldNoExt.startsWith(`${wikiBase}/`) && oldNoExt !== newNoExt) {
+    pairs.push({ from: oldNoExt, to: newNoExt });
+  }
+  return pairs;
 }

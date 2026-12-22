@@ -134,6 +134,26 @@ describe("Wiki ingest", () => {
       "LLM Wiki/wiki/主题/B.md",
     ]);
 
+    const safePages = validateIngestPages(ROOT, [
+      {
+        path: "开发工具/C#工业视觉学习路线.md",
+        title: "C# 工业视觉学习路线",
+        content: "# C# 工业视觉学习路线\n[[开发工具/C#工业视觉学习路线|C# 工业视觉学习路线]]",
+      },
+      {
+        path: "开发工具/OpenCV.md",
+        title: "OpenCV",
+        content: "# OpenCV\n[[开发工具/C#工业视觉学习路线|C# 工业视觉学习路线]]",
+      },
+    ]);
+    expect(safePages.map((page) => page.path)).toEqual([
+      "LLM Wiki/wiki/开发工具/CSharp工业视觉学习路线.md",
+      "LLM Wiki/wiki/开发工具/OpenCV.md",
+    ]);
+    for (const page of safePages) {
+      expect(page.content).toContain("[[开发工具/CSharp工业视觉学习路线|C# 工业视觉学习路线]]");
+    }
+
     expect(() =>
       validateIngestPages(ROOT, [{ path: "../x.md", title: "X", content: "" }]),
     ).toThrow(/不合法/);
@@ -164,9 +184,24 @@ describe("Wiki 体检", () => {
   });
 
   it("通过时给出明确提示", () => {
-    const issues = lintWiki([{ path: "LLM Wiki/wiki/a.md", content: "# A" }]);
+    const issues = lintWiki([{ path: "LLM Wiki/wiki/a.md", content: "# A\n正文" }]);
     expect(issues).toEqual([]);
     expect(formatLintReport(issues)).toContain("通过");
+  });
+
+  it("只有标题的空文档也算空页面，且文件名含 # 时报告 invalid-path", () => {
+    const issues = lintWiki([
+      { path: "LLM Wiki/wiki/C.md", content: "# C" },
+      { path: "LLM Wiki/wiki/开发工具/C#路线.md", content: "# C# 路线\n正文" },
+    ]);
+    const empty = issues.filter((issue) => issue.kind === "empty-page");
+    expect(empty.map((issue) => issue.path)).toEqual(["LLM Wiki/wiki/C.md"]);
+    expect(empty[0].detail).toContain("只有标题");
+    const invalid = issues.filter((issue) => issue.kind === "invalid-path");
+    expect(invalid.map((issue) => issue.path)).toEqual(["LLM Wiki/wiki/开发工具/C#路线.md"]);
+    expect(invalid[0].detail).toContain("CSharp");
+    expect(invalid[0].detail).toContain("#");
+    expect(issues.some((issue) => issue.kind === "orphan-page" && issue.path.endsWith("C.md"))).toBe(false);
   });
 
   it("报告孤儿页：没有任何其他页面链接到它（自己和代码块里的链接不算）", () => {
