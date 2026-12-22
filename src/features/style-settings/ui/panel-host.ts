@@ -6,7 +6,7 @@
  */
 import type { App } from "obsidian";
 import type { StyleSection } from "../core/types";
-import type { StyleSettingsRuntime } from "../runtime";
+import type { StyleSettingsRuntime } from "../runtime-types";
 import type { PanelHost } from "./panel";
 
 export function createPanelHost(

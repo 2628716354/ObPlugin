@@ -4,7 +4,7 @@
  */
 import type { ChatSession } from "../llm/sessions";
 import type { WikiCommandName } from "../logic/slash";
-import type { LlmChatView } from "../ui/llm-chat-view";
+import type { LlmChatHost } from "./host";
 import { runExplore, showExploreMenu } from "./explore";
 import { runInit } from "./init";
 import { runIngest } from "./ingest";
@@ -12,7 +12,7 @@ import { runLint } from "./lint";
 import { runQuery } from "./query";
 
 export type CommandRunner = (
-  host: LlmChatView,
+  host: LlmChatHost,
   session: ChatSession,
   arg: string,
 ) => Promise<void>;

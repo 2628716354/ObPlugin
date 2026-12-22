@@ -21,7 +21,7 @@ interface PluginManagerLike {
  * 顺序与 Obsidian 内置的 plugin:reload 一致：禁用 → 重新读取 manifests → 启用。
  * 失败时回退为整体重载。
  */
-export async function reloadPlugin(app: App, plugin: Plugin): Promise<void> {
+export async function reloadPlugin(app: App, plugin: Pick<Plugin, "manifest">): Promise<void> {
   const id = plugin.manifest.id;
   const manager = (app as unknown as { plugins?: PluginManagerLike }).plugins;
 
@@ -65,7 +65,7 @@ export interface UpdateProgress {
 }
 
 /** 插件自身所在目录（相对 Vault 根） */
-function pluginDir(app: App, plugin: Plugin): string {
+function pluginDir(app: App, plugin: Pick<Plugin, "manifest">): string {
   return `${app.vault.configDir}/plugins/${plugin.manifest.id}`;
 }
 
@@ -196,7 +196,7 @@ async function rollback(app: App, backups: Backup[], touched: string[]): Promise
  */
 export async function installRelease(
   app: App,
-  plugin: Plugin,
+  plugin: Pick<Plugin, "manifest">,
   version: string,
   onProgress?: (progress: UpdateProgress) => void,
 ): Promise<void> {

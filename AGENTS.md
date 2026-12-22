@@ -107,6 +107,7 @@ npm run release -- --no-bump                 # 重发当前版本（补传附件
 - **悬浮提示统一走 `data-tip` / `attachTooltip`**：禁止调用 Obsidian `setTooltip(`；`data-tip` 属性里禁止写 `&#10;`（多行用真实换行 / 模板字符串里的 `\n`）。原因：`setTooltip` 延迟约 1 秒，`&#10;` 会按字面显示（v1.41.5 踩过）。
 - **功能里不得直接 `workspace.on`**（`src/core/host/scope.ts` 除外）：必须挂 `host.scope.onWorkspace`，由 scope 在停用 / 卸载时统一回收。原因：忘了 `offref` 会在热重载后残留监听、右键菜单叠出多条。
 - **弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件必须用自研组件**：禁止从 `obsidian` 导入 `Modal` / `Notice` / `SuggestModal` / `FuzzySuggestModal` / `Setting` / `ButtonComponent` / `TextAreaComponent`；统一用 `src/core/ui/` 下的等价组件。原因：宿主 UI 内部 DOM 不稳定，且自研组件便于统一改布局与交互。
+- **模块之间不得存在导入循环（含 `import type` 与动态 `import()`）**：`tests/architecture.test.ts` 对 `src/` 相对导入做 SCC 检查。共享契约抽独立类型文件（`src/core/settings/plugin-host.ts`、`src/features/wiki/commands/host.ts`、`src/features/style-settings/runtime-types.ts`），由实现方 `implements`；**禁止核心层 / 功能层 `import type` 入口 `main.ts` 或反向依赖 UI 实现文件取类型**。所有静态导入（含类型）必须无环。
 
 ## 4. 代码地图
 

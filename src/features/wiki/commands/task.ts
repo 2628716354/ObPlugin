@@ -8,7 +8,7 @@
 import type { ChatMessage } from "../llm/types";
 import { errorMessage, isTaskCancelled } from "../ui/chat-utils";
 import type { ChatSession } from "../llm/sessions";
-import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
+import type { LlmChatHost, PendingWikiSnapshot } from "./host";
 
 import { Notice } from "../../../core/ui/notice";
 /** 命令可用的宿主能力；message 是本次任务的进度消息（可能为空，如 /ingest 自己建） */
@@ -40,7 +40,7 @@ export interface WikiTaskSpec {
   failed?: (ctx: WikiTaskContext, error: unknown) => { content: string | null; notice?: string };
 }
 
-export async function runWikiTask(host: LlmChatView, spec: WikiTaskSpec): Promise<void> {
+export async function runWikiTask(host: LlmChatHost, spec: WikiTaskSpec): Promise<void> {
   if (host.ingesting || (spec.blockOnStreaming && host.streaming)) {
     new Notice(spec.busyNotice, 2500);
     return;

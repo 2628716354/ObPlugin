@@ -1,6 +1,6 @@
 /**
  * /explore 命令实现（从 ui/llm-chat-view.ts 拆出）。
- * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
+ * 宿主能力通过 LlmChatHost 显式传入，命令自己负责提示词、执行与结果渲染。
  */
 import { Menu } from "../../../core/ui/menu";
 import {
@@ -40,7 +40,7 @@ import {
 } from "../ui/modals";
 import { runWikiTask } from "./task";
 
-import type { LlmChatView } from "../ui/llm-chat-view";
+import type { LlmChatHost } from "./host";
 
 import { Notice } from "../../../core/ui/notice";
 /** 文档内入口触发的提问 / 拷打：答完立即把这一轮写回短篇，避免再次找不到原会话 */
@@ -48,7 +48,7 @@ export interface ExploreRunOptions {
   commit?: boolean;
 }
 
-export function runExplore(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
+export function runExplore(host: LlmChatHost, session: ChatSession, arg: string): Promise<void> {
   return runWikiTask(host, {
     session,
     busyNotice: "正在处理其他任务，可点击停止按钮中断",
@@ -117,7 +117,7 @@ export function runExplore(host: LlmChatView, session: ChatSession, arg: string)
 }
 
   /** 探索消息的右键菜单：ask / grill me / 写回短篇 / 打开短篇 */
-export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: ChatMessage): void {
+export function showExploreMenu(host: LlmChatHost, event: MouseEvent, message: ChatMessage): void {
     const meta = message.explore;
     if (!meta) return;
     if (host.streaming || host.ingesting) {
@@ -168,7 +168,7 @@ export function showExploreMenu(host: LlmChatView, event: MouseEvent, message: C
  * 与 `/explore` 生成共用 `exploreFormatRequirements()`，只替换正文，
  * 保留 frontmatter、一级标题、主题行与文末复盘段。
  */
-export async function reformatExploreDoc(host: LlmChatView, path: string): Promise<void> {
+export async function reformatExploreDoc(host: LlmChatHost, path: string): Promise<void> {
   if (host.streaming || host.ingesting) {
     new Notice("请等待当前任务完成", 2500);
     return;
@@ -218,7 +218,7 @@ export async function reformatExploreDoc(host: LlmChatView, path: string): Promi
 }
 
 /** 读短篇正文；复盘段落不喂给模型，避免越问越啰嗦 */
-export async function readExploreBody(host: LlmChatView, path: string): Promise<string | null> {
+export async function readExploreBody(host: LlmChatHost, path: string): Promise<string | null> {
     try {
       const raw = await host.wiki.readDraft(path);
       if (raw === null) {
@@ -233,7 +233,7 @@ export async function readExploreBody(host: LlmChatView, path: string): Promise<
   }
 
 export async function exploreAsk(
-  host: LlmChatView,
+  host: LlmChatHost,
   message: ChatMessage,
   options: ExploreRunOptions = {},
 ): Promise<void> {
@@ -267,7 +267,7 @@ export async function exploreAsk(
   }
 
 export async function runExploreAsk(
-    host: LlmChatView,
+    host: LlmChatHost,
     session: ChatSession,
     message: ChatMessage,
     questions: string[],
@@ -305,7 +305,7 @@ export async function runExploreAsk(
 
 /** 打开 grill 作答弹窗；pending 里的题与草稿可反复恢复，提交或换题才改写 */
 function openGrillModal(
-  host: LlmChatView,
+  host: LlmChatHost,
   session: ChatSession,
   message: ChatMessage,
   questions: string[],
@@ -357,7 +357,7 @@ function openGrillModal(
 
 /** 真正向模型要一组新题，成功后写入 pendingGrill 并打开作答弹窗 */
 async function startGrillGeneration(
-  host: LlmChatView,
+  host: LlmChatHost,
   session: ChatSession,
   message: ChatMessage,
   options: ExploreRunOptions,
@@ -395,7 +395,7 @@ async function startGrillGeneration(
 }
 
 export async function exploreGrill(
-  host: LlmChatView,
+  host: LlmChatHost,
   message: ChatMessage,
   options: ExploreRunOptions = {},
 ): Promise<void> {
@@ -411,7 +411,7 @@ export async function exploreGrill(
 }
 
 export async function runExploreGrillEvaluate(
-    host: LlmChatView,
+    host: LlmChatHost,
     session: ChatSession,
     message: ChatMessage,
     questions: string[],
@@ -494,7 +494,7 @@ export async function runExploreGrillEvaluate(
  * 讲解同样作为一轮写回短篇复盘段（`kind: "explain"`）。
  */
 export async function exploreExplain(
-  host: LlmChatView,
+  host: LlmChatHost,
   message: ChatMessage,
   options: ExploreRunOptions = {},
 ): Promise<void> {
@@ -537,7 +537,7 @@ export async function exploreExplain(
 
 /** 把尚未写回的轮次追加到短篇末尾（保留已有复盘段）；返回本次写回轮次数 */
 export async function writePendingExploreRounds(
-  host: LlmChatView,
+  host: LlmChatHost,
   meta: ExploreMeta,
 ): Promise<number> {
   const pending = meta.rounds.length - meta.written;
@@ -557,7 +557,7 @@ export async function writePendingExploreRounds(
 
 /** 文档内入口触发的自动写回：失败只提示，不影响已经生成的回答 */
 async function autoWriteExploreRounds(
-  host: LlmChatView,
+  host: LlmChatHost,
   message: ChatMessage,
   label: string,
 ): Promise<void> {
@@ -574,7 +574,7 @@ async function autoWriteExploreRounds(
 }
 
 /** 把尚未写回的问答追加到短篇末尾；重复调用幂等 */
-export async function exploreCommit(host: LlmChatView, message: ChatMessage): Promise<void> {
+export async function exploreCommit(host: LlmChatHost, message: ChatMessage): Promise<void> {
   const meta = message.explore;
   if (!meta) return;
   const pending = meta.rounds.length - meta.written;

@@ -5,7 +5,7 @@
  * 每条规则都包含：规则名、文件:行号、原因、正确做法、AGENTS.md 参考段落。
  */
 import { readFileSync, readdirSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -79,6 +79,14 @@ const RULE_OBSIDIAN_UI = {
   fix: "从 src/core/ui/ 导入：modal（Modal / isTopmostModal）、notice（Notice）、suggest-modal（SuggestModal / FuzzySuggestModal）、setting（Setting）、form（ButtonComponent / TextAreaComponent）、menu（自建右键菜单）。",
   ref: "AGENTS.md 第 3 节「自研 UI 组件」/ docs/conventions-notes.md「UI 组件自研约定」",
 } satisfies Rule;
+
+const RULE_IMPORT_CYCLES: Rule = {
+  id: "no-module-import-cycle",
+  title: "src 模块之间不得存在导入循环（含 import type）",
+  why: "类型回边也会把入口 / 设置 / 功能 / UI 绑成环：v1.74.3 体检时存在 main ↔ settings ↔ features 43 模块大环、llm-chat-view ↔ commands 8 模块环、style-settings runtime ↔ ui 3 模块环，依赖方向被掩盖，改一处容易牵一片。",
+  fix: "把共享契约抽到独立类型文件（如 core/settings/plugin-host.ts、style-settings/runtime-types.ts、wiki/commands/host.ts），双方 import type；禁止核心层反向 import 入口 main.ts。",
+  ref: "AGENTS.md 第 3 节 / docs/conventions-notes.md「模块导入不得成环」 / docs/code-map.md",
+};
 
 function toPosix(path: string): string {
   return path.split("\\").join("/");
@@ -225,6 +233,84 @@ function checkObsidianUiImports(files: SourceFile[]): Violation[] {
   return violations;
 }
 
+const IMPORT_STATEMENT =
+  /^[ \t]*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\bfrom\s*)?["']([^"']+)["']/gm;
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g;
+
+function resolveRelativeImport(
+  fromRel: string,
+  spec: string,
+  known: Set<string>,
+): string | null {
+  if (!spec.startsWith(".")) return null;
+  const base = posix.normalize(
+    posix.join(posix.dirname(fromRel), spec.replace(/\.js$/, "")),
+  );
+  for (const candidate of [`${base}.ts`, `${base}/index.ts`, base]) {
+    if (known.has(candidate)) return candidate;
+  }
+  return null;
+}
+
+function findImportCycles(files: SourceFile[]): Violation[] {
+  const known = new Set(files.map((file) => file.rel));
+  const graph = new Map<string, string[]>();
+  for (const file of files) {
+    const specs = [
+      ...[...file.content.matchAll(IMPORT_STATEMENT)].map((match) => match[1]),
+      ...[...file.content.matchAll(DYNAMIC_IMPORT)].map((match) => match[1]),
+    ];
+    const deps = new Set<string>();
+    for (const spec of specs) {
+      const target = resolveRelativeImport(file.rel, spec, known);
+      if (target && target !== file.rel) deps.add(target);
+    }
+    graph.set(file.rel, [...deps]);
+  }
+
+  let nextIndex = 0;
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const index = new Map<string, number>();
+  const low = new Map<string, number>();
+  const cycles: string[][] = [];
+
+  const visit = (node: string): void => {
+    index.set(node, nextIndex);
+    low.set(node, nextIndex);
+    nextIndex += 1;
+    stack.push(node);
+    onStack.add(node);
+    for (const dep of graph.get(node) ?? []) {
+      if (!index.has(dep)) {
+        visit(dep);
+        low.set(node, Math.min(low.get(node)!, low.get(dep)!));
+      } else if (onStack.has(dep)) {
+        low.set(node, Math.min(low.get(node)!, index.get(dep)!));
+      }
+    }
+    if (low.get(node) !== index.get(node)) return;
+    const component: string[] = [];
+    let popped: string;
+    do {
+      popped = stack.pop()!;
+      onStack.delete(popped);
+      component.push(popped);
+    } while (popped !== node);
+    if (component.length > 1) cycles.push(component.sort());
+  };
+
+  for (const node of graph.keys()) {
+    if (!index.has(node)) visit(node);
+  }
+  return cycles.map((component) => ({
+    rule: RULE_IMPORT_CYCLES,
+    file: component[0],
+    line: 1,
+    text: component.join(" ↔ "),
+  }));
+}
+
 // ---------- 真实源码扫描 ----------
 
 describe("架构硬检查（AGENTS.md 红线）", () => {
@@ -250,6 +336,10 @@ describe("架构硬检查（AGENTS.md 红线）", () => {
 
   it("弹窗 / 轻提示 / 选择器 / 设置行 / 表单组件必须用自研组件", () => {
     assertNoViolations(checkObsidianUiImports(SOURCE_FILES));
+  });
+
+  it("模块之间不得存在导入循环（含 import type）", () => {
+    assertNoViolations(findImportCycles(SOURCE_FILES));
   });
 });
 
@@ -333,5 +423,20 @@ describe("规则自检（反例必须被拦住且文案可指导修改）", () =
       },
     ]);
     expectBlocked(violations, RULE_OBSIDIAN_UI, "src/features/demo.ts:1");
+  });
+
+  it("导入循环反例（含 import type 与目录 index 解析）", () => {
+    const violations = findImportCycles([
+      { rel: "src/features/a.ts", content: 'import type { B } from "./b";\n' },
+      { rel: "src/features/b/index.ts", content: 'import { a } from "../a";\n' },
+    ]);
+    expectBlocked(violations, RULE_IMPORT_CYCLES, "src/features/a.ts:1");
+    expect(violations[0].text).toContain("src/features/b/index.ts");
+    expect(
+      findImportCycles([
+        { rel: "src/features/a.ts", content: 'import { b } from "./b";\n' },
+        { rel: "src/features/b.ts", content: "export const b = 1;\n" },
+      ]),
+    ).toEqual([]);
   });
 });

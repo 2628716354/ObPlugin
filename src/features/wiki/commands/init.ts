@@ -5,9 +5,9 @@
 import { errorMessage } from "../ui/chat-utils";
 import { WIKI_DIRS } from "../logic/paths";
 import type { ChatSession } from "../llm/sessions";
-import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
+import type { LlmChatHost, PendingWikiSnapshot } from "./host";
 
-export async function runInit(host: LlmChatView, session: ChatSession, _arg: string): Promise<void> {
+export async function runInit(host: LlmChatHost, session: ChatSession, _arg: string): Promise<void> {
   let snapshot: PendingWikiSnapshot | null = null;
   let message = "";
   try {

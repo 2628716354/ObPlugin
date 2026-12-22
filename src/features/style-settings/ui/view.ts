@@ -1,6 +1,6 @@
 /** 侧边栏样式设置视图（自研实现）。 */
 import { ItemView, WorkspaceLeaf } from "obsidian";
-import type { StyleSettingsRuntime } from "../runtime";
+import type { StyleSettingsRuntime } from "../runtime-types";
 import type { StyleIssue, StyleSection } from "../core/types";
 import { StyleSettingsPanel } from "./panel";
 import { createPanelHost } from "./panel-host";

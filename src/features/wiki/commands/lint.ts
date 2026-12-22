@@ -1,6 +1,6 @@
 /**
  * /lint 命令实现（从 ui/llm-chat-view.ts 拆出）。
- * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
+ * 宿主能力通过 LlmChatHost 显式传入，命令自己负责提示词、执行与结果渲染。
  */
 import {
   changeOf,
@@ -27,9 +27,9 @@ import { removeFrontmatterKeys } from "../logic/tags";
 import { confirmAction } from "../../../core/ui/confirm-modal";
 import { runWikiTask } from "./task";
 
-import type { LlmChatView } from "../ui/llm-chat-view";
+import type { LlmChatHost } from "./host";
 
-export function runLint(host: LlmChatView, session: ChatSession): Promise<void> {
+export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> {
   // 取消文案要带上已清理的属性链接数量，所以放在任务闭包外
   let cleanedPaths: string[] = [];
   return runWikiTask(host, {
@@ -270,7 +270,7 @@ export function runLint(host: LlmChatView, session: ChatSession): Promise<void> 
 }
 
   /** 删除是破坏性操作，应用前统一确认一次 */
-export function confirmLintDelete(host: LlmChatView, paths: string[]): Promise<boolean> {
+export function confirmLintDelete(host: LlmChatHost, paths: string[]): Promise<boolean> {
     const preview = paths.slice(0, 12).map((path) => `• ${path}`).join("\n");
     const extra = paths.length > 12 ? `\n…等 ${paths.length} 个` : "";
     return new Promise((resolve) => {

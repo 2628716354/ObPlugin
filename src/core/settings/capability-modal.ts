@@ -8,7 +8,7 @@
  * 图标用带预览的选择器（IconPickerModal），不再手填图标名。
  */
 import { App, setIcon } from "obsidian";
-import type ObPluginPlugin from "../../main";
+import type { SettingsPluginHost } from "./plugin-host";
 import type { CapabilityView } from "../capability-registry";
 import { normalizeCapabilityPref, type CapabilityPref } from "../capabilities";
 import { displayIconName } from "../icons";
@@ -54,7 +54,7 @@ export class CapabilityModal extends Modal {
 
   constructor(
     app: App,
-    private readonly plugin: ObPluginPlugin,
+    private readonly plugin: SettingsPluginHost,
     private readonly featureId: string,
     private readonly featureName: string,
   ) {

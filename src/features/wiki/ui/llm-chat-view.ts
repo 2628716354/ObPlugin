@@ -62,6 +62,7 @@ import {
   type SlashCommandInfo,
 } from "../logic/slash";
 import { COMMAND_RUNNERS, showExploreMenu } from "../commands";
+import type { LlmChatHost, PendingWikiSnapshot } from "../commands/host";
 import { RUNTIMES } from "../runtime/agent";
 import { getRuntimeStatus } from "../runtime/runtime";
 import { AcpController } from "./acp-controller";
@@ -119,20 +120,7 @@ const ACP_TEXT_ONLY_NOTE = [
   "",
 ].join("\n");
 
-/** 一次 Wiki 指令的 Git 快照上下文（Vault 不是 Git 仓库时为 null） */
-export interface PendingWikiSnapshot {
-  id: string;
-  git: VaultGit;
-  base: string;
-  paths: string[];
-  label: string;
-  preHash: string;
-  before: Record<string, string>;
-  /** 本次指令里 raw → legacy 的归档移动，回滚时据此搬回原处 */
-  moved: { from: string; to: string }[];
-}
-
-export class LlmChatView extends ItemView {
+export class LlmChatView extends ItemView implements LlmChatHost {
   readonly plugin: FeatureHost;
   store = new SessionStore();
   /** 会话落盘串行队列：十余处调用点不能并发写同一个 llm-sessions.json */

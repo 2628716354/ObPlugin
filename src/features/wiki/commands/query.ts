@@ -1,6 +1,6 @@
 /**
  * /query 命令实现（从 ui/llm-chat-view.ts 拆出）。
- * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
+ * 宿主能力通过 LlmChatHost 显式传入，命令自己负责提示词、执行与结果渲染。
  */
 import {
   errorMessage,
@@ -8,9 +8,9 @@ import {
 import type { ChatSession } from "../llm/sessions";
 import { buildQueryPrompt, selectQueryContext } from "../logic/query";
 
-import type { LlmChatView } from "../ui/llm-chat-view";
+import type { LlmChatHost } from "./host";
 
-export async function runQuery(host: LlmChatView, session: ChatSession, question: string): Promise<void> {
+export async function runQuery(host: LlmChatHost, session: ChatSession, question: string): Promise<void> {
     if (!question) {
       host.finishLocal(session, "用法：`/query 你的问题`");
       return;

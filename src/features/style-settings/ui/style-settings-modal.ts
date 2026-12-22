@@ -1,7 +1,7 @@
 /** 「样式设置」弹窗：只放配置项；预览拆成独立弹窗，由工具栏的「预览」按钮打开。 */
 import { App } from "obsidian";
 import type { StyleIssue, StyleSection } from "../core/types";
-import type { StyleSettingsRuntime } from "../runtime";
+import type { StyleSettingsRuntime } from "../runtime-types";
 import { StyleSettingsPanel } from "./panel";
 import { createPanelHost } from "./panel-host";
 import { closeColorPickers } from "./color-picker";

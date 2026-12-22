@@ -4,7 +4,7 @@
  */
 import { App, PluginSettingTab } from "obsidian";
 import Alpine from "@alpinejs/csp";
-import type ObPluginPlugin from "../../main";
+import type { SettingsPlugin } from "./plugin-host";
 import type { FeatureModule } from "../feature";
 import { attachTooltip, enhanceTooltips, hideTooltip } from "../ui/tooltip";
 import { Dropdown } from "../ui/dropdown";
@@ -75,7 +75,7 @@ function enhanceAlpineSelects(root: HTMLElement): () => void {
 }
 
 export class ObPluginSettingTab extends PluginSettingTab {
-  private readonly plugin: ObPluginPlugin;
+  private readonly plugin: SettingsPlugin;
   private readonly features: FeatureModule[];
   /**
    * 面板级作用域：`display()` 每次重绘都换一份，`hide()` 时释放。
@@ -83,7 +83,7 @@ export class ObPluginSettingTab extends PluginSettingTab {
    */
   private scope: FeatureScope;
 
-  constructor(app: App, plugin: ObPluginPlugin, features: FeatureModule[]) {
+  constructor(app: App, plugin: SettingsPlugin, features: FeatureModule[]) {
     super(app, plugin);
     this.plugin = plugin;
     this.features = features;

@@ -22,6 +22,7 @@ import type {
   StyleSection,
 } from "./core/types";
 import { StyleSettingsView, viewType } from "./ui/view";
+import type { StyleSettingsPanelLike, StyleSettingsRuntime as StyleSettingsRuntimeContract } from "./runtime-types";
 
 /** 方案列表指纹：只在真的变化时重排面板，避免渲染循环 */
 function schemesSignature(schemes: readonly StyleScheme[]): string {
@@ -47,11 +48,6 @@ export interface StyleSettingsHost {
   removeChild<T extends Component>(component: T): T;
 }
 
-export interface StyleSettingsPanelLike {
-  setSettings(sections: StyleSection[], issues: StyleIssue[]): void;
-  rerender(): void;
-}
-
 class PanelHub implements StyleSettingsPanelLike {
   private readonly panels = new Set<StyleSettingsPanelLike>();
 
@@ -72,7 +68,7 @@ class PanelHub implements StyleSettingsPanelLike {
   }
 }
 
-export class StyleSettingsRuntime {
+export class StyleSettingsRuntime implements StyleSettingsRuntimeContract {
   readonly app: App;
   readonly store: StyleSettingsStore;
   sections: StyleSection[] = [];

@@ -1,6 +1,6 @@
 /**
  * /ingest 命令实现（从 ui/llm-chat-view.ts 拆出）。
- * 宿主能力通过 LlmChatView 显式传入，命令自己负责提示词、执行与结果渲染。
+ * 宿主能力通过 LlmChatHost 显式传入，命令自己负责提示词、执行与结果渲染。
  */
 import { TFile } from "obsidian";
 import {
@@ -41,10 +41,10 @@ import {
 } from "../ui/vault-git";
 import { runWikiTask } from "./task";
 
-import type { LlmChatView, PendingWikiSnapshot } from "../ui/llm-chat-view";
+import type { LlmChatHost, PendingWikiSnapshot } from "./host";
 
 import { Notice } from "../../../core/ui/notice";
-export function runIngest(host: LlmChatView, session: ChatSession, arg: string): Promise<void> {
+export function runIngest(host: LlmChatHost, session: ChatSession, arg: string): Promise<void> {
   return runWikiTask(host, {
     session,
     busyNotice: "正在整理素材，可点击停止按钮中断",
@@ -77,7 +77,7 @@ export function runIngest(host: LlmChatView, session: ChatSession, arg: string):
 
 /** 整理一篇（批量时逐篇调用）：snapshot 用于记录 raw → legacy 的归档移动 */
 export async function ingestCore(
-    host: LlmChatView,
+    host: LlmChatHost,
     session: ChatSession,
     arg: string,
     snapshot: PendingWikiSnapshot | null = null,
@@ -154,7 +154,7 @@ export async function ingestCore(
   }
 
   /** 解析一篇素材并写入 wiki（不重建索引、不移动文件）；长文自动分段避免输出被截断 */
-export async function ingestNote(host: LlmChatView, 
+export async function ingestNote(host: LlmChatHost, 
     note: TFile,
     options: IngestTagOptions,
     onProgress?: (status: string) => void,
@@ -216,7 +216,7 @@ export async function ingestNote(host: LlmChatView,
    * ACP 代理直写：给代理一个「读素材 → 读已有页面 → 写 `<wikiRoot>/wiki`」的任务，
    * 全程只自动放行该目录下的写入（禁止删除）；完成后用前后快照判断实际改动了哪些页面。
    */
-export async function ingestNoteByAgent(host: LlmChatView, 
+export async function ingestNoteByAgent(host: LlmChatHost, 
     runtimeId: string,
     note: TFile,
     options: IngestTagOptions,
@@ -308,7 +308,7 @@ export async function ingestNoteByAgent(host: LlmChatView,
   }
 
   /** 把已有页面压成提示词清单（路径 | 标题 | 标签），最多 200 条 */
-export function buildPageCatalog(host: LlmChatView, pages: { path: string; title: string; tags: string[] }[]): string[] {
+export function buildPageCatalog(host: LlmChatHost, pages: { path: string; title: string; tags: string[] }[]): string[] {
     const base = `${wikiDir(host.wiki.root(), "wiki")}/`;
     const limit = 200;
     const lines = pages.slice(0, limit).map((page) => {
@@ -325,7 +325,7 @@ export function buildPageCatalog(host: LlmChatView, pages: { path: string; title
    * - update：直接覆盖（模型已返回完整正文）；
    * - append / 路径已存在但标了 create：把新正文追加到已有文件末尾，避免误删旧内容。
    */
-export function applyPageActions(host: LlmChatView, 
+export function applyPageActions(host: LlmChatHost, 
     pages: IngestPage[],
     existing: { path: string; content: string }[],
   ): IngestPage[] {
@@ -342,13 +342,13 @@ export function applyPageActions(host: LlmChatView,
   }
 
   /** 读取设置里的标签配置 */
-export function tagOptions(host: LlmChatView, existingTags: string[] = []): IngestTagOptions {
+export function tagOptions(host: LlmChatHost, existingTags: string[] = []): IngestTagOptions {
     const tags = host.plugin.settings.llm.tags;
     return { enabled: tags.enabled, max: tags.max, existingTags };
   }
 
   /** 批量整理 raw：成功写入 wiki 并移到 legacy，失败保留在 raw */
-export async function ingestRawBatch(host: LlmChatView, 
+export async function ingestRawBatch(host: LlmChatHost, 
     session: ChatSession,
     snapshot: PendingWikiSnapshot | null = null,
   ): Promise<ChatMessage | null> {
