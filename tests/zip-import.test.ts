@@ -2,8 +2,10 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
   encodeMarkdownLinkPath,
+  isZipName,
   planZipImport,
   resolveAttachmentFolder,
+  zipPathFromClipboardText,
   type ZipEntry,
 } from "../src/features/zip-import/core";
 import { isSafeArchiveEntry } from "../src/core/paths";
@@ -171,5 +173,34 @@ describe("压缩包导入 · 规划与链接重写", () => {
     const plan = planZipImport(entries, { attachmentFolder: "附件/图片" });
     expect(plan.markdown[0].path).toBe("LIN.md");
     expect(plan.markdown[0].content).toBe("# LIN\n\n![图1.1](附件/图片/fig_1-1.png)");
+  });
+});
+
+describe("压缩包导入 · 粘贴路径解析", () => {
+  it("只识别 .zip 文件（大小写不敏感）", () => {
+    expect(isZipName("a.zip")).toBe(true);
+    expect(isZipName("A.ZIP")).toBe(true);
+    expect(isZipName("a.md")).toBe(false);
+    expect(isZipName("a.zip.txt")).toBe(false);
+  });
+
+  it("解析 Windows 盘符路径、带引号路径与 file:// URL", () => {
+    expect(zipPathFromClipboardText(`"D:\\ books\\LIN.zip"`)).toBe(`D:\\ books\\LIN.zip`);
+    expect(zipPathFromClipboardText("D:/work/LIN2.1协议_完整版_含图打包.zip")).toBe(
+      "D:/work/LIN2.1协议_完整版_含图打包.zip",
+    );
+    expect(zipPathFromClipboardText("file:///C:/Users/godzs/Downloads/book.zip")).toBe(
+      "C:/Users/godzs/Downloads/book.zip",
+    );
+    expect(zipPathFromClipboardText("file:///D:/work/%E5%8D%8F%E8%AE%AE.zip")).toBe(
+      "D:/work/协议.zip",
+    );
+  });
+
+  it("非 .zip 文本与空剪贴板返回 null", () => {
+    expect(zipPathFromClipboardText("")).toBeNull();
+    expect(zipPathFromClipboardText("https://example.com/a.zip")).toBeNull();
+    expect(zipPathFromClipboardText("D:/work/readme.md")).toBeNull();
+    expect(zipPathFromClipboardText("一段普通文字")).toBeNull();
   });
 });

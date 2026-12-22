@@ -11,10 +11,7 @@ import {
   openVaultSwitchPicker,
   vaultSwitchStatus,
 } from "../../../features/vault-switch";
-import {
-  attachmentFolderLabel,
-  openZipImportPicker as startZipImportPicker,
-} from "../../../features/zip-import";
+import { openZipImportPicker as startZipImportPicker } from "../../../features/zip-import";
 import type { AlpineScope, SettingsContext } from "./types";
 
 import { Notice } from "../../ui/notice";
@@ -35,8 +32,6 @@ export interface FeatureState {
   zipImportAttachmentFolder: string;
   /** 压缩包导入：打开文件选择器 */
   openZipImportPicker(): void;
-  /** 重新读取 Obsidian 的附件目录（Alpine 必须用 this 赋值，否则改的是分片副本） */
-  refreshZipImportAttachmentFolder(): Promise<void>;
   isFeatureOn(id: string): boolean;
   toggleFeature(id: string): Promise<void>;
   /** 齿轮菜单拖拽手柄上的空点击：阻止 label 误触开关 */
@@ -87,10 +82,6 @@ export function createFeatureState(ctx: SettingsContext): FeatureState {
 
     openZipImportPicker(): void {
       void startZipImportPicker(plugin.app);
-    },
-
-    async refreshZipImportAttachmentFolder(this: FeatureState): Promise<void> {
-      this.zipImportAttachmentFolder = await attachmentFolderLabel(plugin.app);
     },
 
     isFeatureOn(this: FeatureState, id: string): boolean {

@@ -5931,3 +5931,47 @@ body.tp-resizing {
 .obplugin-hover-window.is-resizing {
   user-select: none;
 }
+
+/* 压缩包导入弹窗：图标按钮选文件 + 拖拽 / 粘贴提示 */
+.obplugin-zip-pick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-3);
+}
+
+.obplugin-zip-pick-btn {
+  flex: 0 0 auto;
+}
+
+.obplugin-zip-pick-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obplugin-zip-pick-hint {
+  margin-top: var(--size-4-2);
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-zip-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.obplugin-modal.is-dragover {
+  outline: 2px dashed var(--interactive-accent);
+  outline-offset: -4px;
+}

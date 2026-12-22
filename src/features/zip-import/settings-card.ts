@@ -18,7 +18,7 @@ export function zipImportSettingsCard(): string {
       "Markdown 里的标准图片链接 ![alt](path) 与双链嵌入 ![[path|alt]] 会按包内原路径映射到新附件路径；代码围栏与行内代码里的文字不改动",
       "目标路径已有同名文件时自动加 (1)、(2) 避让，绝不覆盖已有笔记或附件",
       "拒绝 .. 等不安全的压缩包路径（Zip Slip），自动跳过 __MACOSX / .DS_Store 等系统文件",
-      "附件目录在打开设置面板时读取；在 Obsidian 原生设置里改完路径后，点下面的「刷新」即可同步",
+      "附件目录在打开设置面板时自动读取；在 Obsidian 原生设置里改完路径后返回本面板即可同步",
     ],
   })}
 
@@ -27,8 +27,8 @@ export function zipImportSettingsCard(): string {
       ${settingRow({
         title: "当前附件目录",
         inline: true,
-        tip: "取自 Obsidian 原生设置「附件默认存放路径 → 附件文件夹路径」，改完后点「刷新」重新读取",
-        control: `<span class="obplugin-row-value" x-text="zipImportAttachmentFolder"></span><button class="obplugin-btn" type="button" x-on:click="refreshZipImportAttachmentFolder">刷新</button>`,
+        tip: "取自 Obsidian 原生设置「附件默认存放路径 → 附件文件夹路径」，改完后返回本面板自动更新",
+        control: `<span class="obplugin-row-value" x-text="zipImportAttachmentFolder"></span>`,
       })}
       ${settingRow({
         title: "选择压缩包",

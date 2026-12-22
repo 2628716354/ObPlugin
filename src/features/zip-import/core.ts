@@ -239,3 +239,39 @@ export function planZipImport(
 
   return { markdown, attachments, skipped, unresolvedLinks };
 }
+
+/** 只接受 .zip 文件（大小写不敏感），用于文件选择 / 拖拽 / 粘贴的统一校验 */
+export function isZipName(name: string): boolean {
+  return fileExtension(name) === "zip";
+}
+
+/**
+ * 从剪贴板文本里解析出本地 .zip 路径；不是路径或不是 .zip 时返回 null。
+ *
+ * 资源管理器「复制文件」后 Ctrl+V 到 Electron 时，有的环境会直接给 `clipboardData.files`，
+ * 有的只给纯文本路径（Windows 盘符路径或 `file://` URL）。这里兜底解析后者。
+ */
+export function zipPathFromClipboardText(text: string): string | null {
+  const firstLine = String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!firstLine) return null;
+
+  let path = firstLine;
+  // 拒绝 http/https 等远程 URL：这里只处理本地文件路径
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(path) && !/^file:\/\//i.test(path)) {
+    return null;
+  }
+  if (/^file:\/\//i.test(path)) {
+    try {
+      path = decodeURIComponent(new URL(path).pathname);
+    } catch {
+      path = decodeURIComponent(path.replace(/^file:\/\//i, ""));
+    }
+    // file:///C:/foo/bar.zip → C:/foo/bar.zip
+    path = path.replace(/^\/([A-Za-z]:)/, "$1");
+  }
+  path = path.replace(/^["']|["']$/g, "").trim();
+  return isZipName(path) ? path : null;
+}

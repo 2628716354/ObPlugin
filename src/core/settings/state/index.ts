@@ -5,6 +5,7 @@
  * 具体字段与动作按卡片分在 `update` / `export` / `llm` / `runtime` / `features`。
  */
 import { SortableList } from "../../ui/sortable-list";
+import { attachmentFolderLabel } from "../../../features/zip-import";
 import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
 import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
@@ -76,7 +77,9 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
       this.refreshRuntimes();
       this.refreshConverters();
       // 分片里的异步状态要写回合并后的 Alpine 对象，不能改分片自己的副本
-      void this.refreshZipImportAttachmentFolder();
+      void attachmentFolderLabel(plugin.app).then((label) => {
+        this.zipImportAttachmentFolder = label;
+      });
     },
   };
 }
