@@ -2,18 +2,14 @@
  * 文件操作的纯逻辑：文件名拆分、重名避让、路径拼接、剪贴板格式解析。
  * 不依赖 obsidian 与 Electron，可单测。
  */
-import { trimTrailingSlashes, unifySlashes } from "../../core/paths";
+import { splitName, trimTrailingSlashes, unifySlashes } from "../../core/paths";
+
+export { splitName };
 
 /** 比较用路径：统一斜杠、去尾斜杠，按需小写 */
 function comparePath(value: string, caseInsensitive: boolean): string {
   const unified = trimTrailingSlashes(unifySlashes(value));
   return caseInsensitive ? unified.toLowerCase() : unified;
-}
-
-/** 拆出主名与扩展名（无扩展名时 ext 为空串） */
-export function splitName(name: string): { base: string; ext: string } {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? { base: name.slice(0, dot), ext: name.slice(dot) } : { base: name, ext: "" };
 }
 
 /**

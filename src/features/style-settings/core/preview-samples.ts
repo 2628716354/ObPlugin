@@ -39,15 +39,21 @@ function groupText(group: ScopeGroup): string {
   return `${title} ${group.settings.map((setting) => setting.id ?? "").join(" ")}`.toLowerCase();
 }
 
+const CN_LEVELS = ["一", "二", "三", "四", "五", "六"];
+const HEADING_HINTS = CN_LEVELS.map((cn, index) => ({
+  level: index + 1,
+  pattern: new RegExp(`header\\s*${index + 1}\\b|\\bh${index + 1}\\b|${cn}级标题`),
+}));
+
 /** 按分组标题 / 变量 id 挑选一小段最能体现该组样式的 Markdown。 */
 export function sampleForGroup(group: ScopeGroup): string {
   const text = groupText(group);
   if (/h1\s*[-~至]\s*h6|文内标题|所有标题|headings/.test(text)) {
     return ["# 一级标题示例", "## 二级标题示例", "### 三级标题示例", "#### 四级标题示例", "##### 五级标题示例", "###### 六级标题示例"].join("\n\n");
   }
-  for (let level = 1; level <= 6; level += 1) {
-    if (new RegExp(`header\\s*${level}\\b|\\bh${level}\\b|${["一", "二", "三", "四", "五", "六"][level - 1]}级标题`).test(text)) {
-      return `${"#".repeat(level)} 这是${["一", "二", "三", "四", "五", "六"][level - 1]}级标题示例`;
+  for (const { level, pattern } of HEADING_HINTS) {
+    if (pattern.test(text)) {
+      return `${"#".repeat(level)} 这是${CN_LEVELS[level - 1]}级标题示例`;
     }
   }
   if (/高亮|highlight|mark/.test(text)) return "这段文字里有 ==高亮内容==，可以直接对比高亮色。";

@@ -7,6 +7,7 @@
  * ```
  * 解析失败、路径越界、内容缺失都会抛出明确错误，由界面提示用户重试。
  */
+import { excerpt, stripCodeFence } from "./json";
 import {
   normalizeVaultPath,
   normalizeWikiPagePath,
@@ -15,6 +16,8 @@ import {
   wikiDir,
 } from "./paths";
 import { normalizeTags } from "./tags";
+
+export { stripCodeFence } from "./json";
 
 export type IngestAction = "create" | "update" | "append";
 
@@ -31,24 +34,6 @@ export interface IngestPage {
 export interface IngestResult {
   summary: string;
   pages: IngestPage[];
-}
-
-/** 去掉 ```json ... ``` 包裹，兼容模型喜欢加解释文字的情况 */
-export function stripCodeFence(raw: string): string {
-  const text = raw.trim();
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenced) return fenced[1].trim();
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start !== -1 && end > start) return text.slice(start, end + 1);
-  return text;
-}
-
-/** 把 AI 原始输出压成可读片段，便于用户定位失败原因 */
-function excerpt(raw: string, limit = 600): string {
-  const text = raw.trim();
-  if (!text) return "（空）";
-  return text.length > limit ? `${text.slice(0, limit)}\n…（共 ${text.length} 字，已截断）` : text;
 }
 
 /**

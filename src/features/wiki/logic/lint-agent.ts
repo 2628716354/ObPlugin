@@ -8,6 +8,7 @@
  * 阶段二按预算分批把要改的页面全文发过去改写。这样既不用「首轮就尝试全量改写」，
  * 也不会出现「补一轮又补一轮」的链式追加。
  */
+import { excerpt, stripCodeFence } from "./json";
 import type { LintIssue } from "./lint";
 import { normalizeWikiPagePath, titleFromPath } from "./paths";
 import { normalizeTags } from "./tags";
@@ -271,16 +272,6 @@ export function planRewriteBatches(
   return batches;
 }
 
-function stripCodeFence(raw: string): string {
-  const text = raw.trim();
-  const match = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  return match ? match[1] : text;
-}
-
-function excerpt(text: string): string {
-  return text.trim().slice(0, 400);
-}
-
 function parseObject(raw: string): Record<string, unknown> {
   const text = stripCodeFence(raw);
   let data: unknown;
@@ -291,10 +282,10 @@ function parseObject(raw: string): Record<string, unknown> {
     const hint = truncated
       ? "可能原因：输出被截断（可在「高级设置」调大 maxTokens，或先减少 Wiki 页面数量）。"
       : "可能原因：AI 返回了 JSON 之外的说明文字。";
-    throw new Error(`AI 返回内容不是合法 JSON，无法应用全局调整。${hint}\n原文开头：\n${excerpt(raw)}`);
+    throw new Error(`AI 返回内容不是合法 JSON，无法应用全局调整。${hint}\n原文开头：\n${excerpt(raw, 400)}`);
   }
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    throw new Error(`AI 返回的 JSON 必须是对象。\n原文开头：\n${excerpt(raw)}`);
+    throw new Error(`AI 返回的 JSON 必须是对象。\n原文开头：\n${excerpt(raw, 400)}`);
   }
   return data as Record<string, unknown>;
 }

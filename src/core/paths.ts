@@ -33,6 +33,12 @@ export function fileExtension(path: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/** 拆出主名与扩展名（无扩展名时 ext 为空串；`.gitignore` 这类点开头文件整体算主名） */
+export function splitName(fileName: string): { base: string; ext: string } {
+  const dot = fileName.lastIndexOf(".");
+  return dot > 0 ? { base: fileName.slice(0, dot), ext: fileName.slice(dot) } : { base: fileName, ext: "" };
+}
+
 /** 压缩包条目必须是普通相对路径：拒绝 .. / 绝对路径 / Windows 盘符与反斜杠（Zip Slip 防护） */
 export function isSafeArchiveEntry(name: string): boolean {
   if (!name || name.startsWith("/") || name.includes("\\") || /^[A-Za-z]:/.test(name)) {

@@ -7,6 +7,12 @@
  */
 export type NodeRequire = (id: string) => any;
 
+/** 需要 `resolve` / `cache` 的 require（原生模块加载与清缓存时用） */
+export type NodeRequireWithCache = NodeRequire & {
+  resolve(id: string): string;
+  cache: Record<string, unknown>;
+};
+
 export function getNodeRequire(): NodeRequire | null {
   const globalObject = globalThis as unknown as { require?: NodeRequire };
   return typeof globalObject.require === "function" ? globalObject.require : null;

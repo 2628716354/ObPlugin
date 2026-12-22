@@ -17,11 +17,6 @@ function currentLang(): Lang {
   return cachedLang;
 }
 
-/** 语言切换后调用，丢弃缓存的界面语言 */
-export function resetLocaleCache(): void {
-  cachedLang = undefined;
-}
-
 export function localizedTitle(setting: SettingMeta): string {
   const lang = currentLang();
   const value = lang ? (setting[`title.${lang}`] as string | undefined) : undefined;

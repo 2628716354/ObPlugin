@@ -13,6 +13,7 @@ import { TFile, type App } from "obsidian";
 import { unzipSync } from "fflate";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
 import { errorMessage } from "../../core/errors";
+import { toArrayBuffer } from "../../core/bytes";
 import { ensureParentFolder } from "../../core/vault-fs";
 import { fileExtension } from "../../core/paths";
 import { startProgressNotice } from "../../core/ui/progress-notice";
@@ -256,11 +257,6 @@ export function pickZipFile(app: App): Promise<PickedZip | null> {
       () => resolve(null),
     ).open();
   });
-}
-
-/** 把二进制附件安全转成 ArrayBuffer 供 adapter.write 使用 */
-function toArrayBuffer(data: Uint8Array): ArrayBuffer {
-  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
 }
 
 /** 解压 + 规划 + 落盘；返回导入统计 */

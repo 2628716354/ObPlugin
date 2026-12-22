@@ -44,12 +44,6 @@ export function rewriteWithinBudget(markdown: string): boolean {
   return length > 0 && length <= MAX_REWRITE_TOTAL;
 }
 
-/** 截断长文并留下明确标记，避免模型以为文档到此结束 */
-export function trimForPrompt(text: string, limit: number): string {
-  if (text.length <= limit) return text;
-  return `${text.slice(0, limit)}\n\n…（已截断，原文共 ${text.length} 字）`;
-}
-
 /**
  * 打分取样：开头一段 + 结尾一小段。
  * 只看开头会漏掉「每页 1 / 14 页码」「文末导航」这类噪音，只看中间看不出整体结构。

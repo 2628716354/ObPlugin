@@ -6,12 +6,27 @@
  * 逐级建目录的循环，现在算法收敛到这里（`folderChain` 是纯函数，便于单测）。
  */
 import type { App } from "obsidian";
+import { getNodeRequire } from "./node";
 import { unifySlashes } from "./paths";
 
 /** Vault 在磁盘上的绝对路径（移动端 / 非文件系统适配器返回空串） */
 export function vaultBasePath(app: App): string {
   const adapter = app.vault.adapter as unknown as { getBasePath?: () => string };
   return typeof adapter.getBasePath === "function" ? adapter.getBasePath() : "";
+}
+
+/** Vault 相对路径 → 磁盘绝对路径（移动端 / 非文件系统适配器返回 null） */
+export function absoluteVaultPath(app: App, vaultPath: string): string | null {
+  const base = vaultBasePath(app);
+  if (!base) return null;
+
+  const req = getNodeRequire();
+  if (!req) return null;
+  try {
+    return req("path").join(base, vaultPath);
+  } catch {
+    return null;
+  }
 }
 
 function normalizeDir(dir: string): string {

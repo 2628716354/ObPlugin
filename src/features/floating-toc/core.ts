@@ -88,6 +88,7 @@ export function normalizeFontSize(value: unknown): number {
 const LINK_MARK_OPEN = "\uE000";
 const LINK_MARK_CLOSE = "\uE001";
 const LINK_PATTERN = /(!?)\[\[([^\]]*)\]\]|(!?)\[([^\]]*)\]\(([^)]*)\)/g;
+const LINK_MARK_PATTERN = new RegExp(`${LINK_MARK_OPEN}(\\d+)${LINK_MARK_CLOSE}`, "g");
 
 /** 去掉标题里的行内标记（HTML / 注释 / 强调 / 高亮 / 删除线 / 行内代码） */
 function stripInlineMarks(raw: string): string {
@@ -144,10 +145,10 @@ export function parseHeadingSegments(raw: string): TocSegment[] {
 
   const cleaned = stripInlineMarks(masked);
   const segments: TocSegment[] = [];
-  const markPattern = new RegExp(`${LINK_MARK_OPEN}(\\d+)${LINK_MARK_CLOSE}`, "g");
+  LINK_MARK_PATTERN.lastIndex = 0;
   let cursor = 0;
   let mark: RegExpExecArray | null;
-  while ((mark = markPattern.exec(cleaned)) !== null) {
+  while ((mark = LINK_MARK_PATTERN.exec(cleaned)) !== null) {
     const plain = cleaned.slice(cursor, mark.index);
     if (plain) segments.push({ text: plain });
     const link = links[Number(mark[1])];

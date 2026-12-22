@@ -55,3 +55,58 @@ export function maskCode(content: string): string {
   }
   return chars.join("");
 }
+
+/**
+ * 去掉 Obsidian 的 `%% 注释 %%`（阅读视图不可见，导出也不该出现）。
+ *
+ * 围栏代码块里的 `%%` 保持原样；整行都落在注释里时删掉整行，避免留下空行改变段落结构。
+ */
+export function stripObsidianComments(markdown: string): string {
+  if (!markdown.includes("%%")) return markdown;
+
+  const out: string[] = [];
+  let fence = "";
+  let inComment = false;
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!fence) fence = marker;
+      else if (marker === fence) fence = "";
+      out.push(line);
+      continue;
+    }
+    if (fence) {
+      out.push(line);
+      continue;
+    }
+
+    const startedInComment = inComment;
+    let kept = "";
+    let index = 0;
+    while (index < line.length) {
+      if (inComment) {
+        const end = line.indexOf("%%", index);
+        if (end < 0) break;
+        inComment = false;
+        index = end + 2;
+      } else {
+        const start = line.indexOf("%%", index);
+        if (start < 0) {
+          kept += line.slice(index);
+          break;
+        }
+        kept += line.slice(index, start);
+        inComment = true;
+        index = start + 2;
+      }
+    }
+
+    // 整行都落在注释里就删掉这行，避免留下一堆空行改变段落结构
+    if (kept.length === 0 && (startedInComment || line.includes("%%"))) continue;
+    out.push(kept);
+  }
+
+  return out.join("\n");
+}

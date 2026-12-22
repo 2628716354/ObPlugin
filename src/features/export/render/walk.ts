@@ -6,6 +6,7 @@
 import type { Root } from "mdast";
 import type { ImageMeta } from "../images/meta";
 import type { ImageResolver } from "../images/resolve";
+import { stripObsidianComments } from "../../../core/markdown";
 import { resolveInlineImage, type ResolvedInlineImage } from "./image";
 import {
   htmlToText,
@@ -13,7 +14,6 @@ import {
   missingImageLabel,
   rootChildren,
   splitHighlight,
-  stripObsidianComments,
   type InlineFormat,
   type MdNode,
 } from "./types";

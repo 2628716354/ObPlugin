@@ -11,6 +11,7 @@
  */
 import type { App } from "obsidian";
 import { setIcon } from "obsidian";
+import { focusedDocument } from "./active-document";
 import { enhanceTooltips } from "./tooltip";
 
 const FOCUSABLE =
@@ -28,13 +29,8 @@ function stackFor(doc: Document): Modal[] {
 }
 
 function activeDocumentFor(app?: App): Document {
-  const scope = globalThis as { activeDocument?: Document; document?: Document };
-  // 优先当前聚焦窗口（设置弹窗 / 命令面板所在窗口），避免 activeLeaf 在另一个
-  // 弹窗窗口里时把弹窗挂到看不见的文档上
-  if (scope.activeDocument) return scope.activeDocument;
-  const leafDoc = app?.workspace?.activeLeaf?.view?.containerEl?.ownerDocument;
-  if (leafDoc) return leafDoc;
-  if (scope.document) return scope.document;
+  const doc = focusedDocument(app);
+  if (doc) return doc;
   throw new Error("没有可用的 Document，无法创建弹窗");
 }
 

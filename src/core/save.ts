@@ -8,8 +8,12 @@
  * 放在对话框之前会让用户觉得点了没反应。
  */
 import { App, normalizePath } from "obsidian";
+import { toArrayBuffer } from "./bytes";
 import { errorMessage } from "./errors";
 import { getNodeRequire } from "./node";
+import { splitName } from "./paths";
+
+export { splitName };
 import { ensureVaultFolder } from "./vault-fs";
 
 import { Notice } from "./ui/notice";
@@ -168,11 +172,6 @@ function prepareLocalFolderPlan(fileName: string, folder: string, overwrite: boo
 
 /* ============================ 第二步：写字节 ============================ */
 
-/** 只拷贝 Uint8Array 自身覆盖的字节区间，避免把底层更大的 ArrayBuffer 写进去 */
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-}
-
 /** 按已定位置写入；目录不存在会逐级创建 */
 export async function writeSavePlan(
   app: App,
@@ -267,12 +266,6 @@ export function resolvePathVariables(
 
 export function withExtension(path: string, ext: string): string {
   return path.toLowerCase().endsWith(ext) ? path : `${path}${ext}`;
-}
-
-/** 拆出主名与扩展名（无扩展名时 ext 为空串） */
-export function splitName(fileName: string): { base: string; ext: string } {
-  const dot = fileName.lastIndexOf(".");
-  return dot > 0 ? { base: fileName.slice(0, dot), ext: fileName.slice(dot) } : { base: fileName, ext: "" };
 }
 
 /** 常见 Unix/macOS 绝对目录前缀；不在此列的 /xxx 一律按 Vault 相对路径处理 */

@@ -264,8 +264,6 @@ export function hasVisibleRootWindow(
   });
 }
 
-/** 等待窗口显示完成的最大时间，超时说明窗口可能永远不显示，降级处理 */
-export const SHOW_WAIT_TIMEOUT_MS = 8000;
 /** 等待轮询间隔 */
 export const SHOW_POLL_INTERVAL_MS = 25;
 

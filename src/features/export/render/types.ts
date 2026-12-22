@@ -100,11 +100,6 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-/** 去掉 Obsidian 的 %%注释%%（在 Obsidian 里不可见，导出也不该出现） */
-export function stripObsidianComments(text: string): string {
-  return text.includes("%%") ? text.replace(/%%[\s\S]*?%%/g, "") : text;
-}
-
 export interface TextPiece {
   text: string;
   highlight: boolean;

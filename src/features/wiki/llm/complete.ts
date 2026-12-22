@@ -29,11 +29,6 @@ export interface CompleteResult {
 /** 内部任务默认等 120 秒（长文改写比对话慢） */
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-/** 当前服务商预设是否配了 API Key（判断 AI 环节能不能走） */
-export function hasLlmKey(llm: LLMModuleSettings): boolean {
-  return Boolean(resolveApiBackend(llm, llm.preset).key);
-}
-
 /**
  * 发一次请求并收全文。
  * 返回 `ok: false` 时不抛错 —— 调用方（打分 / 改写）本来就要降级处理，

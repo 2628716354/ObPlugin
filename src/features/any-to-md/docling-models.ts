@@ -25,9 +25,6 @@ const DOCLING_MODELS_RELEASE_BASE =
 /** 判断「模型已就绪」用的标志文件（相对 `.models`） */
 export const DOCLING_LAYOUT_MODEL = "layout_heron.onnx";
 
-/** 提示里用的体积（点按钮之前拿不到 assets，先给个经验值） */
-export const DOCLING_MODELS_SIZE_HINT = "约 200~300MB";
-
 /**
  * PDF 必需的模型文件（相对 `.models`；顺序即下载顺序）。
  * 只在清单里、不在这个列表里的资产（asr/*、cf_*、chunk、picture_classifier）一律不下。

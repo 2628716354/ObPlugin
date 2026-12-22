@@ -13,15 +13,14 @@
  * 下载复用 ACP 运行时同一套分块下载器（带进度、重定向、取消），这里只负责定位目录、
  * 查版本、解压、落盘与清 require 缓存。
  */
-import { unzipSync } from "fflate";
 import { requestUrl, type App, type PluginManifest } from "obsidian";
+import { extractArchive, extractZipToDirectory } from "../../core/archive";
 import { errorMessage } from "../../core/errors";
-import { getNodeRequire } from "../../core/node";
+import { getNodeRequire, type NodeRequireWithCache } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { versionUpdateState } from "../../core/settings/update";
 import { vaultBasePath } from "../../core/vault-fs";
 import { downloadFromMirrors, type DownloadProgress } from "../wiki/runtime/download";
-import { extractArchive, isSafeArchiveEntry } from "../wiki/runtime/node";
 import { nodeApi } from "../../core/node-api";
 import {
   converterById,
@@ -58,12 +57,6 @@ export interface ConverterInstallOptions {
   onProgress?: (progress: DownloadProgress) => void;
   signal?: AbortSignal;
 }
-
-/** 需要 `resolve` / `cache` 的 require（`getNodeRequire()` 的返回值类型里没有这两个成员） */
-type NodeRequireWithCache = ((id: string) => any) & {
-  resolve(id: string): string;
-  cache: Record<string, unknown>;
-};
 
 interface DirEntry {
   name: string;
@@ -515,7 +508,7 @@ function copyModelsDir(fs: NodeFs, fromWorkingDir: string, toWorkingDir: string)
   }
 }
 
-/** 解压压缩包到 dest：zip 走 fflate，tar.gz 复用 ACP 运行时那套（系统 tar） */
+/** 解压压缩包到 dest：zip 走 fflate，tar.gz 复用系统 tar */
 function extractToDirectory(archivePath: string, dest: string, format: "zip" | "tar.gz"): void {
   const node = nodeApi();
   if (!node) throw new Error("仅桌面端支持解压运行时");
@@ -524,19 +517,7 @@ function extractToDirectory(archivePath: string, dest: string, format: "zip" | "
     extractArchive(node, archivePath, dest, format);
     return;
   }
-
-  const entries = unzipSync(node.fs.readFileSync(archivePath));
-  for (const [name, data] of Object.entries(entries)) {
-    if (name.startsWith("__MACOSX/") || name.endsWith("/")) continue;
-    // 条目名来自外部下载的压缩包：必须是 dest 内的相对路径，否则能写到任意位置（Zip Slip）
-    if (!isSafeArchiveEntry(name)) {
-      throw new Error(`压缩包包含不安全的路径，已中止解压：${name}`);
-    }
-    const target = node.path.join(dest, name);
-    node.fs.mkdirSync(node.path.dirname(target), { recursive: true });
-    node.fs.writeFileSync(target, data);
-    if (!name.endsWith(".exe")) node.fs.chmodSync?.(target, 0o755);
-  }
+  extractZipToDirectory(node, archivePath, dest);
 }
 
 /** 安装成功后清掉同目录下其它旧文件（Windows 上仍被占用的删不掉，留着下次再清） */

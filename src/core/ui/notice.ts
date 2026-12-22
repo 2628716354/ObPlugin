@@ -6,14 +6,9 @@
  * 只使用 Obsidian 的 CSS 变量。
  */
 
-const containers = new WeakMap<Document, HTMLElement>();
+import { activeDocument } from "./active-document";
 
-function activeDocument(): Document | null {
-  const scope = globalThis as { activeDocument?: Document; document?: Document };
-  if (scope.activeDocument) return scope.activeDocument;
-  if (scope.document) return scope.document;
-  return null;
-}
+const containers = new WeakMap<Document, HTMLElement>();
 
 function ensureContainer(doc: Document): HTMLElement {
   const existing = containers.get(doc);

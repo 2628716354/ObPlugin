@@ -3,6 +3,7 @@
  * Vault 外的读字节写进来；同名自动加 (1)、(2)，不覆盖已有文件。
  */
 import type { App, TAbstractFile } from "obsidian";
+import { toArrayBuffer } from "../../core/bytes";
 import { errorMessage } from "../../core/errors";
 import { getNodeRequire } from "../../core/node";
 import { ensureParentFolder } from "../../core/vault-fs";
@@ -100,11 +101,7 @@ async function copyFromDisk(app: App, absolute: string, folder: string, move: bo
   const destination = uniqueVaultPath(app, folder, fileNameOf(absolute));
   await ensureParentFolder(app, destination);
 
-  const buffer = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-  await app.vault.createBinary(destination, buffer);
+  await app.vault.createBinary(destination, toArrayBuffer(bytes));
 
   if (move) {
     // 剪切：搬过来之后删掉原文件；失败不撤销已写入的文件，只把错误抛给提示

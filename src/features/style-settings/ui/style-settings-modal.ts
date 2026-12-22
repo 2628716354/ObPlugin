@@ -3,6 +3,7 @@ import { App } from "obsidian";
 import type { StyleIssue, StyleSection } from "../core/types";
 import type { StyleSettingsRuntime } from "../runtime";
 import { StyleSettingsPanel } from "./panel";
+import { createPanelHost } from "./panel-host";
 import { closeColorPickers } from "./color-picker";
 import { StyleSettingsPreviewModal } from "./preview-modal";
 import { hideTooltip } from "../../../core/ui/tooltip";
@@ -30,23 +31,10 @@ export class StyleSettingsModal extends Modal {
     this.runtime.registerPanel(this);
 
     const controls = this.contentEl.createDiv({ cls: "obplugin-style-settings-controls" });
-    this.panel = new StyleSettingsPanel(controls, {
-      app: this.app,
-      store: this.runtime.store,
-      getCSSVar: (id) => this.runtime.getCSSVar(id),
-      importValues: (values) => this.runtime.importValues(values),
-      rerenderPanels: () => this.runtime.rerenderPanels(),
-      openPreview: (sections) => this.openPreview(sections),
-      getSchemes: () => this.runtime.schemes,
-      reloadSchemes: () => this.runtime.reloadSchemes(),
-      saveScheme: (name) => this.runtime.saveScheme(name),
-      createScheme: (name, values) => this.runtime.createScheme(name, values),
-      updateScheme: (id, name, values) => this.runtime.updateScheme(id, name, values),
-      deleteScheme: (id) => this.runtime.deleteScheme(id),
-      applyScheme: (id) => this.runtime.applyScheme(id),
-      getGridColumns: () => this.runtime.getGridColumns(),
-      setGridColumns: (columns) => this.runtime.setGridColumns(columns),
-    });
+    this.panel = new StyleSettingsPanel(
+      controls,
+      createPanelHost(this.app, this.runtime, (sections) => this.openPreview(sections)),
+    );
 
     try {
       this.panel.setSettings(this.sections, this.issues);

@@ -14,7 +14,6 @@
  * （指针一旦移出手柄那一小块就断流），看起来就是「拖不动」。文档捕获阶段
  * 既不受行重建影响，也不怕别处的监听器半路截走事件。
  */
-export const SORT_ROW_CLASS = "obplugin-sort-row";
 export const SORT_HANDLE_CLASS = "obplugin-sort-handle";
 
 export interface SortableListOptions {

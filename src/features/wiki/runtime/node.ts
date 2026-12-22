@@ -4,9 +4,8 @@
  * 只在这里集中 Node 类型与 fs 操作，便于桌端/移动端点守卫，也让上层
  * detect / install / launch 不直接接触具体 Node API。
  */
-import { unzipSync } from "fflate";
 import { nodeApi, type NodeApi } from "../../../core/node-api";
-import { isSafeArchiveEntry } from "../../../core/paths";
+export { extractArchive } from "../../../core/archive";
 export { isSafeArchiveEntry } from "../../../core/paths";
 import { migrateDirectoryOnce, runtimeRoot } from "../../../core/runtime-root";
 import { ACP_RUNTIME_VERSION } from "./agent";
@@ -89,34 +88,6 @@ export function findExecutable(
     /* 目录不存在 */
   }
   return null;
-}
-
-export function extractArchive(
-  node: NodeApi,
-  archivePath: string,
-  dest: string,
-  format: "zip" | "tar.gz",
-): void {
-  // 优先用系统 tar（Windows 10+ / macOS / Linux 自带），避免大文件解压占内存
-  try {
-    node.childProcess.execFileSync("tar", ["-xf", archivePath, "-C", dest]);
-    return;
-  } catch {
-    if (format === "tar.gz") throw new Error("无法解压 tar.gz：系统缺少 tar");
-  }
-
-  const entries = unzipSync(node.fs.readFileSync(archivePath));
-  for (const [name, data] of Object.entries(entries)) {
-    if (name.startsWith("__MACOSX/")) continue;
-    // 条目名来自外部下载源：必须是 dest 内的相对路径，否则可写到 Vault 等任意位置（Zip Slip）
-    if (!isSafeArchiveEntry(name)) {
-      throw new Error(`压缩包包含不安全的路径，已中止解压：${name}`);
-    }
-    const target = node.path.join(dest, name);
-    node.fs.mkdirSync(node.path.dirname(target), { recursive: true });
-    node.fs.writeFileSync(target, data);
-    if (!name.endsWith(".exe")) node.fs.chmodSync?.(target, 0o755);
-  }
 }
 
 export function removeQuietly(node: NodeApi, filePath: string): void {

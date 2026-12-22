@@ -300,15 +300,6 @@ export function attachTooltip(
   el.setAttribute("aria-describedby", TIP_ID);
 }
 
-/** 解绑（元素复用时调用；元素直接销毁时监听器随之回收，无需手动解绑）。 */
-export function detachTooltip(el: HTMLElement): void {
-  if (!bindings.has(el)) return;
-  if (stateFor(el.ownerDocument).anchor === el) hideTooltip(el.ownerDocument);
-  bindings.delete(el);
-  el.removeAttribute(TIP_ATTR);
-  el.removeAttribute("aria-describedby");
-}
-
 /**
  * 把容器里所有 `[data-tip]` 元素接上共享提示。模板字符串（Alpine 静态模板、
  * 各功能 settings-card）不用改结构，渲染后调一次即可；`title` 会被移除，

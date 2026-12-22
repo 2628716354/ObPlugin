@@ -25,6 +25,7 @@ export const MAX_EXPLORE_QUESTIONS = 3;
  * 只用于 `/explore` 生成的 drafts 短篇，普通笔记不要带这个属性。
  */
 export const EXPLORE_PROPERTY = "obplugin-explore";
+const EXPLORE_PROPERTY_LINE = new RegExp(`^${EXPLORE_PROPERTY}\\s*:\\s*(.*)$`, "i");
 
 /** 短篇正文送进提示词的最大字符数，避免长文挤占预算 */
 const ESSAY_MAX_CHARS = 8000;
@@ -276,7 +277,7 @@ export function hasExploreMarker(content: string): boolean {
   const { frontmatter } = splitFrontmatter(content);
   if (frontmatter === null) return false;
   for (const line of frontmatter.split(/\r?\n/)) {
-    const match = line.match(new RegExp(`^${EXPLORE_PROPERTY}\\s*:\\s*(.*)$`, "i"));
+    const match = line.match(EXPLORE_PROPERTY_LINE);
     if (!match) continue;
     const value = match[1].trim().replace(/^['"]|['"]$/g, "");
     return /^(true|yes|1)$/i.test(value);

@@ -164,5 +164,3 @@ export function generateGradientVariables(
 
 export { parseColor } from "./color";
 
-/** 兼容旧命名的别名 */
-export const isValidDefaultColor = isValidColor;

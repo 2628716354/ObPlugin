@@ -11,7 +11,7 @@
  * 内部一律经 `getNodeRequire()` 守卫。
  */
 import { errorMessage } from "../../core/errors";
-import { getNodeRequire } from "../../core/node";
+import { getNodeRequire, type NodeRequireWithCache } from "../../core/node";
 import { doclingLayoutModelPath } from "./docling-models";
 import {
   ANYDOC_FALLBACK_VERSION,
@@ -173,12 +173,6 @@ interface AnydocModule {
   toMarkdown(path: string): Promise<string>;
   toMarkdownBytes?(bytes: Uint8Array, format: string): unknown;
 }
-
-/** 需要 `resolve` / `cache` 的 require（`getNodeRequire()` 的返回值类型里没有这两个成员） */
-type NodeRequireWithCache = ((id: string) => any) & {
-  resolve(id: string): string;
-  cache: Record<string, unknown>;
-};
 
 /** 已加载的 anydoc 模块：stamp 变了（重装过）就重新 require */
 const moduleCache = new Map<string, { stamp: string; api: AnydocModule }>();

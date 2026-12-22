@@ -5,6 +5,7 @@
  * 挂到 Obsidian 原生文件菜单 / 编辑器菜单的项仍走 host 的 `Menu`，保持与宿主一致。
  */
 import { setIcon } from "obsidian";
+import { activeDocument } from "./active-document";
 
 class MenuItem {
   title = "";
@@ -31,13 +32,6 @@ class MenuItem {
     this.clickHandler = cb;
     return this;
   }
-}
-
-function activeDocument(): Document | null {
-  const scope = globalThis as { activeDocument?: Document; document?: Document };
-  if (scope.activeDocument) return scope.activeDocument;
-  if (scope.document) return scope.document;
-  return null;
 }
 
 export class Menu {
