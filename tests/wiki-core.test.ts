@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initWiki, type WikiIO } from "../src/features/wiki/logic/scaffold";
 import { renderIndex } from "../src/features/wiki/logic/indexgen";
 import { appendLogContent, formatLogEntry, LOG_HEADER } from "../src/features/wiki/logic/log";
-import { formatLintReport, lintWiki } from "../src/features/wiki/logic/lint";
+import { formatLintReport, guardLintDeletes, lintWiki } from "../src/features/wiki/logic/lint";
 import { parseIngestResponse, validateIngestPages } from "../src/features/wiki/logic/ingest";
 import { legacyArchivePath } from "../src/features/wiki/logic/paths";
 import { buildQueryPrompt, selectQueryContext } from "../src/features/wiki/logic/query";
@@ -202,6 +202,75 @@ describe("Wiki 体检", () => {
     expect(invalid[0].detail).toContain("CSharp");
     expect(invalid[0].detail).toContain("#");
     expect(issues.some((issue) => issue.kind === "orphan-page" && issue.path.endsWith("C.md"))).toBe(false);
+  });
+
+  it("遗留的 # 文件名断链：报告完整原链接并提示改 Sharp；空占位页 C.md 不能掩盖断链", () => {
+    const issues = lintWiki([
+      {
+        path: "LLM Wiki/wiki/开发工具/OpenCvSharp4图像处理基础.md",
+        content: "# OpenCvSharp4\n属于 [[wiki/开发工具/C#工业视觉学习路线|C# 路线]] 的基础阶段",
+      },
+      {
+        path: "LLM Wiki/wiki/C.md",
+        content: "",
+      },
+      {
+        path: "LLM Wiki/wiki/开发工具/OpenCvSharp4图像处理基础C.md",
+        content: "# 另一个页面\n[[wiki/开发工具/C#工业视觉学习路线|C# 路线]]",
+      },
+    ]);
+    const broken = issues.filter((issue) => issue.kind === "broken-link");
+    // 两条指向 C#工业视觉学习路线 的链接都应被报出
+    expect(broken.filter((issue) => issue.detail.includes("C#工业视觉学习路线"))).toHaveLength(2);
+    const first = broken.find((issue) => issue.path.includes("OpenCvSharp4图像处理基础.md"));
+    expect(first?.detail).toContain("[[wiki/开发工具/C#工业视觉学习路线]]");
+    expect(first?.detail).toContain("Sharp");
+    // 不把 C.md 当成有效链接目标记入入链：C.md 是空页仍报 empty-page
+    expect(issues.some((issue) => issue.kind === "empty-page" && issue.path.endsWith("C.md"))).toBe(
+      true,
+    );
+  });
+
+  it("空占位页 C.md 存在时，[[C#笔记]] 仍报断链（标题锚点指向空页无效）", () => {
+    const issues = lintWiki([
+      { path: "LLM Wiki/wiki/C.md", content: "" },
+      { path: "LLM Wiki/wiki/a.md", content: "# A\n见 [[C#笔记]]" },
+    ]);
+    const broken = issues.filter((issue) => issue.kind === "broken-link");
+    expect(broken).toHaveLength(1);
+    expect(broken[0].detail).toContain("[[C#笔记]]");
+    expect(broken[0].detail).toContain("C.md");
+  });
+
+  it("删除安全闸：仍有页面指向待删页时不删，改写去掉链接后才放行", () => {
+    const pages = [
+      { path: "LLM Wiki/wiki/a.md", content: "# A\n[[wiki/开发工具/C#工业视觉学习路线|C# 路线]]" },
+      { path: "LLM Wiki/wiki/b.md", content: "# B\n[[wiki/开发工具/C#工业视觉学习路线.md]]" },
+      { path: "LLM Wiki/wiki/c.md", content: "# C\n普通正文" },
+    ];
+    const target = "LLM Wiki/wiki/开发工具/C#工业视觉学习路线.md";
+    const guarded = guardLintDeletes([target], pages);
+    expect(guarded.keep).toEqual([]);
+    expect(guarded.blocked).toEqual([target]);
+
+    const rewritten = pages.map((page) =>
+      page.path.endsWith("/a.md") ? { ...page, content: "# A\n见 [[wiki/开发工具/OpenCvSharp4图像处理基础]]" } : page,
+    );
+    // b 仍指向旧页，依旧拦住
+    expect(guardLintDeletes([target], rewritten).blocked).toEqual([target]);
+
+    const clean = rewritten.map((page) =>
+      page.path.endsWith("/b.md") ? { ...page, content: "# B\n见 [[wiki/开发工具/CSharp工业视觉学习路线]]" } : page,
+    );
+    const allowed = guardLintDeletes([target], clean);
+    expect(allowed.keep).toEqual([target]);
+    expect(allowed.blocked).toEqual([]);
+
+    // 属性里的链接同样算引用
+    const fm = [
+      { path: "LLM Wiki/wiki/x.md", content: "---\nauthor: '[[wiki/开发工具/C#工业视觉学习路线]]'\n---\n# X\n正文" },
+    ];
+    expect(guardLintDeletes([target], fm).blocked).toEqual([target]);
   });
 
   it("报告孤儿页：没有任何其他页面链接到它（自己和代码块里的链接不算）", () => {

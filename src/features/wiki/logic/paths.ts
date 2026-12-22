@@ -256,3 +256,58 @@ export function wikiRenameLinkPairs(
   }
   return pairs;
 }
+
+/** wikilink 目标匹配键：完整路径、去 .md、纯文件名，统一小写 */
+export function linkLookupKeys(path: string): string[] {
+  const normalized = normalizeVaultPath(path).toLowerCase();
+  const withoutExt = normalized.replace(/\.md$/, "");
+  const base = withoutExt.split("/").pop() ?? withoutExt;
+  return [normalized, withoutExt, base];
+}
+
+function hasPageKey(target: string, lookup: ReadonlySet<string>): boolean {
+  return linkLookupKeys(target).some((key) => lookup.has(key));
+}
+
+/**
+ * 历史遗留的 `[[文件名含#]]` 链接修正：把前 k 个 `#` 当文件名里的 `#` 换成 `Sharp`，
+ * 只有能命中已有页面时才返回改写后的目标（如 `wiki/开发工具/C#工业视觉学习路线`
+ * → `wiki/开发工具/CSharp工业视觉学习路线`）。
+ *
+ * 正常标题锚点 `[[页面#小节]]` 换完 `Sharp` 不会命中页面，返回 null 保持原样；
+ * `[[C#笔记#小节]]` 这类「文件名含 # + 标题锚点」保留末尾锚点。
+ */
+export function fixLegacySharpLinkTarget(
+  target: string,
+  lookup: ReadonlySet<string>,
+): string | null {
+  if (!target.includes("#")) return null;
+  const segments = target.split("#");
+  const last = segments.length - 1;
+  for (let k = 1; k <= last; k += 1) {
+    const head = segments.slice(0, k + 1).join("Sharp");
+    const candidate = k === last ? head : `${head}#${segments.slice(k + 1).join("#")}`;
+    if (hasPageKey(head, lookup)) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 改写正文里历史遗留的 `#` 文件名 wikilink（仅目标能命中已有页面时），
+ * 别名 `|标题` 与末尾标题锚点保持原样。
+ */
+export function rewriteLegacySharpLinks(
+  content: string,
+  existingPages: readonly string[],
+): string {
+  if (!content.includes("[[") || !content.includes("#")) return content;
+  const lookup = new Set(existingPages.flatMap((path) => linkLookupKeys(path)));
+  return content.replace(/(!?\[\[)([^\]\n]+)(\]\])/g, (whole, open, inner, close) => {
+    const pipe = inner.indexOf("|");
+    const target = pipe >= 0 ? inner.slice(0, pipe) : inner;
+    const tail = pipe >= 0 ? inner.slice(pipe) : "";
+    const fixed = fixLegacySharpLinkTarget(target, lookup);
+    if (!fixed || fixed === target) return whole;
+    return `${open}${fixed}${tail}${close}`;
+  });
+}

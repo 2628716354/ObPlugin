@@ -20,6 +20,7 @@ import {
   joinVaultPath,
   legacyArchivePath,
   normalizeVaultPath,
+  rewriteLegacySharpLinks,
   rewriteWikiLinks,
   sanitizeWikiPagePath,
   titleFromPath,
@@ -242,11 +243,16 @@ export class WikiService {
   /**
    * 确定性修复文件名里的 Obsidian 链接特殊字符（如 `C#笔记` → `CSharp笔记`）：
    * 重命名 `<wikiRoot>/wiki` 下的页面，并同步改写所有页面正文 wikilink 里的旧目标。
+   * 同时修正历史遗留的 `#` 文件名链接（目标页已是 `CSharp…` 时改写链接）。
    * 重名时自动加 `-1` 避让；不覆盖已有文件。
    */
   async fixUnsafePagePaths(
     pages?: WikiPage[],
-  ): Promise<{ pages: WikiPage[]; renames: { from: string; to: string }[] }> {
+  ): Promise<{
+    pages: WikiPage[];
+    renames: { from: string; to: string }[];
+    linkFixes: string[];
+  }> {
     const list = pages ?? (await this.listPages());
     const adapter = this.app.vault.adapter;
     const planned: { page: WikiPage; to: string }[] = [];
@@ -266,7 +272,6 @@ export class WikiService {
       taken.add(target);
       planned.push({ page, to: target });
     }
-    if (planned.length === 0) return { pages: list, renames: [] };
 
     const renames = planned.map(({ page, to }) => ({ from: page.path, to }));
     const newPathByOld = new Map(renames.map((item) => [item.from, item.to]));
@@ -285,11 +290,15 @@ export class WikiService {
       }
     }
 
+    let wrote = false;
     const updated: WikiPage[] = [];
     for (const page of list) {
       const path = newPathByOld.get(page.path) ?? page.path;
       const content = rewriteWikiLinks(page.content, linkPairs);
-      if (content !== page.content) await adapter.write(path, content);
+      if (content !== page.content) {
+        await adapter.write(path, content);
+        wrote = true;
+      }
       const parsed = parseFrontmatterTags(content);
       updated.push({
         path,
@@ -299,9 +308,28 @@ export class WikiService {
         tags: parsed.tags,
       });
     }
-    updated.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
-    await this.refreshIndex();
-    return { pages: updated, renames };
+
+    // 历史遗留的 `#` 文件名链接（如 `[[wiki/开发工具/C#工业视觉学习路线]]`）：
+    // 目标页已是 `CSharp…` 时确定性改写，避免只改文件名不改旧链接
+    const knownPaths = updated.map((page) => page.path);
+    const linkFixes: string[] = [];
+    const finalPages: WikiPage[] = [];
+    for (const page of updated) {
+      const content = rewriteLegacySharpLinks(page.content, knownPaths);
+      if (content === page.content) {
+        finalPages.push(page);
+        continue;
+      }
+      await adapter.write(page.path, content);
+      wrote = true;
+      linkFixes.push(page.path);
+      const parsed = parseFrontmatterTags(content);
+      finalPages.push({ ...page, content, body: parsed.body, tags: parsed.tags });
+    }
+
+    finalPages.sort((a, b) => a.path.localeCompare(b.path, "zh-CN"));
+    if (renames.length > 0 || wrote) await this.refreshIndex();
+    return { pages: finalPages, renames, linkFixes };
   }
 
   /**

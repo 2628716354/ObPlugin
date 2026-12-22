@@ -24,6 +24,7 @@ import {
   type LintPlanPage,
 } from "../logic/lint-agent";
 import { removeFrontmatterKeys } from "../logic/tags";
+import { guardLintDeletes } from "../logic/lint";
 import { confirmAction } from "../../../core/ui/confirm-modal";
 import { runWikiTask } from "./task";
 
@@ -33,6 +34,7 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
   // 取消文案要带上已清理 / 改名的数量，所以放在任务闭包外
   let cleanedPaths: string[] = [];
   let renamedPaths: { from: string; to: string }[] = [];
+  let linkFixedPaths: string[] = [];
   return runWikiTask(host, {
     session,
     busyNotice: "正在处理 Wiki 任务，可点击停止按钮中断",
@@ -58,6 +60,7 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
       // 文件名含 # 等字符会被 wikilink 当标题分隔符：先改名并同步改写链接，再体检
       const normalized = await host.wiki.fixUnsafePagePaths(cleaned.pages);
       renamedPaths = normalized.renames;
+      linkFixedPaths = normalized.linkFixes;
       const { issues, report, pages } = await host.wiki.lint(normalized.pages);
       host.assertActive();
 
@@ -172,16 +175,7 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
       }
 
       // 同一页既更新又删除时以更新为准：删除是不可逆的，宁可少删
-      const deletePaths = [...deleted].filter((path) => !applied.has(path));
-      const summary = summaries.join("\n\n");
-
-      if (deletePaths.length > 0 && !(await confirmLintDelete(host, deletePaths))) {
-        progress.content = `${summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
-        return;
-      }
-      // 确认框期间也可能被停止：不要再写任何文件
-      host.assertActive();
-
+      let deletePaths = [...deleted].filter((path) => !applied.has(path));
       const beforeByPath = new Map(pages.map((page) => [page.path, page.content]));
       // author 等属性里的 [[wiki 链接]] 会生成关系图谱孤立节点：
       // 这是确定性修复，不依赖 AI 是否返回了该页
@@ -208,6 +202,33 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
           tags: page?.tags ?? [],
         });
       }
+
+      // 安全闸：改写批次失败 / 截断时，仍有页面指向的待删页不删，避免留下断链
+      if (deletePaths.length > 0) {
+        const appliedByPath = new Map(appliedPages.map((page) => [page.path, page.content]));
+        const finalPages = pages.map((page) => ({
+          path: page.path,
+          content: appliedByPath.get(page.path) ?? page.content,
+        }));
+        const guarded = guardLintDeletes(deletePaths, finalPages);
+        if (guarded.blocked.length > 0) {
+          summaries.push(
+            `以下 ${guarded.blocked.length} 个页面仍有其他页面链接指向，本次跳过删除（先修好断链或重试改写）：\n${guarded.blocked
+              .map((path) => `- \`${path}\``)
+              .join("\n")}`,
+          );
+        }
+        deletePaths = guarded.keep;
+      }
+
+      const summary = summaries.join("\n\n");
+
+      if (deletePaths.length > 0 && !(await confirmLintDelete(host, deletePaths))) {
+        progress.content = `${summary || "全局体检完成。"}\n\n已取消应用，未修改任何文件。`;
+        return;
+      }
+      // 确认框期间也可能被停止：不要再写任何文件
+      host.assertActive();
 
       const changes = appliedPages.map((page) =>
         changeOf(page.path, beforeByPath.get(page.path) ?? "", page.content),
@@ -245,6 +266,14 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
         if (renamedPaths.length > 8) lines.push(`- …等 ${renamedPaths.length} 个`);
         lines.push("");
       }
+      if (linkFixedPaths.length > 0) {
+        lines.push(
+          `已修正 ${linkFixedPaths.length} 个页面里历史遗留的 # 文件名链接（# → Sharp，目标页已存在）：`,
+        );
+        lines.push(...linkFixedPaths.slice(0, 8).map((path) => `- \`${path}\``));
+        if (linkFixedPaths.length > 8) lines.push(`- …等 ${linkFixedPaths.length} 个`);
+        lines.push("");
+      }
       if (cleanedPaths.length > 0) {
         lines.push(
           `已清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接（关系图谱不再出现孤立作者节点）：`,
@@ -278,6 +307,7 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
     cancelled: () => {
       const fixes: string[] = [];
       if (renamedPaths.length > 0) fixes.push(`规范 ${renamedPaths.length} 个含特殊字符的文件名`);
+      if (linkFixedPaths.length > 0) fixes.push(`修正 ${linkFixedPaths.length} 个页面里的 # 文件名链接`);
       if (cleanedPaths.length > 0) {
         fixes.push(`清理 ${cleanedPaths.length} 个文件里 author 等属性的 wiki 链接`);
       }

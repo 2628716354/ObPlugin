@@ -5,7 +5,9 @@
  */
 import { maskCode } from "../../../core/markdown";
 import {
+  fixLegacySharpLinkTarget,
   hasUnsafeWikiPathChars,
+  linkLookupKeys,
   normalizeVaultPath,
   sanitizeWikiPathSegment,
 } from "./paths";
@@ -56,23 +58,23 @@ function hasBodyContent(body: string): boolean {
   });
 }
 
-function linkTargets(masked: string): string[] {
-  const targets: string[] = [];
+interface LinkTarget {
+  /** `|` 之前的完整目标（保留 `#`，旧文件名链接靠它识别） */
+  raw: string;
+  /** Obsidian 实际解析的页面部分：`#` 之前 */
+  pagePart: string;
+}
+
+function linkTargets(masked: string): LinkTarget[] {
+  const targets: LinkTarget[] = [];
   LINK_PATTERN.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = LINK_PATTERN.exec(masked)) !== null) {
-    const raw = match[1].split("|")[0];
-    const target = raw.split("#")[0].trim();
-    if (target) targets.push(target);
+    const raw = match[1].split("|")[0].trim();
+    const pagePart = raw.split("#")[0].trim();
+    if (raw) targets.push({ raw, pagePart });
   }
   return targets;
-}
-
-function candidateKeys(path: string): string[] {
-  const normalized = normalizeVaultPath(path).toLowerCase();
-  const withoutExt = normalized.replace(/\.md$/, "");
-  const base = withoutExt.split("/").pop() ?? withoutExt;
-  return [normalized, withoutExt, base];
 }
 
 /** 按 Unicode 码点取相邻字符（emoji 是代理对，按 UTF-16 码元取会拿错） */
@@ -229,7 +231,7 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
   const pathByKey = new Map<string, string>();
   for (const page of pages) {
     const normalized = normalizeVaultPath(page.path);
-    for (const key of candidateKeys(page.path)) {
+    for (const key of linkLookupKeys(page.path)) {
       lookup.add(key);
       if (!pathByKey.has(key)) pathByKey.set(key, normalized);
     }
@@ -242,6 +244,10 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
     const parsed = parseFrontmatterTags(page.content);
     return { path, content: page.content, parsed, masked: maskCode(parsed.body) };
   });
+  // 只有标题 / 全空的占位页：链接落到它上面的标题锚点不算有效链接
+  const emptyPaths = new Set(
+    info.filter((item) => !hasBodyContent(item.parsed.body)).map((item) => item.path),
+  );
 
   for (const { path, content, parsed, masked } of info) {
     const body = parsed.body;
@@ -295,16 +301,34 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
       });
     }
 
-    for (const target of linkTargets(masked)) {
+    for (const link of linkTargets(masked)) {
+      const { raw, pagePart } = link;
       // 附件/图片链接不参与页面断链检查
-      if (FILE_EXTENSION.test(target) && !target.toLowerCase().endsWith(".md")) continue;
-      const key = normalizeVaultPath(target).toLowerCase().replace(/\.md$/, "");
-      if (!lookup.has(key)) {
-        issues.push({ kind: "broken-link", path, detail: `链接目标不存在：[[${target}]]` });
+      if (FILE_EXTENSION.test(pagePart) && !pagePart.toLowerCase().endsWith(".md")) continue;
+      const key = normalizeVaultPath(pagePart).toLowerCase().replace(/\.md$/, "");
+      const resolved = lookup.has(key) ? pathByKey.get(key) : undefined;
+      if (!resolved) {
+        let detail = `链接目标不存在：[[${raw}]]`;
+        if (raw.includes("#")) {
+          const hint = fixLegacySharpLinkTarget(raw, lookup);
+          detail += hint
+            ? `（文件名里的 # 会被当成标题分隔符，应改为 [[${hint}]]）`
+            : "（# 会被当成标题分隔符；若 # 本属于文件名，请改名或在链接里把 # 改成 Sharp）";
+        }
+        issues.push({ kind: "broken-link", path, detail });
         continue;
       }
-      const resolved = pathByKey.get(key);
-      if (resolved && resolved !== path) inbound.add(resolved);
+      // `[[C#笔记]]` 会被 Obsidian 当成 C 页的「笔记」标题；C 若只是点断链自动建的空占位页，
+      // 不能当成有效链接，否则会掩盖遗留的 # 断链
+      if (raw.includes("#") && emptyPaths.has(resolved)) {
+        issues.push({
+          kind: "broken-link",
+          path,
+          detail: `链接目标不存在：[[${raw}]]（# 之后被当成标题，而目标页 ${resolved} 没有正文）`,
+        });
+        continue;
+      }
+      if (resolved !== path) inbound.add(resolved);
     }
 
     issues.push(...cjkBoldIssues(masked, path));
@@ -336,6 +360,61 @@ export function lintWiki(pages: LintPage[]): LintIssue[] {
   }
 
   return issues;
+}
+
+/**
+ * 删除前的安全闸：还有页面（正文或属性）指向待删除页面时，跳过删除并返回 blocked。
+ * 防止 AI 改写批次失败 / 输出被截断时「页面删了、指向它的链接还在」，留下永久断链。
+ */
+export function guardLintDeletes(
+  deletePaths: readonly string[],
+  pages: readonly LintPage[],
+): { keep: string[]; blocked: string[] } {
+  if (deletePaths.length === 0) return { keep: [], blocked: [] };
+  const deleteSet = new Set(deletePaths.map((path) => normalizeVaultPath(path)));
+  const keyToDelete = new Map<string, Set<string>>();
+  for (const path of deletePaths) {
+    const full = normalizeVaultPath(path);
+    for (const key of linkLookupKeys(full)) {
+      const set = keyToDelete.get(key) ?? new Set<string>();
+      set.add(full);
+      keyToDelete.set(key, set);
+    }
+  }
+
+  const referenced = new Set<string>();
+  const mark = (value: string): void => {
+    const normalized = normalizeVaultPath(value);
+    if (!normalized) return;
+    for (const key of linkLookupKeys(normalized)) {
+      for (const path of keyToDelete.get(key) ?? []) referenced.add(path);
+    }
+  };
+
+  for (const page of pages) {
+    if (deleteSet.has(normalizeVaultPath(page.path))) continue;
+    const parsed = parseFrontmatterTags(page.content);
+    const masked = maskCode(parsed.body);
+    for (const link of linkTargets(masked)) {
+      mark(link.raw);
+      mark(link.pagePart);
+      // 遗留 `#` 文件名链接即使目标已改成干净名，也仍指向被删页面
+      mark(link.raw.replace(/#/g, "Sharp"));
+    }
+    for (const link of findFrontmatterLinks(page.content)) {
+      mark(link.target);
+      const rawInner = link.raw.replace(/^!?\[\[|\]\]$/g, "");
+      mark(rawInner);
+    }
+  }
+
+  const blocked: string[] = [];
+  const keep: string[] = [];
+  for (const path of deletePaths) {
+    if (referenced.has(normalizeVaultPath(path))) blocked.push(path);
+    else keep.push(path);
+  }
+  return { keep, blocked };
 }
 
 export function formatLintReport(issues: LintIssue[]): string {
