@@ -452,6 +452,14 @@ export async function runExploreGrillEvaluate(
           ? updateExploreMastery(message.explore.mastery, evaluation, answers, at)
           : message.explore.mastery;
         let display = evaluation.recognized ? evaluation.feedback : rawFeedback.trim();
+        const variants = evaluation.recognized ? evaluation.variants : [];
+        if (variants.length > 0) {
+          const variantBlock = [
+            "**错题变式（换角度再考一遍）**",
+            ...variants.map((question, index) => `${index + 1}. ${question}`),
+          ].join("\n");
+          display = display ? `${display}\n\n${variantBlock}` : variantBlock;
+        }
         if (nextMastery) {
           const summary = formatMasterySummary(nextMastery);
           display = display ? `${display}\n\n${summary}` : summary;
@@ -469,8 +477,9 @@ export async function runExploreGrillEvaluate(
           answers,
           ai: display,
         });
-        // 提交并拿到点评后才清掉待答题组；中途失败可凭保留的题目与草稿重试
-        message.explore.pendingGrill = undefined;
+        // 提交并拿到点评后才清掉待答题组；有错题变式时留作下一轮重练（中途失败还可重试）
+        message.explore.pendingGrill =
+          variants.length > 0 ? { at, questions: variants, answers: [] } : undefined;
       }
       void host.saveSessions();
     } finally {

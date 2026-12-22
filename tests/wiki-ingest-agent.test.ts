@@ -63,6 +63,14 @@ describe("Agent 直写提示词", () => {
     expect(prompt).toContain("Vault 根目录");
     expect(prompt).toContain("wiki/");
   });
+
+  it("要求代理补反向链接、标注矛盾并遵守建页粒度", () => {
+    const prompt = buildAgentIngestPrompt(base);
+    expect(prompt).toContain("回补指向新页面");
+    expect(prompt).toContain("> [!contradiction]");
+    expect(prompt).toContain("建页粒度");
+    expect(prompt).toContain("删掉这一页会丢什么");
+  });
 });
 
 describe("ingest 快照路径", () => {

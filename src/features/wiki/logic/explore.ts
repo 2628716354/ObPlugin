@@ -376,6 +376,7 @@ export function buildGrillEvaluatePrompt(
     "- 方向对但漏掉关键一环判「有遗漏」；答错核心概念、空白或答非所问判「未掌握」；",
     "- 不要奉承，不要替读者补全他没说出的理解，也不要把标准答案整段抄出来；",
     "- 每题先用一句话指出具体遗漏、误解或答对之处，再给一个更窄的追问（只问一个问题，不附答案）；答对时可以反问「如果……还成立吗？」施压；",
+    "- 错题变式：对判为「有遗漏」或「未掌握」的题，在逐题点评之后附变式题——考同一个考点但换角度（换问法、换场景或反向提问），不照搬原题、不附答案，用于下一轮重练；",
     "- 最后用不超过 30 字给出下一步建议。",
   ];
   if (mastery) {
@@ -399,8 +400,10 @@ export function buildGrillEvaluatePrompt(
     "",
     "输出格式（严格按此，最多 3 条，按题号）：",
     "1. 通过｜有遗漏｜未掌握：<具体点评>",
+    "变式题：<考同一个考点、换角度或换场景的新题，不照搬原题、不附答案>",
     "【掌握度】通过=<通过题数> 总数=<总题数> 已掌握=<要点；要点> 待复测=<盲点；盲点>",
     "（「已掌握」「待复测」用分号分隔、各不超过 5 条；没有写「无」）",
+    "（变式题只给本轮「有遗漏」或「未掌握」的题，每题最多 1 道、整轮最多 2 道，每行以 `变式题：` 开头；全部通过就不写变式题）",
   );
   return lines.join("\n");
 }
@@ -441,6 +444,8 @@ export interface GrillEvaluation {
   blindspots?: string[];
   /** 是否给出了可用的判级信号（判词行或【掌握度】块） */
   recognized: boolean;
+  /** 错题变式题（从点评里抽出，最多 3 道，不含答案） */
+  variants: string[];
 }
 
 const VERDICT_BY_LABEL: Record<string, GrillVerdict> = {
@@ -486,11 +491,23 @@ function parseCount(value: string | undefined): number | undefined {
 export function parseGrillEvaluation(raw: string, qa: ExploreQA[]): GrillEvaluation {
   const feedbackLines: string[] = [];
   const verdicts: GrillVerdict[] = [];
+  const variants: string[] = [];
   let blockBody: string | null = null;
   for (const line of raw.split(/\r?\n/)) {
     const block = line.match(/^\s*【\s*掌握(?:度|情况)\s*】\s*(.*)$/);
     if (block) {
       blockBody = block[1] ?? "";
+      continue;
+    }
+    // 变式题单独收集，不留在点评正文里（下一轮 grill 先作答）
+    const variant = line.match(
+      /^\s*(?:[-*•]\s*)?(?:\*\*)?\s*(?:错题)?变式题?\s*(?:\*\*)?\s*[：:]\s*(?:\*\*)?\s*(.+?)\s*$/,
+    );
+    if (variant) {
+      const question = variant[1].replace(/\*\*$/g, "").trim();
+      if (question && variants.length < MAX_EXPLORE_QUESTIONS && !variants.includes(question)) {
+        variants.push(question);
+      }
       continue;
     }
     feedbackLines.push(line);
@@ -554,6 +571,7 @@ export function parseGrillEvaluation(raw: string, qa: ExploreQA[]): GrillEvaluat
     covered: blockCovered ?? [],
     ...(blindspots !== undefined ? { blindspots } : {}),
     recognized: blockBody !== null || verdicts.length > 0,
+    variants,
   };
 }
 

@@ -108,4 +108,12 @@ describe("直连 ingest 提示词", () => {
     expect(prompt).toContain("第 2/4 段");
     expect(prompt).toContain("最多 2 个页面");
   });
+
+  it("补反向链接、矛盾标注与建页粒度规则", () => {
+    const prompt = buildIngestPrompt("raw/笔记.md", "笔记正文", options);
+    expect(prompt).toContain("回补指向新页面");
+    expect(prompt).toContain("> [!contradiction]");
+    expect(prompt).toContain("建页粒度");
+    expect(prompt).toContain("删掉这一页会丢什么");
+  });
 });

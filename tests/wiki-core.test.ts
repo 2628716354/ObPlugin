@@ -5,7 +5,7 @@ import { appendLogContent, formatLogEntry, LOG_HEADER } from "../src/features/wi
 import { formatLintReport, lintWiki } from "../src/features/wiki/logic/lint";
 import { parseIngestResponse, validateIngestPages } from "../src/features/wiki/logic/ingest";
 import { legacyArchivePath } from "../src/features/wiki/logic/paths";
-import { selectQueryContext } from "../src/features/wiki/logic/query";
+import { buildQueryPrompt, selectQueryContext } from "../src/features/wiki/logic/query";
 import { renderTodo, syncTodo } from "../src/features/wiki/logic/todo";
 
 class MemoryIO implements WikiIO {
@@ -168,6 +168,53 @@ describe("Wiki 体检", () => {
     expect(issues).toEqual([]);
     expect(formatLintReport(issues)).toContain("通过");
   });
+
+  it("报告孤儿页：没有任何其他页面链接到它（自己和代码块里的链接不算）", () => {
+    const issues = lintWiki([
+      { path: "LLM Wiki/wiki/a.md", content: "# A\n[[b]]" },
+      { path: "LLM Wiki/wiki/b.md", content: "# B\n[[LLM Wiki/wiki/a|A]]\n[[d]]" },
+      { path: "LLM Wiki/wiki/c.md", content: "# C\n普通正文" },
+      { path: "LLM Wiki/wiki/d.md", content: "# D\n```\n[[c]]\n```\n[[a]]" },
+    ]);
+    const orphans = issues.filter((issue) => issue.kind === "orphan-page");
+    expect(orphans.map((issue) => issue.path)).toEqual(["LLM Wiki/wiki/c.md"]);
+    expect(orphans[0].detail).toContain("没有其他页面链接到它");
+  });
+
+  it("报告中文加粗失效（CommonMark flanking），正确的写法与代码里的 ** 不报", () => {
+    const bad = lintWiki([
+      {
+        path: "LLM Wiki/wiki/a.md",
+        content: "# A\n这个**生态位（萝卜坑）**的分配很重要",
+      },
+    ]);
+    const bold = bad.filter((issue) => issue.kind === "cjk-bold");
+    expect(bold).toHaveLength(1);
+    expect(bold[0].detail).toContain("第 2 行");
+    expect(bold[0].detail).toContain("闭合 ** 后补半角空格");
+
+    const both = lintWiki([
+      { path: "LLM Wiki/wiki/b.md", content: "# B\n甲**「重点」**乙" },
+    ]);
+    expect(both.find((issue) => issue.kind === "cjk-bold")?.detail).toContain("两侧 ** 都紧贴标点");
+
+    const ok = lintWiki([
+      {
+        path: "LLM Wiki/wiki/c.md",
+        content: [
+          "# C",
+          "",
+          "**生态位（萝卜坑）** 的分配很重要",
+          "**重点** 和 **👍 赞** 都没问题",
+          "行内代码 `**生态位（萝卜坑）**的分配` 不算",
+          "```md",
+          "**生态位（萝卜坑）**的分配",
+          "```",
+        ].join("\n"),
+      },
+    ]);
+    expect(ok.filter((issue) => issue.kind === "cjk-bold")).toEqual([]);
+  });
 });
 
 describe("Wiki 检索", () => {
@@ -194,6 +241,20 @@ describe("Wiki 检索", () => {
       1000,
     );
     expect(result.truncated).toBe(true);
+  });
+
+  it("提问提示词要求 wikilink 标注来源，归档只提建议等确认", () => {
+    const prompt = buildQueryPrompt(
+      "苹果有什么营养？",
+      "## [[LLM Wiki/wiki/a|苹果]]\n\n苹果含维生素。",
+    );
+    expect(prompt).toContain("只依据");
+    expect(prompt).toContain("[[页面相对路径|页面标题]]");
+    expect(prompt).toContain("来源：");
+    expect(prompt).toContain("建议归档");
+    expect(prompt).toContain("用户确认前");
+    expect(prompt).toContain("问题：苹果有什么营养？");
+    expect(prompt).toContain("[[LLM Wiki/wiki/a|苹果]]");
   });
 });
 

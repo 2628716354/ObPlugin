@@ -325,6 +325,31 @@ describe("/explore 掌握档案与严格判级", () => {
     expect(garbage.feedback).toBe("请先配置 API Key");
   });
 
+  it("错题变式题：提示词要求换角度不照搬，解析时抽出且不留在点评正文", () => {
+    const prompt = buildGrillEvaluatePrompt("潮汐", "月球引力。", qa);
+    expect(prompt).toContain("变式题：");
+    expect(prompt).toContain("不照搬原题");
+    expect(prompt).toContain("换角度");
+
+    const raw = [
+      "1. 通过：答出了地轴倾斜。",
+      "2. 有遗漏：只说了引力，没讲清两侧隆起。",
+      "变式题：如果月球质量翻倍，潮汐幅度会怎样变化？",
+      "**变式题**：换个场景，为什么背对月球的海水也会隆起？",
+      "3. 未掌握：没有说明能量耗散。",
+      "【掌握度】通过=1 总数=3 已掌握=无 待复测=海水两侧隆起；能量耗散",
+    ].join("\n");
+    const parsed = parseGrillEvaluation(raw, qa);
+    expect(parsed.variants).toEqual([
+      "如果月球质量翻倍，潮汐幅度会怎样变化？",
+      "换个场景，为什么背对月球的海水也会隆起？",
+    ]);
+    expect(parsed.verdicts).toEqual(["pass", "partial", "fail"]);
+    expect(parsed.feedback).not.toContain("变式题");
+    expect(parsed.feedback).toContain("有遗漏");
+    expect(parsed.feedback).not.toContain("【掌握度】");
+  });
+
   it("等级只在全对时升到 4，连续全对才升 5，空白不改变等级", () => {
     expect(deriveMasteryLevel(3, 3, 3, 0)).toBe(4);
     expect(deriveMasteryLevel(3, 3, 3, 4)).toBe(5);
@@ -347,6 +372,7 @@ describe("/explore 掌握档案与严格判级", () => {
         covered: ["地轴倾斜"],
         blindspots: ["海水两侧隆起"],
         recognized: true,
+        variants: [],
       },
       ["地轴倾斜", "引力", "潮汐"],
       AT,
@@ -371,6 +397,7 @@ describe("/explore 掌握档案与严格判级", () => {
         verdicts: [],
         covered: ["新要点", "地轴倾斜"],
         recognized: true,
+        variants: [],
       },
       ["a", "b", "c"],
       AT + 1,
@@ -389,6 +416,7 @@ describe("/explore 掌握档案与严格判级", () => {
         covered: [],
         blindspots: [],
         recognized: true,
+        variants: [],
       },
       ["a", "b", "c"],
       AT,
@@ -404,6 +432,7 @@ describe("/explore 掌握档案与严格判级", () => {
         verdicts: ["pass", "pass", "pass"],
         covered: [],
         recognized: true,
+        variants: [],
       },
       ["a", "b", "c"],
       AT + 1,

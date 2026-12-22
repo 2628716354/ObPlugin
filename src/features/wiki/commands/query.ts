@@ -6,7 +6,7 @@ import {
   errorMessage,
 } from "../ui/chat-utils";
 import type { ChatSession } from "../llm/sessions";
-import { selectQueryContext } from "../logic/query";
+import { buildQueryPrompt, selectQueryContext } from "../logic/query";
 
 import type { LlmChatView } from "../ui/llm-chat-view";
 
@@ -35,13 +35,7 @@ export async function runQuery(host: LlmChatView, session: ChatSession, question
         question,
         budget,
       );
-      const prompt = [
-        "请只依据下面提供的 Wiki 内容回答问题；资料不足时明确说明缺少哪些信息。",
-        "",
-        selection.text,
-        "",
-        `问题：${question}`,
-      ].join("\n");
+      const prompt = buildQueryPrompt(question, selection.text);
       await host.runScoped(session, prompt);
       await host.wiki.appendLog("query", question);
     } catch (error) {

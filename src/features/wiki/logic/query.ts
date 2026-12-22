@@ -22,6 +22,20 @@ export interface QuerySelection {
 
 const MIN_DOC_CHARS = 600;
 
+/** /query 提问提示词：强制用 [[wikilink]] 标注来源，归档只提建议等确认 */
+export function buildQueryPrompt(question: string, contextText: string): string {
+  return [
+    "请只依据下面提供的 Wiki 内容回答问题；资料不足时明确说明缺少哪些信息，不要编造。",
+    "引用某页的观点或事实时，沿用下面各节标题里的 [[页面相对路径|页面标题]] 形式标注来源，不要写纯文本路径或 [文字](路径)。",
+    "回答末尾另起一段「来源：」，列出本次实际引用的 Wiki 页面链接；只列真的用到的页面。",
+    "如果这次回答有归档价值（跨多个来源综合、概念对比、深入探讨或新结论），在最后加一行「建议归档：<一句话主题>」并询问是否整理进 Wiki；只提建议，用户确认前不要声称已写入。简单事实查询不必提。",
+    "",
+    contextText,
+    "",
+    `问题：${question}`,
+  ].join("\n");
+}
+
 /** 拆词：非字母数字分隔；CJK 长词额外补充二元组，提升中文命中率 */
 export function queryTerms(query: string): string[] {
   const terms = new Set<string>();

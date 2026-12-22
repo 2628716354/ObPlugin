@@ -220,7 +220,9 @@ export function runLint(host: LlmChatView, session: ChatSession): Promise<void> 
 
       const lines = [summary || "全局体检完成。", ""];
       lines.push(
-        issues.length > 0 ? report : "本地检查未发现断链、空页、缺标题、属性链接等问题。",
+        issues.length > 0
+          ? report
+          : "本地检查未发现断链、空页、缺标题、重复标题、标签、属性链接、孤儿页或加粗失效问题。",
         "",
       );
       if (roundsUsed > 1) {
