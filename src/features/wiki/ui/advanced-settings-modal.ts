@@ -62,7 +62,7 @@ export class AdvancedSettingsModal extends Modal {
     temperature.min = "0";
     temperature.max = "2";
 
-    const maxTokens = addInput(root, "最大回复 token", String(llm.maxTokens), "4096", "number");
+    const maxTokens = addInput(root, "最大回复 token", String(llm.maxTokens), "16384", "number");
     maxTokens.min = "1";
 
     const budget = addInput(root, "上下文预算（token）", String(llm.contextTokenBudget), "1000000", "number");

@@ -996,8 +996,8 @@ export class LlmChatView extends ItemView implements LlmChatHost {
           apiKey: api.key,
           baseUrl: api.api.baseUrl.trim(),
           temperature: 0.3,
-          // 批量任务可显式放宽；普通对话仍沿用原来的 4096 上限
-          maxTokens: maxTokens ?? Math.min(llm.maxTokens, 4096),
+          // 内部任务（归档 / ingest / 体检）与对话共用同一个 maxTokens，默认 16384
+          maxTokens: maxTokens ?? llm.maxTokens,
           signal,
         })) {
           if (event.type === "text") {

@@ -254,6 +254,14 @@ export function buildLintRewritePrompt(input: {
   ].join("\n");
 }
 
+/**
+ * 改写批次会要求模型输出整页 JSON，按 maxTokens 换算一个保守的输出字符预算：
+ * 中文 JSON 约 2 字符/token，乘 1.4 留冗余，避免一次塞太多页导致响应被截断。
+ */
+export function rewriteOutputBudgetChars(maxTokens: number): number {
+  return Math.max(4_000, Math.floor(Math.max(1, maxTokens) * 1.4));
+}
+
 /** 把待改写页面按字符预算分批；每批至少一页，避免超大页被切成无法改写的碎片 */
 export function planRewriteBatches(
   pages: LintPageDigest[],

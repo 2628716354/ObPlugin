@@ -57,7 +57,7 @@ import {
 export type ConflictMode = "overwrite" | "rename";
 
 /** 结构版本；结构变更时 +1，并在 normalizeSettings 里补迁移分支 */
-export const SETTINGS_SCHEMA_VERSION = 35;
+export const SETTINGS_SCHEMA_VERSION = 36;
 
 export interface ExportModuleSettings {
   /** 默认导出目录（Vault 内相对路径或桌面端绝对路径），留空表示每次弹系统另存为 */
@@ -317,7 +317,7 @@ export const DEFAULT_SETTINGS: ObPluginSettings = {
       model: PROVIDER_DEFAULTS.anthropic.model,
     },
     temperature: 0.7,
-    maxTokens: 4096,
+    maxTokens: 16384,
     contextTokenBudget: 1000000,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,
     acp: {
@@ -491,6 +491,17 @@ function migratedContextBudget(schemaVersion: unknown, value: unknown): unknown 
 }
 
 /**
+ * 最大回复 token：schema 36 把旧默认 4096 提高到 16384（长页改写 / ingest 输出
+ * JSON 常被 4096~8192 截断）。老配置里仍是旧默认 4096 的自动跟进，自定义值保留。
+ */
+function migratedMaxTokens(schemaVersion: unknown, value: unknown): unknown {
+  if (number(schemaVersion, 0) < 36 && number(value, -1) === 4096) {
+    return DEFAULT_SETTINGS.llm.maxTokens;
+  }
+  return value;
+}
+
+/**
  * 把磁盘数据规整成当前设置结构：深合并默认值 + 字段类型校验 + 旧版迁移。
  * 无论 data.json 损坏、缺字段还是旧结构，返回值都是完整可用的 ObPluginSettings。
  */
@@ -564,7 +575,7 @@ export function normalizeSettings(raw: unknown): ObPluginSettings {
         min: 0,
         max: 2,
       }),
-      maxTokens: clampNumber(llm.maxTokens, {
+      maxTokens: clampNumber(migratedMaxTokens(data.schemaVersion, llm.maxTokens), {
         fallback: DEFAULT_SETTINGS.llm.maxTokens,
         min: 1,
         max: 131072,

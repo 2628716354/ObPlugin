@@ -5,6 +5,7 @@ import {
   parseLintOutline,
   parseLintPlan,
   planRewriteBatches,
+  rewriteOutputBudgetChars,
 } from "../src/features/wiki/logic/lint-agent";
 
 const page = {
@@ -122,6 +123,13 @@ describe("Wiki 全局体检 · 阶段二（改写）", () => {
     const batches = planRewriteBatches(pages, 7000, 12_000);
     expect(batches.map((batch) => batch.length)).toEqual([2, 1]);
     expect(planRewriteBatches([pages[0]], 100, 12_000)).toHaveLength(1);
+  });
+
+  it("改写输出预算随 maxTokens 放大并设下限", () => {
+    // 8192 token ≈ 11468 字符；16384 ≈ 22937 字符；极低配置仍有 4000 字符下限
+    expect(rewriteOutputBudgetChars(8192)).toBe(11468);
+    expect(rewriteOutputBudgetChars(16384)).toBe(22937);
+    expect(rewriteOutputBudgetChars(100)).toBe(4000);
   });
 });
 

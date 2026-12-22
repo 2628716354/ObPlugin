@@ -21,6 +21,8 @@ import {
   parseLintOutline,
   parseLintPlan,
   planRewriteBatches,
+  rewriteOutputBudgetChars,
+  type LintPageDigest,
   type LintPlanPage,
 } from "../logic/lint-agent";
 import { removeFrontmatterKeys } from "../logic/tags";
@@ -123,7 +125,9 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
       const targets = outline.rewrite
         .map((path) => byPath.get(path))
         .filter((page): page is (typeof pages)[number] => Boolean(page));
-      const allBatches = planRewriteBatches(targets.map(digestOf), budgetChars);
+      // 批次同时受输入预算与输出预算约束：输出超限会被 maxTokens 截断成非法 JSON
+      const rewriteBudgetChars = Math.min(budgetChars, rewriteOutputBudgetChars(maxTokens));
+      const allBatches = planRewriteBatches(targets.map(digestOf), rewriteBudgetChars);
       // 避免「要改的页太多」时无限调用：超出的批次明确告诉用户，而不是静默丢掉
       const MAX_BATCHES = 6;
       const batches = allBatches.slice(0, MAX_BATCHES);
@@ -134,23 +138,39 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
         );
       }
 
-      for (let batchIndex = 0; batchIndex < batches.length; batchIndex += 1) {
-        const batch = batches[batchIndex];
-        const allowed = new Set(batch.map((page) => page.path));
+      // 任一批输出被截断 / 非法 JSON 时自动对半拆分重试，而不是整个 lint 白跑
+      const MAX_SPLIT_DEPTH = 4;
+      interface RewriteJob {
+        pages: LintPageDigest[];
+        label: string;
+        depth: number;
+      }
+      const pending: RewriteJob[] = batches.map((pages, index) => ({
+        pages,
+        label: batches.length > 1 ? `第 ${index + 1}/${batches.length} 批` : "改写",
+        depth: 0,
+      }));
+      let rewriteCalls = 0;
+      let splitCount = 0;
+      while (pending.length > 0) {
+        const job = pending.shift();
+        if (!job) break;
+        const allowed = new Set(job.pages.map((page) => page.path));
         host.setPending(
-          batches.length > 1
-            ? `正在改写（第 ${batchIndex + 1}/${batches.length} 批 · ${batch.length} 页）`
-            : `正在改写 ${batch.length} 个页面`,
+          pending.length > 0 || batches.length > 1 || job.pages.length > 1
+            ? `正在改写（${job.label} · ${job.pages.length} 页）`
+            : `正在改写 ${job.pages.length} 个页面`,
         );
         try {
+          rewriteCalls += 1;
           const text = await host.requestText(
             buildLintRewritePrompt({
               root: host.wiki.root(),
               issues,
               maxTags,
-              pages: batch,
-              batch: batchIndex + 1,
-              batches: batches.length,
+              pages: job.pages,
+              batch: 1,
+              batches: 1,
               maxChars: budgetChars,
             }),
             host.currentBackendId(),
@@ -168,10 +188,26 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
           for (const path of plan.delete) deleted.add(path);
         } catch (error) {
           if (isTaskCancelled(error)) throw error;
-          // 某批失败不能吞掉已完成的批次：记一笔，按已有改动应用
-          summaries.push(`第 ${batchIndex + 1} 批改写未完成：${errorMessage(error)}`);
-          break;
+          const truncated =
+            error instanceof Error && error.message.includes("不是合法 JSON");
+          if (truncated && job.pages.length > 1 && job.depth < MAX_SPLIT_DEPTH) {
+            // 输出被截断：折半重试，页数更少 → 返回 JSON 更短
+            splitCount += 1;
+            const mid = Math.ceil(job.pages.length / 2);
+            const left = job.pages.slice(0, mid);
+            const right = job.pages.slice(mid);
+            pending.unshift(
+              { pages: left, label: `${job.label}（拆分 ${left.length} 页）`, depth: job.depth + 1 },
+              { pages: right, label: `${job.label}（拆分 ${right.length} 页）`, depth: job.depth + 1 },
+            );
+            continue;
+          }
+          // 某批失败不能吞掉已完成的批次：记一笔，继续处理剩余批次
+          summaries.push(`${job.label}未完成：${errorMessage(error)}`);
         }
+      }
+      if (splitCount > 0) {
+        summaries.push(`输出过长的改写批次已自动拆分重试 ${splitCount} 次。`);
       }
 
       // 同一页既更新又删除时以更新为准：删除是不可逆的，宁可少删
@@ -250,11 +286,14 @@ export function runLint(host: LlmChatHost, session: ChatSession): Promise<void> 
           : "本地检查未发现断链、空页、缺标题、重复标题、标签、属性链接、孤儿页或加粗失效问题。",
         "",
       );
-      if (roundsUsed > 1) {
-        lines.push(
-          `本次体检共调用模型 ${roundsUsed} 次（1 次出计划 + ${batches.length} 批改写）。`,
-          "",
-        );
+      if (rewriteCalls > 0) {
+        const totalCalls = 1 + rewriteCalls;
+        if (totalCalls > 1) {
+          lines.push(
+            `本次体检共调用模型 ${totalCalls} 次（1 次出计划 + ${rewriteCalls} 次改写）。`,
+            "",
+          );
+        }
       }
       if (renamedPaths.length > 0) {
         lines.push(`已规范 ${renamedPaths.length} 个含 # 等链接特殊字符的文件名（并同步改写 [[链接]]）：`);

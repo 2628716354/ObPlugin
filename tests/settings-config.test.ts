@@ -129,6 +129,23 @@ describe("normalizeSettings", () => {
     expect(current.llm.contextTokenBudget).toBe(32000);
   });
 
+  it("最大回复 token 默认 16384，旧默认 4096 自动提升、自定义值保留", () => {
+    expect(DEFAULT_SETTINGS.llm.maxTokens).toBe(16384);
+    expect(normalizeSettings(null).llm.maxTokens).toBe(16384);
+
+    const legacy = normalizeSettings({ schemaVersion: 35, llm: { maxTokens: 4096 } });
+    expect(legacy.llm.maxTokens).toBe(16384);
+
+    const customOld = normalizeSettings({ schemaVersion: 35, llm: { maxTokens: 8192 } });
+    expect(customOld.llm.maxTokens).toBe(8192);
+
+    const current = normalizeSettings({
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+      llm: { maxTokens: 4096 },
+    });
+    expect(current.llm.maxTokens).toBe(4096);
+  });
+
   it("llm 字段类型非法时逐项回落", () => {
     const settings = normalizeSettings({
       llm: {
