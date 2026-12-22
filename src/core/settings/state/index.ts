@@ -75,6 +75,8 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
       });
       this.refreshRuntimes();
       this.refreshConverters();
+      // 分片里的异步状态要写回合并后的 Alpine 对象，不能改分片自己的副本
+      void this.refreshZipImportAttachmentFolder();
     },
   };
 }
