@@ -1,6 +1,12 @@
 /**
  * GP复盘二级界面：由命令触发，按数据源表格动态生成录入表单，
- * 把目标 Markdown 当作「候选 / 持有中 / 归档」的数据源，支持编辑与状态搬移。
+ * 把目标 Markdown 当作「候选 / 持有中 / 归档」的数据源。
+ *
+ * 每只股票是一个 `## 股票名称` 小节，每天一条 `### YYYY-MM-DD` 记录：
+ * - 左侧列表按状态分组，点选股票默认进入「今天」的记录表单；
+ * - 右侧下方列出该股票的历史日期，点某一天可回看 / 修订当天字段；
+ * - 保存 = 新增或更新所选日期的记录，不会覆盖其它日期；
+ * - 股票条目可拖到左侧其它状态分组直接搬移（整只股票含全部历史一起搬）。
  */
 import { TFile, type App } from "obsidian";
 import { errorMessage } from "../../core/errors";
@@ -13,13 +19,19 @@ import type { GpReviewModuleSettings } from "../../core/settings/config";
 import {
   GP_STATUSES,
   deleteReviewEntry,
+  deleteReviewRecord,
   ensureReviewTemplate,
+  formatGpDate,
+  isGpDate,
   listReviewEntries,
+  migrateLegacyReviewEntries,
   moveReviewEntry,
   parseGpDataSource,
   renderReviewDocument,
-  upsertReviewEntry,
+  upsertReviewRecord,
   type GpDataSource,
+  type GpEntryView,
+  type GpRecordView,
   type GpReviewDocument,
   type GpStatus,
 } from "./core";
@@ -45,10 +57,14 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
 
     const targetFile = app.vault.getAbstractFileByPath(targetPath);
     let targetContent = "";
+    let targetMtime = Date.now();
     if (targetFile instanceof TFile) {
       targetContent = await app.vault.cachedRead(targetFile);
+      targetMtime = targetFile.stat?.mtime ?? targetMtime;
     } else if (await app.vault.adapter.exists(targetPath)) {
       targetContent = await app.vault.adapter.read(targetPath);
+      const stat = await app.vault.adapter.stat(targetPath);
+      targetMtime = stat?.mtime ?? targetMtime;
     } else {
       await ensureParentFolder(app, targetPath);
       targetContent = renderReviewDocument(ensureReviewTemplate(""));
@@ -56,7 +72,9 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
       new Notice(`已创建复盘文件：${targetPath}`, 3000);
     }
 
-    const doc = ensureReviewTemplate(targetContent);
+    let doc = ensureReviewTemplate(targetContent);
+    // 旧格式（## 下直接写字段）迁移到文件最后修改那天的每日记录
+    doc = migrateLegacyReviewEntries(doc, dataSource.fields, formatGpDate(new Date(targetMtime)));
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
     }
@@ -77,13 +95,16 @@ class GpReviewModal extends Modal {
   private doc: GpReviewDocument;
   private selected: string | null = null;
   private status: GpStatus = "候选";
+  private selectedDate = formatGpDate();
   private listEl!: HTMLElement;
   private formEl!: HTMLElement;
   private nameInput!: HTMLInputElement;
   private statusSelect!: Dropdown;
+  private dateInput!: HTMLInputElement;
   private fieldControls = new Map<string, Dropdown | HTMLTextAreaElement>();
   private dropdowns: Dropdown[] = [];
   private busy = false;
+  private dragName: string | null = null;
 
   constructor(
     app: App,
@@ -110,6 +131,7 @@ class GpReviewModal extends Modal {
 
   onClose(): void {
     this.disposeDropdowns();
+    this.endItemDrag();
     this.contentEl.empty();
   }
 
@@ -122,6 +144,7 @@ class GpReviewModal extends Modal {
   private render(): void {
     // 重绘前先销毁旧下拉：展开层的菜单挂在 body 上，不能随表单节点一起残留
     this.disposeDropdowns();
+    this.endItemDrag();
     this.listEl.empty();
     this.formEl.empty();
     this.renderList();
@@ -141,6 +164,26 @@ class GpReviewModal extends Modal {
     const views = listReviewEntries(this.doc, this.dataSource.fields);
     for (const status of GP_STATUSES) {
       const group = this.listEl.createDiv({ cls: "obplugin-gp-group" });
+      group.dataset.gpStatus = status;
+      group.addEventListener("dragover", (event) => {
+        if (!this.dragName) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+        group.classList.add("is-drop-target");
+      });
+      group.addEventListener("dragleave", (event) => {
+        if (!group.contains(event.relatedTarget as Node | null)) {
+          group.classList.remove("is-drop-target");
+        }
+      });
+      group.addEventListener("drop", (event) => {
+        if (!this.dragName) return;
+        event.preventDefault();
+        const name = this.dragName;
+        this.endItemDrag();
+        void this.changeStatus(status, name);
+      });
+
       const title = group.createDiv({ cls: "obplugin-gp-group-title" });
       title.createSpan({ cls: `obplugin-gp-badge is-${GP_STATUSES.indexOf(status)}`, text: status });
       title.createSpan({
@@ -154,17 +197,48 @@ class GpReviewModal extends Modal {
         continue;
       }
       for (const item of items) {
-        const btn = group.createEl("button", {
+        // 用 div 而不是 button：Chromium 里 button 设 draggable 后原生拖拽起不来
+        const btn = group.createDiv({
           cls: `obplugin-gp-item${item.name === this.selected ? " is-selected" : ""}`,
-          text: item.name,
-          attr: { type: "button" },
+          attr: { role: "button", tabindex: "0", draggable: "true" },
         });
-        btn.addEventListener("click", () => {
+        btn.createSpan({ cls: "obplugin-gp-item-name", text: item.name });
+        if (item.records.length > 0) {
+          btn.createSpan({
+            cls: "obplugin-gp-item-count",
+            text: `${item.records.length} 天`,
+          });
+        }
+        const selectItem = (): void => {
           this.selected = item.name;
           this.status = status;
+          // 选中股票默认回到今天，准备记今天的记录；历史在同一条目下点选
+          this.selectedDate = formatGpDate();
           this.render();
+        };
+        btn.addEventListener("click", selectItem);
+        btn.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          selectItem();
         });
+        btn.addEventListener("dragstart", (event) => {
+          this.dragName = item.name;
+          btn.classList.add("is-dragging");
+          if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", item.name);
+          }
+        });
+        btn.addEventListener("dragend", () => this.endItemDrag());
       }
+    }
+  }
+
+  private endItemDrag(): void {
+    if (this.dragName !== null) this.dragName = null;
+    for (const el of Array.from(this.listEl.querySelectorAll(".is-dragging, .is-drop-target"))) {
+      el.classList.remove("is-dragging", "is-drop-target");
     }
   }
 
@@ -172,7 +246,8 @@ class GpReviewModal extends Modal {
     const views = listReviewEntries(this.doc, this.dataSource.fields);
     const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
     const status = view?.status ?? this.status;
-    const values = view?.fields ?? {};
+    const record = view?.records.find((item) => item.date === this.selectedDate);
+    const values = record?.fields ?? {};
 
     this.formEl.createDiv({
       cls: "obplugin-gp-form-title",
@@ -195,6 +270,20 @@ class GpReviewModal extends Modal {
       void this.changeStatus(value as GpStatus);
     });
 
+    const dateRow = this.formEl.createDiv({ cls: "obplugin-gp-field" });
+    dateRow.createEl("label", { text: "记录日期" });
+    this.dateInput = dateRow.createEl("input", {
+      cls: "obplugin-input obplugin-gp-date",
+      attr: { type: "date" },
+    });
+    this.dateInput.value = this.selectedDate;
+    this.dateInput.addEventListener("change", () => {
+      const nextDate = this.dateInput.value;
+      if (!isGpDate(nextDate) || nextDate === this.selectedDate) return;
+      this.selectedDate = nextDate;
+      this.render();
+    });
+
     for (const field of this.dataSource.fields) {
       const row = this.formEl.createDiv({ cls: "obplugin-gp-field" });
       row.createEl("label", { text: field.label });
@@ -215,6 +304,13 @@ class GpReviewModal extends Modal {
       }
     }
 
+    if (view && !record) {
+      this.formEl.createDiv({
+        cls: "obplugin-gp-hint",
+        text: `${this.selectedDate} 还没有记录，保存后会新增这一天的记录`,
+      });
+    }
+
     const actions = this.formEl.createDiv({ cls: "obplugin-gp-actions" });
     const saveBtn = actions.createEl("button", {
       cls: "obplugin-btn mod-cta",
@@ -222,14 +318,59 @@ class GpReviewModal extends Modal {
       attr: { type: "button" },
     });
     saveBtn.addEventListener("click", () => void this.save());
+    if (view && record) {
+      const deleteDayBtn = actions.createEl("button", {
+        cls: "obplugin-btn",
+        text: "删除该日记录",
+        attr: { type: "button" },
+      });
+      deleteDayBtn.addEventListener("click", () => this.removeRecord(record.date));
+    }
     if (view) {
       const deleteBtn = actions.createEl("button", {
         cls: "obplugin-btn mod-warning",
-        text: "删除",
+        text: "删除股票",
         attr: { type: "button" },
       });
       deleteBtn.addEventListener("click", () => this.remove());
     }
+
+    if (view) this.renderHistory(view);
+  }
+
+  private renderHistory(view: GpEntryView): void {
+    const history = this.formEl.createDiv({ cls: "obplugin-gp-history" });
+    const head = history.createDiv({ cls: "obplugin-gp-history-head" });
+    head.createSpan({ cls: "obplugin-gp-form-title", text: "历史记录" });
+    head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 天` });
+
+    const records = [...view.records].sort((a, b) => b.date.localeCompare(a.date));
+    if (records.length === 0) {
+      history.createDiv({ cls: "obplugin-gp-empty", text: "暂无历史记录" });
+      return;
+    }
+    for (const record of records) {
+      const row = history.createEl("button", {
+        cls: `obplugin-gp-history-item${record.date === this.selectedDate ? " is-selected" : ""}`,
+        attr: { type: "button" },
+      });
+      row.createSpan({ cls: "obplugin-gp-history-date", text: record.date });
+      row.createSpan({
+        cls: "obplugin-gp-history-summary",
+        text: this.recordSummary(record) || "（未填字段）",
+      });
+      row.addEventListener("click", () => {
+        this.selectedDate = record.date;
+        this.render();
+      });
+    }
+  }
+
+  private recordSummary(record: GpRecordView): string {
+    return this.dataSource.fields
+      .map((field) => record.fields[field.label]?.replace(/\s+/g, " ").trim() ?? "")
+      .filter(Boolean)
+      .join(" · ");
   }
 
   /** 统一用插件自研下拉（避免 Electron / Windows 原生 select 展开时闪烁） */
@@ -247,30 +388,36 @@ class GpReviewModal extends Modal {
   private startNew(): void {
     this.selected = null;
     this.status = "候选";
+    this.selectedDate = formatGpDate();
     this.render();
     this.nameInput.focus();
   }
 
-  private async changeStatus(next: GpStatus): Promise<void> {
+  private async changeStatus(next: GpStatus, targetName?: string): Promise<void> {
     if (this.busy) return;
-    if (!this.selected || !GP_STATUSES.includes(next)) {
+    const name = targetName ?? this.selected;
+    if (!name) {
       this.status = next;
       return;
     }
+    if (!GP_STATUSES.includes(next)) return;
     const views = listReviewEntries(this.doc, this.dataSource.fields);
-    const current = views.find((item) => item.name === this.selected);
+    const current = views.find((item) => item.name === name);
     if (!current || current.status === next) return;
     this.busy = true;
     try {
-      const nextDoc = moveReviewEntry(this.doc, this.selected, next);
+      const nextDoc = moveReviewEntry(this.doc, name, next);
       await writeTarget(this.app, this.targetPath, nextDoc);
       this.doc = nextDoc;
+      if (this.selected === name) this.status = next;
       this.render();
-      new Notice(`「${this.selected}」已移到「${next}」`, 2000);
+      new Notice(`「${name}」已移到「${next}」`, 2000);
     } catch (error) {
       new Notice(`状态切换失败：${errorMessage(error)}`, 5000);
-      this.status = current.status ?? "候选";
-      this.statusSelect.setValue(this.status);
+      if (this.selected === name) {
+        this.status = current.status ?? "候选";
+        this.statusSelect?.setValue(this.status);
+      }
     } finally {
       this.busy = false;
     }
@@ -282,6 +429,12 @@ class GpReviewModal extends Modal {
     if (!name) {
       new Notice("请填写股票名称", 3000);
       this.nameInput.focus();
+      return;
+    }
+    const date = this.dateInput.value.trim();
+    if (!isGpDate(date)) {
+      new Notice("请选择有效的记录日期（YYYY-MM-DD）", 3000);
+      this.dateInput.focus();
       return;
     }
     const views = listReviewEntries(this.doc, this.dataSource.fields);
@@ -297,9 +450,10 @@ class GpReviewModal extends Modal {
 
     this.busy = true;
     try {
-      const nextDoc = upsertReviewEntry(this.doc, {
+      const nextDoc = upsertReviewRecord(this.doc, {
         status,
         name,
+        date,
         values,
         fields: this.dataSource.fields,
         previousName: this.selected ?? undefined,
@@ -308,8 +462,9 @@ class GpReviewModal extends Modal {
       this.doc = nextDoc;
       this.selected = name;
       this.status = status;
+      this.selectedDate = date;
       this.render();
-      new Notice(`已保存「${name}」到「${status}」`, 2000);
+      new Notice(`已保存「${name}」${date} 的记录（${status}）`, 2000);
     } catch (error) {
       new Notice(`保存失败：${errorMessage(error)}`, 5000);
     } finally {
@@ -322,7 +477,7 @@ class GpReviewModal extends Modal {
     const name = this.selected;
     confirmAction(this.app, {
       title: "删除股票条目",
-      message: `确定从「${this.targetPath}」删除「${name}」的小节吗？`,
+      message: `确定从「${this.targetPath}」删除「${name}」的全部记录吗？`,
       cta: "删除",
       onConfirm: () => {
         const nextDoc = deleteReviewEntry(this.doc, name);
@@ -330,8 +485,30 @@ class GpReviewModal extends Modal {
           .then(() => {
             this.doc = nextDoc;
             this.selected = null;
+            this.selectedDate = formatGpDate();
             this.render();
             new Notice(`已删除「${name}」`, 2000);
+          })
+          .catch((error) => new Notice(`删除失败：${errorMessage(error)}`, 5000));
+      },
+    });
+  }
+
+  private removeRecord(date: string): void {
+    if (!this.selected || this.busy) return;
+    const name = this.selected;
+    confirmAction(this.app, {
+      title: "删除该日记录",
+      message: `确定删除「${name}」在 ${date} 的记录吗？其它日期不受影响。`,
+      cta: "删除",
+      onConfirm: () => {
+        const nextDoc = deleteReviewRecord(this.doc, name, date);
+        void writeTarget(this.app, this.targetPath, nextDoc)
+          .then(() => {
+            this.doc = nextDoc;
+            this.selectedDate = formatGpDate();
+            this.render();
+            new Notice(`已删除「${name}」${date} 的记录`, 2000);
           })
           .catch((error) => new Notice(`删除失败：${errorMessage(error)}`, 5000));
       },

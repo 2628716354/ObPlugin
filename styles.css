@@ -889,6 +889,13 @@ body.obplugin-modal-open {
   align-items: center;
   gap: var(--size-4-2);
   padding: var(--size-4-4) var(--size-4-4) var(--size-4-2);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.obplugin-modal.is-dragging .obplugin-modal-header {
+  cursor: grabbing;
 }
 
 .obplugin-modal-header.is-hidden {
@@ -6051,10 +6058,17 @@ body.tp-resizing {
   display: flex;
   flex-direction: column;
   gap: var(--size-2-1);
+  min-height: 44px;
   padding: var(--size-4-2);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   background-color: var(--background-secondary);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.obplugin-gp-group.is-drop-target {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-modifier-active-hover);
 }
 
 .obplugin-gp-group-title {
@@ -6094,7 +6108,9 @@ body.tp-resizing {
 }
 
 .obplugin-gp-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
   width: 100%;
   padding: var(--size-2-2) var(--size-4-2);
   border: 1px solid transparent;
@@ -6103,7 +6119,7 @@ body.tp-resizing {
   color: var(--text-normal);
   font-size: var(--font-ui-small);
   text-align: start;
-  cursor: pointer;
+  cursor: grab;
 }
 
 .obplugin-gp-item:hover {
@@ -6113,6 +6129,25 @@ body.tp-resizing {
 .obplugin-gp-item.is-selected {
   border-color: var(--interactive-accent);
   background-color: var(--background-modifier-active-hover);
+}
+
+.obplugin-gp-item.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.obplugin-gp-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obplugin-gp-item-count {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
 }
 
 .obplugin-gp-form {
@@ -6143,8 +6178,71 @@ body.tp-resizing {
 
 .obplugin-gp-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--size-4-2);
   margin-top: var(--size-4-1);
+}
+
+.obplugin-gp-hint {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  margin-top: var(--size-4-2);
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-gp-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-bottom: var(--size-2-1);
+}
+
+.obplugin-gp-history-item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  width: 100%;
+  padding: var(--size-2-2) var(--size-4-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: start;
+  cursor: pointer;
+}
+
+.obplugin-gp-history-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-gp-history-item.is-selected {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-modifier-active-hover);
+}
+
+.obplugin-gp-history-date {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-medium);
+}
+
+.obplugin-gp-history-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 640px) {

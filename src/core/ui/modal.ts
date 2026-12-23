@@ -57,6 +57,20 @@ export class Modal {
   /** 是否允许 Esc / 点遮罩关闭；子类需要强制确认时可改为 false */
   protected closeOnEscape = true;
   protected closeOnBackdrop = true;
+  /** 拖动标题栏移动弹窗的偏移（transform，不改布局与遮罩） */
+  private dragOffsetX = 0;
+  private dragOffsetY = 0;
+  private dragState: {
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null = null;
 
   constructor(public readonly app: App) {
     const doc = activeDocumentFor(app);
@@ -89,6 +103,8 @@ export class Modal {
     this.closeButton.addEventListener("click", () => this.close());
 
     this.headerEl.append(this.titleEl, this.closeButton);
+    // 标题栏可按住拖动整窗（按钮 / 输入框不触发）
+    this.headerEl.addEventListener("pointerdown", this.onHeaderPointerDown);
 
     this.contentEl = doc.createElement("div");
     this.contentEl.className = "obplugin-modal-content";
@@ -114,6 +130,9 @@ export class Modal {
     this.previousFocus = (doc.activeElement as HTMLElement | null) ?? null;
     this.restoreFocus = !!this.previousFocus?.matches?.(":focus-visible");
 
+    this.dragOffsetX = 0;
+    this.dragOffsetY = 0;
+    this.modalEl.style.transform = "";
     doc.body.appendChild(this.containerEl);
     const stack = stackFor(doc);
     stack.push(this);
@@ -135,6 +154,7 @@ export class Modal {
   close(): void {
     if (!this.opened) return;
     this.opened = false;
+    this.stopHeaderDrag();
     const doc = this.containerEl.ownerDocument;
     if (this.keydownHandler) {
       doc.removeEventListener("keydown", this.keydownHandler, true);
@@ -162,6 +182,67 @@ export class Modal {
   /** 把动作按钮插到标题栏右上角（关闭 × 之前） */
   protected addHeaderAction(button: HTMLElement): void {
     this.headerEl.insertBefore(button, this.closeButton);
+  }
+
+  private readonly onHeaderPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest?.(
+        "button, a, input, textarea, select, [contenteditable='true'], .obplugin-modal-header-action, .obplugin-modal-close",
+      )
+    ) {
+      return;
+    }
+    const doc = this.modalEl.ownerDocument;
+    const rect = this.modalEl.getBoundingClientRect();
+    this.dragState = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: this.dragOffsetX,
+      originY: this.dragOffsetY,
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    this.modalEl.classList.add("is-dragging");
+    doc.addEventListener("pointermove", this.onHeaderPointerMove, true);
+    doc.addEventListener("pointerup", this.onHeaderPointerUp, true);
+    doc.addEventListener("pointercancel", this.onHeaderPointerUp, true);
+    event.preventDefault();
+  };
+
+  private readonly onHeaderPointerMove = (event: PointerEvent): void => {
+    const drag = this.dragState;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const view = this.modalEl.ownerDocument.defaultView;
+    const viewWidth = view?.innerWidth ?? drag.width;
+    const viewHeight = view?.innerHeight ?? drag.height;
+    const maxLeft = Math.max(0, viewWidth - drag.width);
+    const maxTop = Math.max(0, viewHeight - drag.height);
+    const left = Math.min(Math.max(drag.left + (event.clientX - drag.startX), 0), maxLeft);
+    const top = Math.min(Math.max(drag.top + (event.clientY - drag.startY), 0), maxTop);
+    this.dragOffsetX = drag.originX + (left - drag.left);
+    this.dragOffsetY = drag.originY + (top - drag.top);
+    this.modalEl.style.transform = `translate(${this.dragOffsetX}px, ${this.dragOffsetY}px)`;
+  };
+
+  private readonly onHeaderPointerUp = (event: PointerEvent): void => {
+    const drag = this.dragState;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    this.stopHeaderDrag();
+  };
+
+  private stopHeaderDrag(): void {
+    if (!this.dragState) return;
+    this.dragState = null;
+    this.modalEl.classList.remove("is-dragging");
+    const doc = this.modalEl.ownerDocument;
+    doc.removeEventListener("pointermove", this.onHeaderPointerMove, true);
+    doc.removeEventListener("pointerup", this.onHeaderPointerUp, true);
+    doc.removeEventListener("pointercancel", this.onHeaderPointerUp, true);
   }
 
   private handleKeydown(event: KeyboardEvent): void {
