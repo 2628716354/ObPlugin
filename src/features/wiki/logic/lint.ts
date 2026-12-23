@@ -51,7 +51,7 @@ function firstHeading(content: string): string | null {
 }
 
 /** 正文是否除标题行外还有内容（只有 `# 标题` 的占位页也算空文档） */
-function hasBodyContent(body: string): boolean {
+export function hasBodyContent(body: string): boolean {
   return body.split(/\r?\n/).some((line) => {
     const trimmed = line.trim();
     return trimmed !== "" && !/^#{1,6}\s/.test(trimmed);

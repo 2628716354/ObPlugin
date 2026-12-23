@@ -201,8 +201,13 @@ export function buildLintOutlinePrompt(input: LintPromptInput): string {
   ].join("\n");
 }
 
+const PATCH_SCHEMA =
+  '{"summary":"本次改写的说明","pages":[{"path":"...","tags":["..."],"edits":[{"old":"当前页面中唯一出现的原文片段","new":"替换后的片段"}]}],"delete":["..."]}';
+
 /**
- * 阶段二：给本批页面的全文，要求输出改写后的完整正文。
+ * 阶段二：给本批页面的全文，要求按「补丁（old → new）」或「整页」返回改写结果。
+ * 默认补丁模式：模型只输出改动片段，大幅缩短输出、降低整页 JSON 被截断的概率；
+ * 某批补丁对不上原文时，命令层会拆小 / 回退到整页模式（mode: "full"）。
  * 问题清单只保留本批页面的条目，索引不再重复发送（阶段一已经用过）。
  */
 export function buildLintRewritePrompt(input: {
@@ -215,8 +220,11 @@ export function buildLintRewritePrompt(input: {
   batches?: number;
   maxChars?: number;
   pageChars?: number;
+  /** patch（默认）：只返回 edits 补丁；full：返回完整正文 */
+  mode?: "patch" | "full";
 }): string {
   const { root, pages, issues, maxTags } = input;
+  const mode = input.mode ?? "patch";
   const scoped = issues.filter((issue) => pages.some((page) => page.path === issue.path));
   const ordered = orderPages(pages, scoped);
   const { blocks, pages: shown } = excerptOf(
@@ -228,9 +236,11 @@ export function buildLintRewritePrompt(input: {
   const batchNote =
     batches > 1 && input.batch ? `（第 ${input.batch}/${batches} 批）` : "";
 
-  return [
+  const header = [
     `这是全局体检的改写阶段${batchNote}：上一步的计划已经把下面这些页面标为需要改，这里是它们的全文。`,
-    "请直接给出这些页面修改后的完整内容，不要只给建议。",
+    mode === "patch"
+      ? "请只给出需要改动的最少补丁（edits），不要重复输出整页正文。"
+      : "请直接给出这些页面修改后的完整内容，不要只给建议。",
     "",
     "## 这些页面的本地检查问题",
     issueLinesOf(scoped),
@@ -241,16 +251,84 @@ export function buildLintRewritePrompt(input: {
     `## 本批页面全文（共 ${shown} 页）`,
     ...blocks,
     "",
+  ];
+
+  if (mode === "full") {
+    return [
+      ...header,
+      "## 你的任务",
+      "1. 只处理上面给了全文的页面，不要凭空改写没给正文的页面。",
+      "2. 需要改就产出完整页面内容（保留全部有价值信息）；确实不需要改的页面不要出现在 `pages` 里。改写时顺手：按问题清单的修法消除 `cjk-bold`（调语序或在标点一侧补半角空格）；合并/改写后在正文用 `[[页面相对路径|标题]]` 链接相关页面，避免留下 `orphan-page`。",
+      "3. 合并重复内容时，保留页写进 `pages`，被并入的源页写进 `delete`。",
+      `4. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；文件名 / 目录名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp，正文链接里的 # 只用于标题小节）；标签最多 ${maxTags} 个。`,
+      "5. `pages` 里只放你实际改动的页面，action 固定为 update。",
+      "6. frontmatter 的 author 等属性禁止写 `[[wiki 链接]]`（会在关系图谱生成孤立作者节点），请直接删除这类属性。",
+      "",
+      "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
+      PLAN_SCHEMA,
+    ].join("\n");
+  }
+
+  return [
+    ...header,
     "## 你的任务",
     "1. 只处理上面给了全文的页面，不要凭空改写没给正文的页面。",
-    "2. 需要改就产出完整页面内容（保留全部有价值信息）；确实不需要改的页面不要出现在 `pages` 里。改写时顺手：按问题清单的修法消除 `cjk-bold`（调语序或在标点一侧补半角空格）；合并/改写后在正文用 `[[页面相对路径|标题]]` 链接相关页面，避免留下 `orphan-page`。",
-    "3. 合并重复内容时，保留页写进 `pages`，被并入的源页写进 `delete`。",
-    `4. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；文件名 / 目录名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp，正文链接里的 # 只用于标题小节）；标签最多 ${maxTags} 个。`,
-    "5. `pages` 里只放你实际改动的页面，action 固定为 update。",
-    "6. frontmatter 的 author 等属性禁止写 `[[wiki 链接]]`（会在关系图谱生成孤立作者节点），请直接删除这类属性。",
+    "2. 用 `edits` 描述改动：每条 `{\"old\":\"原文\",\"new\":\"替换后的文本\"}`。`old` 必须从该页全文里逐字复制（含空格、标点、换行，不要加省略号），并且在该页中恰好出现一次；多处不相邻的改动拆成多条 edits，拿不准就多复制一段上下文使其唯一。",
+    "3. 只输出确实需要改的页面；不需要改的页面不要出现在 `pages` 里。若某页需要整页重写或改动超过一半篇幅，可改用 `content` 字段直接给出修改后的完整正文（同时给出时以 content 为准）。",
+    "4. 按问题清单的修法消除 `cjk-bold`（调语序或在标点一侧补半角空格）；合并/改写后在正文用 `[[页面相对路径|标题]]` 链接相关页面，避免留下 `orphan-page`。",
+    "5. 合并重复内容时，保留页写进 `pages`，被并入的源页写进 `delete`。",
+    `6. 页面路径必须位于 \`${root || ""}/wiki\` 下、以 .md 结尾，不得包含 \`..\`；文件名 / 目录名不得包含 #、|、^、[、] 等链接特殊字符（C# 写成 CSharp，正文链接里的 # 只用于标题小节）；标签最多 ${maxTags} 个。`,
+    "7. frontmatter 的 author 等属性禁止写 `[[wiki 链接]]`（会在关系图谱生成孤立作者节点），请直接删除这类属性。",
     "",
     "只输出一个 JSON 对象，不要 Markdown 代码块、不要额外解释：",
-    PLAN_SCHEMA,
+    PATCH_SCHEMA,
+  ].join("\n");
+}
+
+export interface LintAgentRewriteInput {
+  root: string;
+  /** 阶段一计划里要改的页面（只需路径 / 标题 / 标签，正文由代理自己读） */
+  targets: { path: string; title: string; tags: string[] }[];
+  issues: LintIssue[];
+  maxTags: number;
+  /** 阶段一给出的整体计划说明，供代理理解意图 */
+  plan?: string;
+}
+
+/**
+ * ACP 后端阶段二：由代理直接读取并改写计划列出的页面（不走 JSON 输出协议）。
+ * 只告诉它路径、标题、标签与本地问题，正文由代理自己读，避免大 Wiki 时
+ * 整页 JSON 输出被截断；明确禁止新建 / 删除 / 改动列表外页面与执行命令。
+ */
+export function buildLintAgentRewritePrompt(input: LintAgentRewriteInput): string {
+  const { root, targets, issues, maxTags } = input;
+  const targetPaths = new Set(targets.map((page) => page.path));
+  const scoped = issues.filter((issue) => targetPaths.has(issue.path));
+  const wikiBase = root ? `${root}/wiki` : "wiki";
+  const directories = targets
+    .map((page) => `- ${page.path}｜${page.title}｜${page.tags.join(", ") || "无标签"}`)
+    .join("\n");
+
+  return [
+    "你是 Wiki 的维护者。这是全局体检的改写阶段：请直接用文件工具读取并修改下面列出的页面，不要只在回复里给建议。",
+    "",
+    `- Wiki 页面目录：${wikiBase}/`,
+    "",
+    ...(input.plan ? ["## 整体计划摘要", input.plan, ""] : []),
+    `## 待处理页面（共 ${targets.length} 个；读完正文后自己判断是否需要改，不需要改的可以跳过）`,
+    directories,
+    "",
+    "## 这些页面的本地检查问题",
+    issueLinesOf(scoped),
+    "",
+    "## 你的任务与约束",
+    "1. 只允许修改上面列出的页面路径；禁止新建、重命名或删除文件，禁止改动列表之外的任何文件（包括 raw/、legacy/）。",
+    "2. 动手前先读取每个页面全文；只做必要修改，保留全部有价值的信息，不要顺手重写正常段落。",
+    "3. 按问题清单修：`cjk-bold` 调语序或在标点一侧补半角空格；`broken-link` 改为指向实际存在的页面（不要凭空造页）；`frontmatter-link` 删掉 author / authors / creator 等属性里的 `[[wiki 链接]]`（纯文本作者名保留）；`invalid-tag` / `duplicate-tag` 规范化 tags；`orphan-page` 在相关页面补 [[链接]]；`empty-page` / `missing-title` / `duplicate-title` 按需修正。",
+    "4. 合并重复内容时只合并到保留页；被并入的源页不要删除也不要改动，插件会在你完成后按计划处理删除。",
+    `5. 标签写在页面顶部 frontmatter 的 tags 字段（不要写进正文），每页最多 ${maxTags} 个，小写、不带 #；页面路径不得含 #、|、^、[、] 等链接特殊字符，正文 [[链接]] 里的 # 只用于指向标题小节。`,
+    "6. 本轮不要执行任何终端命令；不要回复 JSON，也不要在回复里粘贴页面全文。",
+    "7. 完成后只回复一段简短总结：列出修改过的页面路径（相对页面目录）与每页改动要点；没有修改任何页面就直说。",
   ].join("\n");
 }
 
@@ -330,12 +408,54 @@ export function parseLintOutline(raw: string, root: string, existing: string[]):
   return { summary, rewrite, delete: deletePaths };
 }
 
-/** 解析阶段二的改写结果；页面与删除路径都必须位于 `<root>/wiki` */
+/**
+ * 应用一条补丁：`old` 必须在页面中恰好出现一次，找不到 / 多次出现都抛错让上层拆分或重试。
+ * 文件为 CRLF 而模型按 LF 输出时自动按文件换行风格再比对一次。
+ */
+export function applyLintEdit(content: string, oldText: string, newText: string): string {
+  if (!oldText) throw new Error("补丁应用失败：old 不能为空");
+  const occurrences = (text: string, needle: string): number => {
+    let count = 0;
+    let from = 0;
+    while (needle.length > 0) {
+      const index = text.indexOf(needle, from);
+      if (index < 0) break;
+      count += 1;
+      from = index + needle.length;
+    }
+    return count;
+  };
+  let target = oldText;
+  let replacement = newText;
+  let matches = occurrences(content, target);
+  if (matches === 0 && content.includes("\r\n") && !target.includes("\r\n")) {
+    target = target.replace(/\r?\n/g, "\r\n");
+    replacement = replacement.replace(/\r?\n/g, "\r\n");
+    matches = occurrences(content, target);
+  }
+  if (matches === 0) {
+    throw new Error("补丁应用失败：old 片段未在页面中找到（需逐字复制原文片段）");
+  }
+  if (matches > 1) {
+    throw new Error(
+      `补丁应用失败：old 片段在页面中出现 ${matches} 次，需多复制一段上下文使其唯一`,
+    );
+  }
+  const index = content.indexOf(target);
+  return `${content.slice(0, index)}${replacement}${content.slice(index + target.length)}`;
+}
+
+/**
+ * 解析阶段二的改写结果；页面与删除路径都必须位于 `<root>/wiki`。
+ * 页面可用 `content` 给完整正文，或用 `edits: [{old,new}]` 给补丁
+ * （按 `originals` 里该页原内容依次应用；同时给时以 content 为准）。
+ */
 export function parseLintPlan(
   raw: string,
   root: string,
   maxTags: number,
   existing: string[],
+  originals?: Record<string, string>,
 ): LintPlan {
   const record = parseObject(raw);
   const summary = typeof record.summary === "string" ? record.summary.trim() : "";
@@ -355,7 +475,37 @@ export function parseLintPlan(
     if (hasUnsafeWikiPathChars(rawPath)) {
       linkPairs.push(...wikiRenameLinkPairs(root, normalizeVaultPath(rawPath), path));
     }
-    const content = typeof page.content === "string" ? page.content : "";
+
+    let content = typeof page.content === "string" ? page.content : "";
+    if (!content.trim()) {
+      const edits = Array.isArray(page.edits) ? page.edits : [];
+      if (edits.length === 0) {
+        // edits 显式为 [] 视为「本页无需改动」；其它空内容仍拒绝，避免把原页面清空
+        if (Array.isArray(page.edits)) continue;
+        throw new Error(`页面内容为空，拒绝覆盖：${path}`);
+      }
+      const original = originals?.[path];
+      if (original === undefined) {
+        throw new Error(`补丁应用失败：找不到原页面内容，无法应用补丁（${path}）`);
+      }
+      content = original;
+      let applied = false;
+      for (const edit of edits) {
+        if (edit === null || typeof edit !== "object" || Array.isArray(edit)) continue;
+        const record = edit as Record<string, unknown>;
+        const oldText = typeof record.old === "string" ? record.old : "";
+        const newText = typeof record.new === "string" ? record.new : "";
+        if (!oldText) throw new Error(`补丁应用失败：${path} 的 edits 缺少 old 字段`);
+        try {
+          content = applyLintEdit(content, oldText, newText);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`${message}（${path}）`);
+        }
+        applied = true;
+      }
+      if (!applied) continue;
+    }
     // 空正文会直接把原页面清空：宁可本批失败，也不能静默覆盖
     if (!content.trim()) throw new Error(`页面内容为空，拒绝覆盖：${path}`);
     pages.push({

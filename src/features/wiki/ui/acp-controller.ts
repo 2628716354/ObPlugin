@@ -35,6 +35,9 @@ const DIFF_PREVIEW_LIMIT = 8000;
 /** 纯文本任务期间拒绝工具调用时回给代理的说明，让它自纠而不是中断整轮 */
 const TEXT_ONLY_TOOL_ERROR =
   "本轮是纯文本任务：不要读写文件、不要执行命令，请直接把内容写在回复里。";
+/** /lint 受限直写期间拒绝越界写入 / 终端时的说明，让代理自纠继续改目标页 */
+const RESTRICTED_WRITE_ERROR =
+  "本轮 /lint 直写只允许修改计划列出的 Wiki 页面：不要改动其他文件、不要新建或删除文件、不要执行终端命令。";
 
 export interface AcpControllerOptions {
   app: App;
@@ -61,6 +64,13 @@ export class AcpController {
    * 拒绝时返回带说明的工具错误，代理能据此自纠，继续把答案写在回复里。
    */
   private textOnly = false;
+  /**
+   * /lint 代理改写期间的受限直写模式：
+   * 只允许写 allowWritePrefix 前缀内且属于 restrictedFiles（若给出）的 Vault 页面，
+   * 拒绝前缀 / 名单之外的写入、终端命令与权限请求，避免代理越界改无关文件。
+   */
+  private restrictedWrite = false;
+  private restrictedFiles: Set<string> | null = null;
 
   constructor(private readonly options: AcpControllerOptions) {
     this.basePath = resolveBasePath(options.app);
@@ -191,6 +201,22 @@ export class AcpController {
     this.autoWritePrefixes.length = 0;
   }
 
+  /**
+   * 进入受限直写模式（仅 /lint 代理改写）：只允许写指定页面（还须落在 allowWritePrefix 内），
+   * 拒绝终端与权限请求。结束后必须 endRestrictedWrite()。
+   */
+  beginRestrictedWrite(files?: string[]): void {
+    this.restrictedWrite = true;
+    this.restrictedFiles = files
+      ? new Set(files.map((path) => normalizeVaultPath(path)))
+      : null;
+  }
+
+  endRestrictedWrite(): void {
+    this.restrictedWrite = false;
+    this.restrictedFiles = null;
+  }
+
   /** 该 Vault 路径是否命中 ingest 临时放行前缀 */
   private isAutoWriteAllowed(vaultPath: string | null): boolean {
     if (!vaultPath || hasParentSegment(vaultPath)) return false;
@@ -229,7 +255,24 @@ export class AcpController {
     if (vaultPath !== null && hasParentSegment(vaultPath)) {
       throw new Error(`拒绝写入 Vault 外路径：${vaultPath}`);
     }
-    const autoAllowed = this.isAutoWriteAllowed(vaultPath);
+    const normalizedVaultPath = vaultPath === null ? null : normalizeVaultPath(vaultPath);
+    const autoAllowed = this.isAutoWriteAllowed(normalizedVaultPath);
+    if (this.restrictedWrite) {
+      const allowed =
+        autoAllowed &&
+        normalizedVaultPath !== null &&
+        (!this.restrictedFiles || this.restrictedFiles.has(normalizedVaultPath));
+      if (!allowed) {
+        const expected = this.restrictedFiles
+          ? [...this.restrictedFiles].slice(0, 20).join("、")
+          : "";
+        throw new Error(
+          `${RESTRICTED_WRITE_ERROR} 拒绝写入：${normalizedVaultPath ?? path}${
+            expected ? `；允许写入的页面：${expected}` : ""
+          }`,
+        );
+      }
+    }
 
     let previous = "";
     try {
@@ -255,14 +298,16 @@ export class AcpController {
 
     await this.audit.record({
       type: "write",
-      detail: `写入 ${vaultPath ?? path}${autoAllowed ? "（ingest 自动允许）" : ""}`,
+      detail: `写入 ${vaultPath ?? path}${
+        this.restrictedWrite ? "（/lint 直写）" : autoAllowed ? "（ingest 自动允许）" : ""
+      }`,
       data: { path, added: stat.added, removed: stat.removed },
     });
   }
 
   private async handlePermission(request: AcpPermissionRequest): Promise<AcpPermissionOutcome> {
     // 纯文本任务直接拒绝，不要弹确认框：弹窗没人点就会让请求一直挂着，看着像卡死
-    if (this.textOnly) return { outcome: "cancelled" };
+    if (this.textOnly || this.restrictedWrite) return { outcome: "cancelled" };
     const options = Array.isArray(request.options) ? request.options : [];
     const allowOnce = options.find((item) => item.kind === "allow_once");
     const allowAlways = options.find((item) => item.kind === "allow_always");
@@ -299,6 +344,7 @@ export class AcpController {
       return createTerminalHost(async (request) => {
         // 纯文本任务不跑命令：命令可能写文件，同样会触发 Obsidian 重建索引
         if (this.textOnly) throw new Error(TEXT_ONLY_TOOL_ERROR);
+        if (this.restrictedWrite) throw new Error(RESTRICTED_WRITE_ERROR);
         await this.audit.record({
           type: "terminal",
           detail: `执行 ${request.command} ${request.args.join(" ")}`.trim(),
