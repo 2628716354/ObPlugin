@@ -6488,27 +6488,25 @@ body.tp-resizing {
 }
 
 .obplugin-gp-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-3);
+  padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
   background-color: var(--background-primary);
 }
 
-.obplugin-gp-card.is-editing {
-  border-color: var(--interactive-accent);
+.obplugin-gp-card:hover {
+  border-color: var(--background-modifier-border-hover);
 }
 
 .obplugin-gp-card-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--size-4-2);
+  min-width: 0;
 }
 
 .obplugin-gp-card-time {
+  flex: 0 0 auto;
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
   font-variant-numeric: tabular-nums;
@@ -6519,71 +6517,107 @@ body.tp-resizing {
   font-weight: var(--font-medium);
 }
 
-.obplugin-gp-card-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--size-4-2);
-}
-
-.obplugin-gp-link-btn,
-.obplugin-modal button.obplugin-gp-link-btn {
-  height: auto;
-  min-height: 0;
-  margin: 0;
-  padding: 0 2px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+.obplugin-gp-card-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-  line-height: 1.4;
-  cursor: pointer;
+  font-size: var(--font-ui-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.obplugin-gp-link-btn:hover,
-.obplugin-modal button.obplugin-gp-link-btn:hover {
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-normal);
+.obplugin-gp-card-summary.is-empty {
+  color: var(--text-faint);
 }
 
-.obplugin-gp-link-btn.is-danger,
-.obplugin-modal button.obplugin-gp-link-btn.is-danger {
-  color: var(--text-error, var(--color-red));
+.obplugin-gp-card-open {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 
-.obplugin-gp-link-btn.is-danger:hover,
-.obplugin-modal button.obplugin-gp-link-btn.is-danger:hover {
-  color: var(--text-error, var(--color-red));
-  opacity: 0.75;
+/* 新增股票 / 流水记录：走对话框录入与查看 */
+.obplugin-modal.obplugin-gp-new-modal,
+.obplugin-modal.obplugin-gp-record-modal {
+  width: min(520px, calc(100vw - 32px));
 }
 
-.obplugin-gp-card-body {
+.obplugin-modal.obplugin-gp-new-modal .obplugin-modal-content,
+.obplugin-modal.obplugin-gp-record-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
-  gap: var(--size-2-1);
+  gap: var(--size-4-3);
 }
 
-.obplugin-gp-card-item {
+.obplugin-gp-record-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--size-4-2);
 }
 
-.obplugin-gp-card-label {
+.obplugin-gp-record-stock {
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+
+.obplugin-gp-record-time {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.obplugin-gp-record-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-gp-record-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-3);
+}
+
+.obplugin-gp-record-label {
   flex: 0 0 auto;
-  min-width: 4.5em;
+  min-width: 5em;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-gp-card-value {
+.obplugin-gp-record-value {
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--font-ui-small);
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.obplugin-gp-record-value.is-empty {
+  color: var(--text-faint);
+}
+
+.obplugin-gp-record-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+}
+
+.obplugin-gp-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-record-delete {
+  margin-right: auto;
 }
 
 @media (max-width: 760px) {
