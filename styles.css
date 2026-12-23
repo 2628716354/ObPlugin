@@ -6361,6 +6361,17 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
+.obplugin-gp-item-open {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  color: var(--text-faint);
+}
+
+.obplugin-gp-item-open:hover {
+  color: var(--text-normal);
+}
+
 .obplugin-gp-main {
   display: flex;
   flex-direction: column;
@@ -6401,8 +6412,7 @@ body.tp-resizing {
 }
 
 .obplugin-gp-panel,
-.obplugin-gp-composer,
-.obplugin-gp-timeline {
+.obplugin-gp-composer {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
@@ -6417,8 +6427,14 @@ body.tp-resizing {
   max-width: 420px;
 }
 
-.obplugin-gp-composer-head,
-.obplugin-gp-timeline-head {
+.obplugin-gp-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  min-width: 0;
+}
+
+.obplugin-gp-composer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6478,7 +6494,7 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-gp-timeline-head + .obplugin-gp-day {
+.obplugin-gp-timeline > .obplugin-gp-day:first-child {
   margin-top: 0;
 }
 
@@ -6543,11 +6559,27 @@ body.tp-resizing {
   width: min(520px, calc(100vw - 32px));
 }
 
+.obplugin-modal.obplugin-gp-timeline-modal {
+  width: min(640px, calc(100vw - 32px));
+}
+
 .obplugin-modal.obplugin-gp-new-modal .obplugin-modal-content,
-.obplugin-modal.obplugin-gp-record-modal .obplugin-modal-content {
+.obplugin-modal.obplugin-gp-record-modal .obplugin-modal-content,
+.obplugin-modal.obplugin-gp-timeline-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
+}
+
+.obplugin-gp-timeline-modal-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.obplugin-gp-timeline-modal-head .obplugin-gp-count {
+  margin-left: auto;
 }
 
 .obplugin-gp-record-head {

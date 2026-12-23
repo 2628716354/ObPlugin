@@ -6,9 +6,9 @@
  * （`| 时间 | 字段… |`，时间为 `YYYY-MM-DD HH:mm`，按时间倒序，同一天可多条）：
  * - 左栏股票列表按状态分组，点选股票；条目可拖到其它分组直接搬移（整只含全部流水）；
  * - 「＋ 新增」弹 `GpNewStockModal` 对话框填名称 + 状态，建完自动选中并聚焦快速记录；
- * - 右栏上方「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
- * - 右栏下方按日期分组展示该股票的流水卡片（紧凑摘要 + 详情图标），
- *   点图标弹 `GpRecordModal` 查看整条记录，可在弹窗内编辑保存 / 删除；
+ * - 右栏只有「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
+ * - 左栏每个股票条目带流水图标（`history`），点图标弹 `GpTimelineModal` 按日期分组看该股票全部流水，
+ *   流水卡片上的详情图标再弹 `GpRecordModal` 查看完整字段 / 编辑保存 / 删除；
  * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键。
  */
 import { TFile, type App } from "obsidian";
@@ -29,7 +29,6 @@ import {
   ensureReviewTemplate,
   formatGpDate,
   formatGpDateTime,
-  isGpDate,
   listReviewEntries,
   migrateLegacyReviewEntries,
   moveReviewEntry,
@@ -41,12 +40,11 @@ import {
   updateReviewRecord,
   type GpDataSource,
   type GpEntryView,
-  type GpRecordView,
   type GpReviewDocument,
   type GpStatus,
 } from "./core";
 import { GpNewStockModal } from "./new-stock-modal";
-import { GpRecordModal } from "./record-modal";
+import { GpTimelineModal } from "./timeline-modal";
 
 /** 打开二级界面；设置不全或数据源格式不对时给出明确提示，不弹空窗 */
 export async function openGpReview(app: App, settings: GpReviewModuleSettings): Promise<void> {
@@ -111,7 +109,6 @@ class GpReviewModal extends Modal {
   private status: GpStatus = "候选";
   private listEl!: HTMLElement;
   private mainEl!: HTMLElement;
-  private timelineEl: HTMLElement | null = null;
   private dropdowns: Dropdown[] = [];
   private composerDropdowns: Dropdown[] = [];
   private composerControls = new Map<string, FieldControl>();
@@ -159,7 +156,6 @@ class GpReviewModal extends Modal {
     this.disposeDropdowns(this.dropdowns);
     this.disposeDropdowns(this.composerDropdowns);
     this.composerControls.clear();
-    this.timelineEl = null;
   }
 
   private disposeDropdowns(list: Dropdown[]): void {
@@ -241,6 +237,16 @@ class GpReviewModal extends Modal {
             text: `${item.records.length} 条`,
           });
         }
+        createIconButton(btn, {
+          icon: "history",
+          tooltip: item.records.length
+            ? `查看流水记录（${item.records.length} 条）`
+            : "查看流水记录（暂无）",
+          cls: "obplugin-gp-item-open",
+          preventDefault: true,
+          stopPropagation: true,
+          onClick: () => this.openTimelineModal(item.name),
+        });
         const selectItem = (): void => {
           this.selected = item.name;
           this.status = status;
@@ -248,6 +254,7 @@ class GpReviewModal extends Modal {
         };
         btn.addEventListener("click", selectItem);
         btn.addEventListener("keydown", (event) => {
+          if (event.target !== btn) return;
           if (event.key !== "Enter" && event.key !== " ") return;
           event.preventDefault();
           selectItem();
@@ -318,8 +325,6 @@ class GpReviewModal extends Modal {
     deleteBtn.addEventListener("click", () => this.remove());
 
     this.renderComposer(view.name);
-    this.timelineEl = this.mainEl.createDiv({ cls: "obplugin-gp-timeline" });
-    this.renderTimeline(view);
   }
 
   /** 右栏上方：快速记一条；时间在点「记录」时取当前时刻 */
@@ -370,116 +375,61 @@ class GpReviewModal extends Modal {
     recordBtn.addEventListener("click", () => void this.record(viewName));
   }
 
-  /** 右栏下方：按日期分组的流水卡片（倒序），点图标弹详情弹窗 */
-  private renderTimeline(view: GpEntryView): void {
-    if (!this.timelineEl) return;
-    this.timelineEl.empty();
-
-    const head = this.timelineEl.createDiv({ cls: "obplugin-gp-timeline-head" });
-    head.createSpan({ cls: "obplugin-gp-form-title", text: "记录流水" });
-    head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 条` });
-
-    if (view.records.length === 0) {
-      this.timelineEl.createDiv({
-        cls: "obplugin-gp-empty",
-        text: "还没有记录，填好上方字段点「记录」",
-      });
-      return;
-    }
-
-    const records = [...view.records].sort((a, b) => b.time.localeCompare(a.time));
-    let currentDate = "";
-    for (const record of records) {
-      const date = recordDatePart(record.time);
-      if (date !== currentDate) {
-        currentDate = date;
-        const heading = this.timelineEl.createDiv({ cls: "obplugin-gp-day" });
-        heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
-        heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
-      }
-      const card = this.timelineEl.createDiv({ cls: "obplugin-gp-card" });
-      this.renderCard(card, view, record);
-    }
-  }
-
-  private renderCard(card: HTMLElement, view: GpEntryView, record: GpRecordView): void {
-    const head = card.createDiv({ cls: "obplugin-gp-card-head" });
-    const clock = recordClockPart(record.time);
-    head.createSpan({
-      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
-      text: clock || "时间未记",
-    });
-    const summary: string[] = [];
-    for (const field of this.dataSource.fields) {
-      const value = record.fields[field.label]?.trim() ?? "";
-      if (value) summary.push(`${field.label}：${value.replace(/\s+/g, " ")}`);
-    }
-    head.createSpan({
-      cls: `obplugin-gp-card-summary${summary.length ? "" : " is-empty"}`,
-      text: summary.length ? summary.join(" · ") : "（未填字段）",
-    });
-    createIconButton(head, {
-      icon: "file-text",
-      tooltip: "查看记录详情",
-      cls: "obplugin-gp-card-open",
-      preventDefault: true,
-      onClick: () => this.openRecordModal(view, record),
-    });
-  }
-
-  private openRecordModal(view: GpEntryView, record: GpRecordView): void {
-    new GpRecordModal(this.app, {
-      stockName: view.name,
-      time: record.time,
+  private openTimelineModal(name: string): void {
+    new GpTimelineModal(this.app, {
+      stockName: name,
       fields: this.dataSource.fields,
-      values: { ...record.fields },
-      onSave: async (values) => {
-        if (this.busy) return false;
-        this.busy = true;
-        try {
-          const nextDoc = updateReviewRecord(this.doc, {
-            name: view.name,
-            time: record.time,
-            values,
-            fields: this.dataSource.fields,
-          });
-          await writeTarget(this.app, this.targetPath, nextDoc);
-          this.doc = nextDoc;
-          this.refreshTimeline();
-          new Notice("已保存修改", 1800);
-          return true;
-        } catch (error) {
-          new Notice(`保存失败：${errorMessage(error)}`, 5000);
-          return false;
-        } finally {
-          this.busy = false;
-        }
-      },
-      onDelete: async () => {
-        if (this.busy) return false;
-        this.busy = true;
-        try {
-          const nextDoc = deleteReviewRecord(this.doc, view.name, record.time);
-          await writeTarget(this.app, this.targetPath, nextDoc);
-          this.doc = nextDoc;
-          const label = recordClockPart(record.time) ? record.time : recordDatePart(record.time);
-          this.refreshTimeline();
-          new Notice(`已删除 ${label} 的记录`, 2000);
-          return true;
-        } catch (error) {
-          new Notice(`删除失败：${errorMessage(error)}`, 5000);
-          return false;
-        } finally {
-          this.busy = false;
-        }
-      },
+      getEntry: () =>
+        listReviewEntries(this.doc, this.dataSource.fields).find((item) => item.name === name),
+      onSaveRecord: (time, values) => this.saveRecord(name, time, values),
+      onDeleteRecord: (time) => this.deleteRecord(name, time),
     }).open();
   }
 
-  private weekdayLabel(date: string): string {
-    if (!isGpDate(date)) return "";
-    const [year, month, day] = date.split("-").map(Number);
-    return `周${"日一二三四五六"[new Date(year, month - 1, day).getDay()]}`;
+  private async saveRecord(
+    name: string,
+    time: string,
+    values: Record<string, string>,
+  ): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    try {
+      const nextDoc = updateReviewRecord(this.doc, {
+        name,
+        time,
+        values,
+        fields: this.dataSource.fields,
+      });
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.refreshList();
+      new Notice("已保存修改", 1800);
+      return true;
+    } catch (error) {
+      new Notice(`保存失败：${errorMessage(error)}`, 5000);
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async deleteRecord(name: string, time: string): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    try {
+      const nextDoc = deleteReviewRecord(this.doc, name, time);
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      const label = recordClockPart(time) ? time : recordDatePart(time);
+      this.refreshList();
+      new Notice(`已删除 ${label} 的记录`, 2000);
+      return true;
+    } catch (error) {
+      new Notice(`删除失败：${errorMessage(error)}`, 5000);
+      return false;
+    } finally {
+      this.busy = false;
+    }
   }
 
   private createDropdown(
@@ -517,16 +467,10 @@ class GpReviewModal extends Modal {
     else first.focus({ preventScroll: true });
   }
 
-  /** 记录或删除单条后只刷新左栏计数与流水，保留上方未提交的草稿 */
-  private refreshTimeline(): void {
-    const view = this.currentView();
-    if (!view) {
-      this.render();
-      return;
-    }
+  /** 记录 / 修改 / 删除后只刷新左栏计数，保留右栏上方未提交的草稿 */
+  private refreshList(): void {
     this.listEl.empty();
     this.renderList();
-    this.renderTimeline(view);
   }
 
   private startNew(): void {
@@ -583,7 +527,7 @@ class GpReviewModal extends Modal {
       await writeTarget(this.app, this.targetPath, nextDoc);
       this.doc = nextDoc;
       this.resetComposerControls();
-      this.refreshTimeline();
+      this.refreshList();
       this.focusComposer();
       new Notice(`已记录 ${recordClockPart(time)}`, 1800);
     } catch (error) {
