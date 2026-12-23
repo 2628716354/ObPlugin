@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  addReviewEntry,
+  addReviewRecord,
   deleteReviewEntry,
   deleteReviewRecord,
   ensureReviewTemplate,
   formatGpDate,
+  formatGpDateTime,
   getEntryFieldValue,
   getRecordFieldValue,
   isGpDate,
@@ -11,10 +14,14 @@ import {
   migrateLegacyReviewEntries,
   moveReviewEntry,
   parseGpDataSource,
+  parseGpRecordTime,
   parseReviewDocument,
+  recordClockPart,
+  recordDatePart,
   renderReviewDocument,
+  resolveRecordTime,
   setEntryFieldValue,
-  upsertReviewRecord,
+  updateReviewRecord,
 } from "../src/features/gp-review/core";
 
 const DATA_SOURCE = `# 20261223GP日复盘数据源
@@ -46,7 +53,7 @@ const DATA_SOURCE_THREE_COLUMNS = `# 20261223GP日复盘数据源
 | 说明    | 文本  |     |
 `;
 
-/** 旧格式（无日期记录）：字段直接写在 ## 股票下 */
+/** 旧格式（无时间记录）：字段直接写在 ## 股票下 */
 const LEGACY_TARGET = `# 候选
 
 ## 甲股
@@ -68,7 +75,7 @@ const LEGACY_TARGET = `# 候选
 # 归档
 `;
 
-/** 表格格式：每只股票下用一张记录表（首列日期 + 数据源字段列） */
+/** 上一版每日表格：表头「日期」，一行一天 */
 const DAILY_TARGET = `# 候选
 
 ## 甲股
@@ -89,7 +96,29 @@ const DAILY_TARGET = `# 候选
 # 归档
 `;
 
-/** 上一版格式：`### YYYY-MM-DD` 小节下写 `- 字段：值`，解析后统一输出表格 */
+/** 新版时间流水表格：同一只股票同一天可多条，按时间倒序 */
+const TIMELINE_TARGET = `# 候选
+
+## 甲股
+
+| 时间 | 机构热度 | 龙虎榜情况 | 说明 |
+| --- | --- | --- | --- |
+| 2026-12-23 18:10 |  |  | 尾盘接回做T |
+| 2026-12-23 09:05 | 红 | 振幅 | 早盘冲高卖一半 |
+| 2026-12-22 09:02 | 黄 |  | 观察 |
+
+# 持有中
+
+## 丙股
+
+| 时间 | 机构热度 | 龙虎榜情况 | 说明 |
+| --- | --- | --- | --- |
+| 2026-12-23 09:01 | 绿 |  |  |
+
+# 归档
+`;
+
+/** 上一版格式：`### YYYY-MM-DD` 小节下写 `- 字段：值`，解析后统一输出时间表格 */
 const PREVIOUS_DAILY_TARGET = `# 候选
 
 ## 甲股
@@ -108,6 +137,10 @@ const PREVIOUS_DAILY_TARGET = `# 候选
 `;
 
 const FIELDS = parseGpDataSource(DATA_SOURCE).fields;
+
+function emptyDoc() {
+  return parseReviewDocument(renderReviewDocument(ensureReviewTemplate("")));
+}
 
 describe("GP复盘 · 数据源解析", () => {
   it("按截图表格解析枚举选项与文本字段", () => {
@@ -139,7 +172,7 @@ describe("GP复盘 · 数据源解析", () => {
   });
 });
 
-describe("GP复盘 · 日期工具", () => {
+describe("GP复盘 · 日期时间工具", () => {
   it("校验 YYYY-MM-DD 与真实日历日期", () => {
     expect(isGpDate("2026-12-23")).toBe(true);
     expect(isGpDate("2026-02-30")).toBe(false);
@@ -147,9 +180,37 @@ describe("GP复盘 · 日期工具", () => {
     expect(isGpDate("")).toBe(false);
   });
 
-  it("格式化本地日期不跨日", () => {
+  it("格式化本地日期与时间不跨日", () => {
     expect(formatGpDate(new Date(2026, 11, 23, 0, 30))).toBe("2026-12-23");
     expect(formatGpDate(new Date(2026, 0, 1, 23, 59))).toBe("2026-01-01");
+    expect(formatGpDateTime(new Date(2026, 11, 23, 9, 5))).toBe("2026-12-23 09:05");
+    expect(formatGpDateTime(new Date(2026, 11, 23, 18, 10))).toBe("2026-12-23 18:10");
+  });
+
+  it("解析记录时间：兼容旧纯日期，拒绝越界时刻", () => {
+    expect(parseGpRecordTime("2026-12-23 09:05")).toBe("2026-12-23 09:05");
+    expect(parseGpRecordTime(" 2026-12-23   9:05 ")).toBeNull();
+    expect(parseGpRecordTime("2026-12-23")).toBe("2026-12-23");
+    expect(parseGpRecordTime("2026-12-23 24:00")).toBeNull();
+    expect(parseGpRecordTime("2026-12-23 09:60")).toBeNull();
+    expect(parseGpRecordTime("2026-13-01 09:00")).toBeNull();
+    expect(parseGpRecordTime("2026-12-23 9:05")).toBeNull();
+  });
+
+  it("拆分记录日期与时刻；旧纯日期记录没有时刻", () => {
+    expect(recordDatePart("2026-12-23 09:05")).toBe("2026-12-23");
+    expect(recordClockPart("2026-12-23 09:05")).toBe("09:05");
+    expect(recordDatePart("2026-12-23")).toBe("2026-12-23");
+    expect(recordClockPart("2026-12-23")).toBe("");
+  });
+
+  it("同一分钟撞时间时顺延 1 分钟，可跨日", () => {
+    const records = [{ time: "2026-12-23 09:05" }, { time: "2026-12-23 09:06" }];
+    expect(resolveRecordTime(records, "2026-12-23 09:05")).toBe("2026-12-23 09:07");
+    expect(resolveRecordTime([{ time: "2026-12-23 23:59" }], "2026-12-23 23:59")).toBe(
+      "2026-12-24 00:00",
+    );
+    expect(resolveRecordTime([], "2026-12-23 09:05")).toBe("2026-12-23 09:05");
   });
 });
 
@@ -171,34 +232,44 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
     expect(rendered).toBe(LEGACY_TARGET);
   });
 
-  it("表格格式解析：按日期列读出每日记录与字段值，渲染往返一致", () => {
+  it("上一版「日期」表头仍能解析，写回统一成「时间」表头且一行一条", () => {
     const doc = parseReviewDocument(DAILY_TARGET);
     const first = doc.sections[0].entries[0];
-    expect(first.name).toBe("甲股");
-    expect(first.records.map((record) => record.date)).toEqual(["2026-12-23", "2026-12-22"]);
+    expect(first.records.map((record) => record.time)).toEqual(["2026-12-23", "2026-12-22"]);
     expect(getRecordFieldValue(first.records[0], "机构热度")).toBe("红");
     expect(getRecordFieldValue(first.records[1], "说明")).toBe("观察");
     expect(doc.recordColumns).toEqual(["机构热度", "龙虎榜情况", "说明"]);
     const views = listReviewEntries(doc, FIELDS);
     expect(views[0].records).toEqual([
-      { date: "2026-12-23", fields: { 机构热度: "红", 龙虎榜情况: "", 说明: "放量" } },
-      { date: "2026-12-22", fields: { 机构热度: "黄", 龙虎榜情况: "", 说明: "观察" } },
+      { time: "2026-12-23", fields: { 机构热度: "红", 龙虎榜情况: "", 说明: "放量" } },
+      { time: "2026-12-22", fields: { 机构热度: "黄", 龙虎榜情况: "", 说明: "观察" } },
     ]);
-    expect(renderReviewDocument(doc)).toBe(DAILY_TARGET);
+    expect(renderReviewDocument(doc)).toBe(DAILY_TARGET.replaceAll("| 日期 |", "| 时间 |"));
   });
 
-  it("上一版 ### 日期小节自动读成每日记录，渲染统一输出表格", () => {
+  it("时间流水表格：同一天多条、按时间倒序，解析渲染往返一致", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
+    const first = doc.sections[0].entries[0];
+    expect(first.records.map((record) => record.time)).toEqual([
+      "2026-12-23 18:10",
+      "2026-12-23 09:05",
+      "2026-12-22 09:02",
+    ]);
+    expect(renderReviewDocument(doc)).toBe(TIMELINE_TARGET);
+  });
+
+  it("上一版 ### 日期小节自动读成记录，渲染统一输出时间表格", () => {
     const doc = parseReviewDocument(PREVIOUS_DAILY_TARGET);
     const first = doc.sections[0].entries[0];
     expect(first.records).toEqual([
-      { date: "2026-12-23", values: { 机构热度: "红", 说明: "放量" } },
-      { date: "2026-12-22", values: { 机构热度: "黄", 说明: "观察" } },
+      { time: "2026-12-23", values: { 机构热度: "红", 说明: "放量" } },
+      { time: "2026-12-22", values: { 机构热度: "黄", 说明: "观察" } },
     ]);
     expect(renderReviewDocument(doc)).toBe(`# 候选
 
 ## 甲股
 
-| 日期 | 机构热度 | 说明 |
+| 时间 | 机构热度 | 说明 |
 | --- | --- | --- |
 | 2026-12-23 | 红 | 放量 |
 | 2026-12-22 | 黄 | 观察 |
@@ -207,6 +278,29 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
 
 # 归档
 `);
+  });
+
+  it("非法时间的表格行保留为手写行，不丢数据", () => {
+    const content = `# 候选
+
+## 甲股
+
+| 时间 | 说明 |
+| --- | --- |
+| 坏时间 | 保留 |
+| 2026-12-23 09:05 | 正常 |
+
+# 持有中
+
+# 归档
+`;
+    const doc = parseReviewDocument(content);
+    const entry = doc.sections[0].entries[0];
+    expect(entry.records).toEqual([{ time: "2026-12-23 09:05", values: { 说明: "正常" } }]);
+    expect(entry.lines.join("\n")).toContain("| 坏时间 | 保留 |");
+    const rendered = renderReviewDocument(doc);
+    expect(rendered).toContain("| 坏时间 | 保留 |");
+    expect(renderReviewDocument(parseReviewDocument(rendered))).toBe(rendered);
   });
 
   it("非日期 H3 与手写备注、旧记录里的额外字段都保留", () => {
@@ -235,7 +329,7 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
 
 #### 小标题
 
-| 日期 | 机构热度 | 备注 |
+| 时间 | 机构热度 | 备注 |
 | --- | --- | --- |
 | 2026-12-23 | 红 | 保留 |
 
@@ -259,71 +353,85 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
   });
 });
 
-describe("GP复盘 · 每日记录读写", () => {
-  it("新增股票：创建 ## 股票 与表头固定的记录表，字段按数据源顺序", () => {
-    const doc = parseReviewDocument(renderReviewDocument(ensureReviewTemplate("")));
-    const next = upsertReviewRecord(doc, {
+describe("GP复盘 · 时间流水读写", () => {
+  it("新增股票并追加第一条流水：表头以「时间」开头，字段按数据源顺序", () => {
+    const doc = emptyDoc();
+    const next = addReviewRecord(doc, {
       status: "候选",
       name: "新股",
-      date: "2026-12-23",
+      time: "2026-12-23 09:05",
       values: { 说明: "观察", 机构热度: "红", 龙虎榜情况: "振幅" },
       fields: FIELDS,
     });
     expect(renderReviewDocument(next)).toContain(
-      "## 新股\n\n| 日期 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 | 红 | 振幅 | 观察 |",
+      "## 新股\n\n| 时间 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 09:05 | 红 | 振幅 | 观察 |",
     );
   });
 
-  it("同一只股票追加第二天记录：旧记录保留，新日期排前面", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
-    const next = upsertReviewRecord(doc, {
-      status: "候选",
+  it("同一只股票同一天可追加多条：不覆盖旧条，按时间倒序", () => {
+    const doc = emptyDoc();
+    const afterMorning = addReviewRecord(doc, {
+      status: "持有中",
       name: "甲股",
-      date: "2026-12-24",
-      values: { 机构热度: "绿", 说明: "回落" },
+      time: "2026-12-23 09:05",
+      values: { 机构热度: "红", 说明: "早盘冲高卖一半" },
       fields: FIELDS,
     });
-    const entry = next.sections[0].entries[0];
-    expect(entry.records.map((record) => record.date)).toEqual([
-      "2026-12-24",
-      "2026-12-23",
-      "2026-12-22",
+    const afterEvening = addReviewRecord(afterMorning, {
+      status: "持有中",
+      name: "甲股",
+      time: "2026-12-23 18:10",
+      values: { 说明: "尾盘接回做T" },
+      fields: FIELDS,
+    });
+    const entry = afterEvening.sections.find((section) => section.status === "持有中")!.entries[0];
+    expect(entry.records.map((record) => record.time)).toEqual([
+      "2026-12-23 18:10",
+      "2026-12-23 09:05",
     ]);
-    const rendered = renderReviewDocument(next);
-    expect(rendered).toContain("| 2026-12-24 | 绿 |  | 回落 |\n| 2026-12-23 | 红 |  | 放量 |\n| 2026-12-22 | 黄 |  | 观察 |");
+    const rendered = renderReviewDocument(afterEvening);
+    expect(rendered).toContain(
+      "| 2026-12-23 18:10 |  |  | 尾盘接回做T |\n| 2026-12-23 09:05 | 红 |  | 早盘冲高卖一半 |",
+    );
   });
 
-  it("修改某天记录只改当天，不清空其它日期；清空字段输出空单元格", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
-    const next = upsertReviewRecord(doc, {
-      status: "候选",
+  it("修改某一条记录不影响其它条；清空字段删除该值", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
+    const next = updateReviewRecord(doc, {
       name: "甲股",
-      date: "2026-12-22",
+      time: "2026-12-23 09:05",
       values: { 机构热度: "绿", 龙虎榜情况: "涨幅", 说明: "" },
       fields: FIELDS,
     });
     const entry = next.sections[0].entries[0];
-    expect(entry.records.map((record) => record.date)).toEqual(["2026-12-23", "2026-12-22"]);
-    expect(getRecordFieldValue(entry.records[0], "说明")).toBe("放量");
+    expect(entry.records.map((record) => record.time)).toEqual([
+      "2026-12-23 18:10",
+      "2026-12-23 09:05",
+      "2026-12-22 09:02",
+    ]);
+    expect(getRecordFieldValue(entry.records[0], "说明")).toBe("尾盘接回做T");
     expect(getRecordFieldValue(entry.records[1], "机构热度")).toBe("绿");
     expect(getRecordFieldValue(entry.records[1], "龙虎榜情况")).toBe("涨幅");
     expect(getRecordFieldValue(entry.records[1], "说明")).toBe("");
     expect(renderReviewDocument(next)).toContain(
-      "| 2026-12-23 | 红 |  | 放量 |\n| 2026-12-22 | 绿 | 涨幅 |  |",
+      "| 2026-12-23 18:10 |  |  | 尾盘接回做T |\n| 2026-12-23 09:05 | 绿 | 涨幅 |  |",
     );
+    expect(updateReviewRecord(doc, { name: "甲股", time: "2099-01-01 09:00", values: {} })).toBe(doc);
   });
 
   it("表格单元格转义：竖线保存为 \\|，换行保存为 <br>，解析还原", () => {
     const doc = ensureReviewTemplate("");
-    const next = upsertReviewRecord(doc, {
+    const next = addReviewRecord(doc, {
       status: "候选",
       name: "甲股",
-      date: "2026-12-23",
+      time: "2026-12-23 09:05",
       values: { 机构热度: "红", 说明: "第一行|带竖线\n第二行" },
       fields: FIELDS,
     });
     const rendered = renderReviewDocument(next);
-    expect(rendered).toContain("| 2026-12-23 | 红 |  | 第一行\\|带竖线<br>第二行 |");
+    expect(rendered).toContain(
+      "| 2026-12-23 09:05 | 红 |  | 第一行\\|带竖线<br>第二行 |",
+    );
     const parsed = parseReviewDocument(rendered);
     expect(getRecordFieldValue(parsed.sections[0].entries[0].records[0], "说明")).toBe(
       "第一行|带竖线\n第二行",
@@ -331,83 +439,103 @@ describe("GP复盘 · 每日记录读写", () => {
     expect(renderReviewDocument(parsed)).toBe(rendered);
   });
 
-  it("表头列按数据源固定；旧表格里数据源已删掉的列保留在末尾且值不丢", () => {
+  it("表头列按数据源固定；旧表格里数据源已删掉的列保留且值不丢", () => {
     const doc = parseReviewDocument(`# 候选
 
 ## 甲股
 
-| 日期 | 机构热度 | 旧列 |
+| 时间 | 机构热度 | 旧列 |
 | --- | --- | --- |
-| 2026-12-22 | 黄 | 保留值 |
+| 2026-12-22 09:00 | 黄 | 保留值 |
 
 # 持有中
 
 # 归档
 `);
-    const next = upsertReviewRecord(doc, {
+    const next = addReviewRecord(doc, {
       status: "候选",
       name: "甲股",
-      date: "2026-12-23",
+      time: "2026-12-23 09:05",
       values: { 机构热度: "红", 龙虎榜情况: "振幅", 说明: "新" },
       fields: FIELDS,
     });
     const rendered = renderReviewDocument(next);
-    expect(rendered).toContain("| 日期 | 机构热度 | 龙虎榜情况 | 说明 | 旧列 |");
-    expect(rendered).toContain("| 2026-12-23 | 红 | 振幅 | 新 |  |");
-    expect(rendered).toContain("| 2026-12-22 | 黄 |  |  | 保留值 |");
+    expect(rendered).toContain("| 时间 | 机构热度 | 龙虎榜情况 | 说明 | 旧列 |");
+    expect(rendered).toContain("| 2026-12-23 09:05 | 红 | 振幅 | 新 |  |");
+    expect(rendered).toContain("| 2026-12-22 09:00 | 黄 |  |  | 保留值 |");
+    // 编辑旧记录只动数据源字段，旧列值保留
+    const edited = updateReviewRecord(next, {
+      name: "甲股",
+      time: "2026-12-22 09:00",
+      values: { 机构热度: "绿", 龙虎榜情况: "", 说明: "" },
+      fields: FIELDS,
+    });
+    expect(renderReviewDocument(edited)).toContain("| 2026-12-22 09:00 | 绿 |  |  | 保留值 |");
   });
 
-  it("非法日期或空名称报错", () => {
-    const doc = ensureReviewTemplate("");
+  it("非法时间、只有日期没有分钟、空名称都报错", () => {
+    const doc = emptyDoc();
     expect(() =>
-      upsertReviewRecord(doc, {
-        status: "候选",
-        name: "甲股",
-        date: "2026-13-01",
-        values: {},
-      }),
-    ).toThrow(/日期/);
+      addReviewRecord(doc, { status: "候选", name: "甲股", time: "2026-13-01 09:00", values: {} }),
+    ).toThrow(/时间/);
     expect(() =>
-      upsertReviewRecord(doc, { status: "候选", name: " ", date: "2026-12-23", values: {} }),
+      addReviewRecord(doc, { status: "候选", name: "甲股", time: "2026-12-23", values: {} }),
+    ).toThrow(/分钟/);
+    expect(() =>
+      addReviewRecord(doc, { status: "候选", name: " ", time: "2026-12-23 09:00", values: {} }),
     ).toThrow(/不能为空/);
   });
 
-  it("重命名保留全部日期记录与状态", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
-    const renamed = upsertReviewRecord(doc, {
+  it("新增空股票条目；同名不会重复建", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
+    const withNew = addReviewEntry(doc, "乙股", "候选");
+    expect(listReviewEntries(withNew, FIELDS).some((item) => item.name === "乙股")).toBe(true);
+    expect(withNew.sections[0].entries[1].records).toEqual([]);
+    expect(addReviewEntry(withNew, "乙股", "候选")).toBe(withNew);
+  });
+
+  it("重命名保留全部流水记录与状态", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
+    const before = listReviewEntries(doc, FIELDS)[0];
+    const time = before.records[0].time;
+    const renamed = addReviewRecord(doc, {
       status: "候选",
       name: "甲股（改名）",
       previousName: "甲股",
-      date: "2026-12-23",
-      values: { 机构热度: "红", 说明: "放量" },
+      time: "2026-12-24 09:00",
+      values: { 说明: "改名后新增" },
       fields: FIELDS,
     });
     const entry = renamed.sections[0].entries[0];
     expect(entry.name).toBe("甲股（改名）");
-    expect(entry.records.map((record) => record.date)).toEqual(["2026-12-23", "2026-12-22"]);
+    expect(entry.records.map((record) => record.time)).toEqual([
+      "2026-12-24 09:00",
+      time,
+      "2026-12-23 09:05",
+      "2026-12-22 09:02",
+    ]);
   });
 
-  it("状态切换整块搬移，含全部日期记录", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
+  it("状态切换整块搬移，含全部流水", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
     const moved = renderReviewDocument(moveReviewEntry(doc, "甲股", "持有中"));
     expect(moved).toContain("# 候选\n\n# 持有中\n\n## 丙股");
     expect(moved).toContain(
-      "## 甲股\n\n| 日期 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 | 红 |  | 放量 |",
+      "## 甲股\n\n| 时间 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 18:10 |  |  | 尾盘接回做T |",
     );
     // 原文档未被就地改写
-    expect(renderReviewDocument(doc)).toBe(DAILY_TARGET);
+    expect(renderReviewDocument(doc)).toBe(TIMELINE_TARGET);
   });
 
-  it("删除某日记录只删表格里那一行；删除股票删整块含全部日期", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
-    const withoutDay = deleteReviewRecord(doc, "甲股", "2026-12-22");
-    const rendered = renderReviewDocument(withoutDay);
-    expect(rendered).toContain(
-      "## 甲股\n\n| 日期 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 | 红 |  | 放量 |",
-    );
-    expect(rendered).not.toContain("2026-12-22");
+  it("删除某条流水只删那一行；删除股票删整块含全部流水", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
+    const withoutEntry = deleteReviewRecord(doc, "甲股", "2026-12-23 09:05");
+    const rendered = renderReviewDocument(withoutEntry);
+    expect(rendered).toContain("| 2026-12-23 18:10 |  |  | 尾盘接回做T |");
+    expect(rendered).not.toContain("早盘冲高卖一半");
+    expect(rendered).toContain("| 2026-12-22 09:02 | 黄 |  | 观察 |");
     expect(rendered).toContain("# 持有中");
-    expect(deleteReviewRecord(doc, "甲股", "2099-01-01")).toBe(doc);
+    expect(deleteReviewRecord(doc, "甲股", "2099-01-01 09:00")).toBe(doc);
     expect(renderReviewDocument(deleteReviewEntry(doc, "甲股"))).not.toContain("## 甲股");
   });
 });
@@ -428,18 +556,18 @@ describe("GP复盘 · 旧格式迁移", () => {
     const migrated = migrateLegacyReviewEntries(doc, FIELDS, "2026-12-23");
     const entry = migrated.sections[0].entries[0];
     expect(entry.records).toEqual([
-      { date: "2026-12-23", values: { 机构热度: "红", 说明: "首次观察" } },
+      { time: "2026-12-23", values: { 机构热度: "红", 说明: "首次观察" } },
     ]);
     expect(entry.lines.join("\n")).toContain("手写备注");
     expect(entry.lines.join("\n")).not.toContain("机构热度");
     const rendered = renderReviewDocument(migrated);
     expect(rendered).toContain(
-      "## 甲股\n\n手写备注\n\n| 日期 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 | 红 |  | 首次观察 |",
+      "## 甲股\n\n手写备注\n\n| 时间 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 | 红 |  | 首次观察 |",
     );
   });
 
-  it("已有每日记录的股票不再迁移；没有字段的股票原样保留", () => {
-    const doc = parseReviewDocument(DAILY_TARGET);
+  it("已有记录的股票不再迁移；没有字段的股票原样保留", () => {
+    const doc = parseReviewDocument(TIMELINE_TARGET);
     expect(migrateLegacyReviewEntries(doc, FIELDS, "2026-12-23")).toBe(doc);
     const noFields = parseReviewDocument(LEGACY_TARGET);
     expect(migrateLegacyReviewEntries(noFields, [], "2026-12-23")).toBe(noFields);

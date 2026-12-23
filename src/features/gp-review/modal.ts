@@ -1,15 +1,15 @@
 /**
- * GP复盘二级界面：由命令触发，按数据源表格动态生成录入表单，
- * 把目标 Markdown 当作「候选 / 持有中 / 归档」的数据源。
+ * GP复盘二级界面：由命令触发，按数据源表格动态生成字段，
+ * 把目标 Markdown 当作「候选 / 持有中 / 归档」的时间流水本。
  *
- * 每只股票是一个 `## 股票名称` 小节，每日记录写成 Markdown 表格（首列日期 + 数据源字段列）：
- * - 三栏布局：左栏股票列表按状态分组、点选股票；中栏是所选股票的日期列表与日期选择；
- *   右栏是当天记录的详情表单；
- * - 记录日期用自研 DatePicker（放在中栏，替代原生 date input，不闪、跟随主题）；
- * - 切换日期只局部更新字段控件与日期高亮，不整块重建 DOM，避免闪烁；
- * - 中栏点某一天可回看 / 修订当天字段，日期选择器也可挑一个还没有记录的日期新增；
- * - 保存 = 新增或更新所选日期的记录行，不会覆盖其它日期；
- * - 左侧股票条目可拖到其它状态分组直接搬移（整只股票含全部历史一起搬）。
+ * 每只股票是一个 `## 股票名称` 小节，记录按时间流水追加成 Markdown 表格
+ * （`| 时间 | 字段… |`，时间为 `YYYY-MM-DD HH:mm`，按时间倒序，同一天可多条）：
+ * - 左栏股票列表按状态分组，点选股票；条目可拖到其它分组直接搬移（整只含全部流水）；
+ * - 右栏上方是「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加，
+ *   早上 9 点记持仓打算、晚上 18 点复盘候选都只走这一处；
+ * - 右栏下方按日期分组展示该股票的流水卡片，点「编辑」可在卡片内改字段，「删除」删单条；
+ * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键；
+ * - 新增股票只需名称 + 状态，创建后直接进入快速记录。
  */
 import { TFile, type App } from "obsidian";
 import { errorMessage } from "../../core/errors";
@@ -17,22 +17,27 @@ import { ensureParentFolder } from "../../core/vault-fs";
 import { Modal } from "../../core/ui/modal";
 import { Notice } from "../../core/ui/notice";
 import { confirmAction } from "../../core/ui/confirm-modal";
-import { DatePicker } from "../../core/ui/date-picker";
 import { Dropdown } from "../../core/ui/dropdown";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
 import {
   GP_STATUSES,
+  addReviewEntry,
+  addReviewRecord,
   deleteReviewEntry,
   deleteReviewRecord,
   ensureReviewTemplate,
   formatGpDate,
+  formatGpDateTime,
   isGpDate,
   listReviewEntries,
   migrateLegacyReviewEntries,
   moveReviewEntry,
   parseGpDataSource,
+  recordClockPart,
+  recordDatePart,
   renderReviewDocument,
-  upsertReviewRecord,
+  resolveRecordTime,
+  updateReviewRecord,
   type GpDataSource,
   type GpEntryView,
   type GpRecordView,
@@ -77,7 +82,7 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
     }
 
     let doc = ensureReviewTemplate(targetContent);
-    // 旧格式（## 下直接写字段）迁移到文件最后修改那天的每日记录
+    // 旧格式（## 下直接写字段）迁移到文件最后修改那天的记录
     doc = migrateLegacyReviewEntries(doc, dataSource.fields, formatGpDate(new Date(targetMtime)));
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
@@ -95,21 +100,22 @@ async function writeTarget(app: App, targetPath: string, doc: GpReviewDocument):
   else await app.vault.adapter.write(targetPath, content);
 }
 
+type FieldControl = Dropdown | HTMLTextAreaElement;
+
 class GpReviewModal extends Modal {
   private doc: GpReviewDocument;
   private selected: string | null = null;
   private status: GpStatus = "候选";
-  private selectedDate = formatGpDate();
+  private editingTime: string | null = null;
   private listEl!: HTMLElement;
-  private datesEl!: HTMLElement;
-  private formEl!: HTMLElement;
-  private nameInput!: HTMLInputElement;
-  private statusSelect!: Dropdown;
-  private datePicker: DatePicker | null = null;
-  private hintEl: HTMLElement | null = null;
-  private deleteDayBtn: HTMLButtonElement | null = null;
-  private fieldControls = new Map<string, Dropdown | HTMLTextAreaElement>();
+  private mainEl!: HTMLElement;
+  private timelineEl: HTMLElement | null = null;
+  private nameInput: HTMLInputElement | null = null;
   private dropdowns: Dropdown[] = [];
+  private composerDropdowns: Dropdown[] = [];
+  private editDropdowns: Dropdown[] = [];
+  private composerControls = new Map<string, FieldControl>();
+  private editControls = new Map<string, FieldControl>();
   private busy = false;
   private dragName: string | null = null;
 
@@ -132,37 +138,58 @@ class GpReviewModal extends Modal {
 
     const layout = this.contentEl.createDiv({ cls: "obplugin-gp-layout" });
     this.listEl = layout.createDiv({ cls: "obplugin-gp-list" });
-    this.datesEl = layout.createDiv({ cls: "obplugin-gp-dates" });
-    this.formEl = layout.createDiv({ cls: "obplugin-gp-form" });
+    this.mainEl = layout.createDiv({ cls: "obplugin-gp-main" });
+
+    // 打开时优先落在「持有中」第一只股票，早上 9 点直接就能记
+    const views = listReviewEntries(this.doc, this.dataSource.fields);
+    const initial = views.find((item) => item.status === "持有中") ?? views[0] ?? null;
+    if (initial) {
+      this.selected = initial.name;
+      this.status = initial.status ?? "候选";
+    }
     this.render();
   }
 
   onClose(): void {
-    this.disposeFormControls();
+    this.disposeAllControls();
     this.endItemDrag();
     this.contentEl.empty();
   }
 
-  private disposeFormControls(): void {
-    for (const dropdown of this.dropdowns) dropdown.destroy();
-    this.dropdowns = [];
-    this.datePicker?.destroy();
-    this.datePicker = null;
-    this.fieldControls.clear();
-    this.hintEl = null;
-    this.deleteDayBtn = null;
+  private disposeAllControls(): void {
+    this.disposeDropdowns(this.dropdowns);
+    this.disposeDropdowns(this.composerDropdowns);
+    this.disposeDropdowns(this.editDropdowns);
+    this.composerControls.clear();
+    this.editControls.clear();
+    this.timelineEl = null;
+    this.nameInput = null;
+  }
+
+  private disposeDropdowns(list: Dropdown[]): void {
+    for (const dropdown of list) dropdown.destroy();
+    list.length = 0;
+  }
+
+  private disposeEditControls(): void {
+    this.disposeDropdowns(this.editDropdowns);
+    this.editControls.clear();
   }
 
   private render(): void {
-    // 重绘前先销毁旧控件：下拉 / 日历展开层挂在 body 上，不能随表单节点一起残留
-    this.disposeFormControls();
+    this.disposeAllControls();
     this.endItemDrag();
     this.listEl.empty();
-    this.datesEl.empty();
-    this.formEl.empty();
+    this.mainEl.empty();
     this.renderList();
-    this.renderDates();
-    this.renderForm();
+    this.renderMain();
+  }
+
+  private currentView(): GpEntryView | undefined {
+    if (!this.selected) return undefined;
+    return listReviewEntries(this.doc, this.dataSource.fields).find(
+      (item) => item.name === this.selected,
+    );
   }
 
   private renderList(): void {
@@ -220,14 +247,13 @@ class GpReviewModal extends Modal {
         if (item.records.length > 0) {
           btn.createSpan({
             cls: "obplugin-gp-item-count",
-            text: `${item.records.length} 天`,
+            text: `${item.records.length} 条`,
           });
         }
         const selectItem = (): void => {
           this.selected = item.name;
           this.status = status;
-          // 选中股票默认回到今天，准备记今天的记录；历史在同一条目下点选
-          this.selectedDate = formatGpDate();
+          this.editingTime = null;
           this.render();
         };
         btn.addEventListener("click", selectItem);
@@ -256,191 +282,396 @@ class GpReviewModal extends Modal {
     }
   }
 
-  /** 中栏：所选股票的日期选择 + 每日记录日期列表；新增股票时还没有可归属的日期 */
-  private renderDates(): void {
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
-    const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
-
-    const head = this.datesEl.createDiv({ cls: "obplugin-gp-list-head" });
-    head.createSpan({ cls: "obplugin-gp-list-title", text: "记录日期" });
-    if (view) head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 天` });
-
+  private renderMain(): void {
+    const view = this.currentView();
     if (!view) {
-      this.datesEl.createDiv({
-        cls: "obplugin-gp-empty",
-        text: this.selected ? "股票不存在" : "选择或新增股票后按日期记录",
-      });
+      this.renderNewStock();
       return;
     }
-
-    const pickRow = this.datesEl.createDiv({ cls: "obplugin-gp-date-pick" });
-    this.datePicker = new DatePicker(pickRow, { placeholder: "选择或新增日期" })
-      .setValue(this.selectedDate)
-      .onChange((value) => {
-        if (!isGpDate(value) || value === this.selectedDate) return;
-        this.applyDateSelection(value);
-      });
-
-    const records = [...view.records].sort((a, b) => b.date.localeCompare(a.date));
-    if (records.length === 0) {
-      this.datesEl.createDiv({ cls: "obplugin-gp-empty", text: "暂无记录，选个日期开始记录" });
-      return;
-    }
-    const list = this.datesEl.createDiv({ cls: "obplugin-gp-date-list" });
-    for (const record of records) {
-      const row = list.createEl("button", {
-        cls: `obplugin-gp-history-item${record.date === this.selectedDate ? " is-selected" : ""}`,
-        attr: { type: "button" },
-      });
-      row.dataset.gpDate = record.date;
-      row.createSpan({ cls: "obplugin-gp-history-date", text: record.date });
-      row.createSpan({
-        cls: "obplugin-gp-history-summary",
-        text: this.recordSummary(record) || "（未填字段）",
-      });
-      row.addEventListener("click", () => {
-        this.datePicker?.setValue(record.date);
-        this.applyDateSelection(record.date);
-      });
-    }
+    this.renderStock(view);
   }
 
-  private renderForm(): void {
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
-    const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
-    const status = view?.status ?? this.status;
-    const record = view?.records.find((item) => item.date === this.selectedDate);
-    const values = record?.fields ?? {};
-
-    this.formEl.createDiv({
-      cls: "obplugin-gp-form-title",
-      text: view ? `编辑：${view.name}` : "新增股票",
+  private renderNewStock(): void {
+    const panel = this.mainEl.createDiv({ cls: "obplugin-gp-panel" });
+    panel.createDiv({ cls: "obplugin-gp-form-title", text: "新增股票" });
+    panel.createDiv({
+      cls: "obplugin-gp-hint",
+      text: "先建条目，创建后在右侧流水里随手记录；也可以从左侧拖到其它状态分组",
     });
 
-    const nameRow = this.formEl.createDiv({ cls: "obplugin-gp-field" });
+    const nameRow = panel.createDiv({ cls: "obplugin-gp-field" });
     nameRow.createEl("label", { text: "股票名称" });
     this.nameInput = nameRow.createEl("input", {
       cls: "obplugin-input",
       attr: { type: "text", placeholder: "名称或代码 + 名称" },
     });
-    this.nameInput.value = view?.name ?? "";
-
-    const statusRow = this.formEl.createDiv({ cls: "obplugin-gp-field" });
-    statusRow.createEl("label", { text: "状态" });
-    this.statusSelect = this.createDropdown(statusRow, GP_STATUSES.map((item) => [item, item]));
-    this.statusSelect.setValue(status);
-    this.statusSelect.onChange((value) => {
-      void this.changeStatus(value as GpStatus);
+    this.nameInput.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      void this.createStock();
     });
 
+    const statusRow = panel.createDiv({ cls: "obplugin-gp-field" });
+    statusRow.createEl("label", { text: "状态" });
+    const statusSelect = this.createDropdown(
+      statusRow,
+      this.dropdowns,
+      GP_STATUSES.map((item) => [item, item]),
+    );
+    statusSelect.setValue(this.status);
+    statusSelect.onChange((value) => {
+      this.status = value as GpStatus;
+    });
+
+    const actions = panel.createDiv({ cls: "obplugin-gp-actions" });
+    const createBtn = actions.createEl("button", {
+      cls: "obplugin-btn mod-cta",
+      text: "创建股票",
+      attr: { type: "button" },
+    });
+    createBtn.addEventListener("click", () => void this.createStock());
+    this.nameInput.focus({ preventScroll: true });
+  }
+
+  private renderStock(view: GpEntryView): void {
+    const head = this.mainEl.createDiv({ cls: "obplugin-gp-main-head" });
+    const titleWrap = head.createDiv({ cls: "obplugin-gp-stock" });
+    titleWrap.createSpan({ cls: "obplugin-gp-stock-name", text: view.name });
+    const badgeStatus = view.status ?? "候选";
+    titleWrap.createSpan({
+      cls: `obplugin-gp-badge is-${Math.max(0, GP_STATUSES.indexOf(badgeStatus))}`,
+      text: badgeStatus,
+    });
+
+    const tools = head.createDiv({ cls: "obplugin-gp-stock-tools" });
+    const statusSelect = this.createDropdown(
+      tools,
+      this.dropdowns,
+      GP_STATUSES.map((item) => [item, item]),
+    );
+    statusSelect.setValue(badgeStatus);
+    statusSelect.onChange((value) => {
+      void this.changeStatus(value as GpStatus);
+    });
+    const deleteBtn = tools.createEl("button", {
+      cls: "obplugin-btn mod-warning",
+      text: "删除股票",
+      attr: { type: "button" },
+    });
+    deleteBtn.addEventListener("click", () => this.remove());
+
+    this.renderComposer(view.name);
+    this.timelineEl = this.mainEl.createDiv({ cls: "obplugin-gp-timeline" });
+    this.renderTimeline(view);
+  }
+
+  /** 右栏上方：快速记一条；时间在点「记录」时取当前时刻 */
+  private renderComposer(viewName: string): void {
+    const composer = this.mainEl.createDiv({ cls: "obplugin-gp-composer" });
+    const head = composer.createDiv({ cls: "obplugin-gp-composer-head" });
+    head.createSpan({ cls: "obplugin-gp-form-title", text: "记一条" });
+    head.createSpan({
+      cls: "obplugin-gp-composer-hint",
+      text: "自动记当前时间 · Ctrl/Cmd+Enter 保存",
+    });
+
+    const grid = composer.createDiv({ cls: "obplugin-gp-composer-grid" });
     for (const field of this.dataSource.fields) {
-      const row = this.formEl.createDiv({ cls: "obplugin-gp-field" });
+      const row = grid.createDiv({
+        cls: `obplugin-gp-field${field.type === "enum" ? "" : " is-wide"}`,
+      });
       row.createEl("label", { text: field.label });
       if (field.type === "enum") {
-        const select = this.createDropdown(row, [
+        const select = this.createDropdown(row, this.composerDropdowns, [
           ["", "（未填）"],
           ...field.options.map((option) => [option, option] as [string, string]),
         ]);
-        select.setValue(values[field.label] ?? "");
-        this.fieldControls.set(field.label, select);
+        select.setValue("");
+        this.composerControls.set(field.label, select);
       } else {
         const textarea = row.createEl("textarea", {
           cls: "obplugin-textarea",
-          attr: { rows: "2", placeholder: "" },
+          attr: { rows: "2", placeholder: "记下今天的打算 / 复盘" },
         });
-        textarea.value = values[field.label] ?? "";
-        this.fieldControls.set(field.label, textarea);
+        textarea.value = "";
+        this.composerControls.set(field.label, textarea);
       }
     }
 
-    this.hintEl = this.formEl.createDiv({ cls: "obplugin-gp-hint" });
+    composer.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+      event.preventDefault();
+      void this.record(viewName);
+    });
 
-    const actions = this.formEl.createDiv({ cls: "obplugin-gp-actions" });
-    const saveBtn = actions.createEl("button", {
+    const actions = composer.createDiv({ cls: "obplugin-gp-actions" });
+    const recordBtn = actions.createEl("button", {
       cls: "obplugin-btn mod-cta",
-      text: "保存",
+      text: "记录",
       attr: { type: "button" },
     });
-    saveBtn.addEventListener("click", () => void this.save());
-    if (view) {
-      this.deleteDayBtn = actions.createEl("button", {
+    recordBtn.addEventListener("click", () => void this.record(viewName));
+  }
+
+  /** 右栏下方：按日期分组的流水卡片（倒序），支持卡片内编辑 / 删除 */
+  private renderTimeline(view: GpEntryView): void {
+    if (!this.timelineEl) return;
+    this.disposeEditControls();
+    this.timelineEl.empty();
+
+    const head = this.timelineEl.createDiv({ cls: "obplugin-gp-timeline-head" });
+    head.createSpan({ cls: "obplugin-gp-form-title", text: "记录流水" });
+    head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 条` });
+
+    if (view.records.length === 0) {
+      this.timelineEl.createDiv({
+        cls: "obplugin-gp-empty",
+        text: "还没有记录，填好上方字段点「记录」",
+      });
+      return;
+    }
+
+    const records = [...view.records].sort((a, b) => b.time.localeCompare(a.time));
+    let currentDate = "";
+    for (const record of records) {
+      const date = recordDatePart(record.time);
+      if (date !== currentDate) {
+        currentDate = date;
+        const heading = this.timelineEl.createDiv({ cls: "obplugin-gp-day" });
+        heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
+        heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
+      }
+      const card = this.timelineEl.createDiv({
+        cls: `obplugin-gp-card${record.time === this.editingTime ? " is-editing" : ""}`,
+      });
+      this.renderCard(card, view, record);
+    }
+  }
+
+  private renderCard(card: HTMLElement, view: GpEntryView, record: GpRecordView): void {
+    const head = card.createDiv({ cls: "obplugin-gp-card-head" });
+    const clock = recordClockPart(record.time);
+    head.createSpan({
+      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
+      text: clock || "时间未记",
+    });
+    const actions = head.createDiv({ cls: "obplugin-gp-card-actions" });
+
+    if (record.time === this.editingTime) {
+      for (const field of this.dataSource.fields) {
+        const row = card.createDiv({ cls: "obplugin-gp-field" });
+        row.createEl("label", { text: field.label });
+        const value = record.fields[field.label] ?? "";
+        if (field.type === "enum") {
+          const select = this.createDropdown(row, this.editDropdowns, [
+            ["", "（未填）"],
+            ...field.options.map((option) => [option, option] as [string, string]),
+          ]);
+          select.setValue(value);
+          this.editControls.set(field.label, select);
+        } else {
+          const textarea = row.createEl("textarea", {
+            cls: "obplugin-textarea",
+            attr: { rows: "2" },
+          });
+          textarea.value = value;
+          this.editControls.set(field.label, textarea);
+        }
+      }
+      const editActions = card.createDiv({ cls: "obplugin-gp-actions" });
+      const saveBtn = editActions.createEl("button", {
+        cls: "obplugin-btn mod-cta",
+        text: "保存修改",
+        attr: { type: "button" },
+      });
+      saveBtn.addEventListener("click", () => void this.saveEdit(record.time));
+      const cancelBtn = editActions.createEl("button", {
         cls: "obplugin-btn",
-        text: "删除该日记录",
+        text: "取消",
         attr: { type: "button" },
       });
-      this.deleteDayBtn.addEventListener("click", () => {
-        if (this.selectedDate) this.removeRecord(this.selectedDate);
+      cancelBtn.addEventListener("click", () => {
+        this.editingTime = null;
+        this.renderTimeline(view);
       });
-    }
-    if (view) {
-      const deleteBtn = actions.createEl("button", {
-        cls: "obplugin-btn mod-warning",
-        text: "删除股票",
-        attr: { type: "button" },
-      });
-      deleteBtn.addEventListener("click", () => this.remove());
+      return;
     }
 
-    this.updateDateUi(view, record);
+    const editBtn = actions.createEl("button", {
+      cls: "obplugin-gp-link-btn",
+      text: "编辑",
+      attr: { type: "button" },
+    });
+    editBtn.addEventListener("click", () => {
+      this.editingTime = record.time;
+      this.renderTimeline(view);
+    });
+    const deleteBtn = actions.createEl("button", {
+      cls: "obplugin-gp-link-btn is-danger",
+      text: "删除",
+      attr: { type: "button" },
+    });
+    deleteBtn.addEventListener("click", () => this.removeRecord(record.time));
+
+    const body = card.createDiv({ cls: "obplugin-gp-card-body" });
+    let shown = 0;
+    for (const field of this.dataSource.fields) {
+      const value = record.fields[field.label]?.trim() ?? "";
+      if (!value) continue;
+      shown += 1;
+      const item = body.createDiv({ cls: "obplugin-gp-card-item" });
+      item.createSpan({ cls: "obplugin-gp-card-label", text: field.label });
+      item.createDiv({ cls: "obplugin-gp-card-value", text: value });
+    }
+    if (shown === 0) body.createDiv({ cls: "obplugin-gp-empty", text: "（未填字段）" });
   }
 
-  /** 切换日期时的局部刷新：只更新字段值、提示、删除按钮与历史高亮，不重建整块表单 */
-  private applyDateSelection(date: string): void {
-    this.selectedDate = date;
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
-    const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
-    const record = view?.records.find((item) => item.date === date);
-    const values = record?.fields ?? {};
-    for (const [label, control] of this.fieldControls) {
-      const value = values[label] ?? "";
-      if (control instanceof Dropdown) control.setValue(value);
-      else control.value = value;
-    }
-    this.datePicker?.setValue(date);
-    this.updateDateUi(view, record);
+  private weekdayLabel(date: string): string {
+    if (!isGpDate(date)) return "";
+    const [year, month, day] = date.split("-").map(Number);
+    return `周${"日一二三四五六"[new Date(year, month - 1, day).getDay()]}`;
   }
 
-  private updateDateUi(view: GpEntryView | undefined, record: GpRecordView | undefined): void {
-    if (this.hintEl) {
-      const show = Boolean(view && !record);
-      this.hintEl.hidden = !show;
-      this.hintEl.textContent = show
-        ? `${this.selectedDate} 还没有记录，保存后会新增这一天的记录`
-        : "";
-    }
-    if (this.deleteDayBtn) this.deleteDayBtn.hidden = !record;
-    for (const item of Array.from(
-      this.datesEl.querySelectorAll<HTMLElement>(".obplugin-gp-history-item"),
-    )) {
-      item.classList.toggle("is-selected", item.dataset.gpDate === this.selectedDate);
-    }
-  }
-
-  private recordSummary(record: GpRecordView): string {
-    return this.dataSource.fields
-      .map((field) => record.fields[field.label]?.replace(/\s+/g, " ").trim() ?? "")
-      .filter(Boolean)
-      .join(" · ");
-  }
-
-  /** 统一用插件自研下拉（避免 Electron / Windows 原生 select 展开时闪烁） */
-  private createDropdown(parent: HTMLElement, options: [string, string][]): Dropdown {
+  private createDropdown(
+    parent: HTMLElement,
+    registry: Dropdown[],
+    options: [string, string][],
+  ): Dropdown {
     const dropdown = new Dropdown(parent);
     for (const [value, label] of options) dropdown.addOption(value, label);
-    this.dropdowns.push(dropdown);
+    registry.push(dropdown);
     return dropdown;
   }
 
-  private controlValue(control: Dropdown | HTMLTextAreaElement): string {
+  private controlValue(control: FieldControl): string {
     return control instanceof Dropdown ? control.getValue() : control.value;
+  }
+
+  private collectValues(controls: Map<string, FieldControl>): Record<string, string> {
+    const values: Record<string, string> = {};
+    for (const [label, control] of controls) values[label] = this.controlValue(control);
+    return values;
+  }
+
+  private resetComposerControls(): void {
+    for (const control of this.composerControls.values()) {
+      if (control instanceof Dropdown) control.setValue("");
+      else control.value = "";
+    }
+  }
+
+  private focusComposer(): void {
+    const first = this.composerControls.values().next().value as FieldControl | undefined;
+    if (!first) return;
+    if (first instanceof Dropdown) first.buttonEl.focus({ preventScroll: true });
+    else first.focus({ preventScroll: true });
+  }
+
+  /** 记录或删除单条后只刷新左栏计数与流水，保留上方未提交的草稿 */
+  private refreshTimeline(): void {
+    const view = this.currentView();
+    if (!view) {
+      this.render();
+      return;
+    }
+    this.listEl.empty();
+    this.renderList();
+    this.renderTimeline(view);
   }
 
   private startNew(): void {
     this.selected = null;
     this.status = "候选";
-    this.selectedDate = formatGpDate();
+    this.editingTime = null;
     this.render();
-    this.nameInput.focus();
+  }
+
+  private async createStock(): Promise<void> {
+    if (this.busy) return;
+    const name = this.nameInput?.value.trim() ?? "";
+    if (!name) {
+      new Notice("请填写股票名称", 3000);
+      this.nameInput?.focus();
+      return;
+    }
+    const views = listReviewEntries(this.doc, this.dataSource.fields);
+    if (views.some((item) => item.name === name)) {
+      new Notice(`已存在同名条目「${name}」`, 3000);
+      return;
+    }
+    const status = this.status;
+    this.busy = true;
+    try {
+      const nextDoc = addReviewEntry(this.doc, name, status);
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.selected = name;
+      this.status = status;
+      this.editingTime = null;
+      this.render();
+      this.focusComposer();
+      new Notice(`已新增「${name}」`, 2000);
+    } catch (error) {
+      new Notice(`新增失败：${errorMessage(error)}`, 5000);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async record(viewName: string): Promise<void> {
+    if (this.busy) return;
+    const view = this.currentView();
+    if (!view || view.name !== viewName) return;
+    const values = this.collectValues(this.composerControls);
+    if (!Object.values(values).some((value) => value.trim() !== "")) {
+      new Notice("至少填一个字段再记录", 2500);
+      return;
+    }
+    const time = resolveRecordTime(view.records, formatGpDateTime());
+    this.busy = true;
+    try {
+      const nextDoc = addReviewRecord(this.doc, {
+        status: view.status ?? this.status,
+        name: view.name,
+        time,
+        values,
+        fields: this.dataSource.fields,
+      });
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.resetComposerControls();
+      this.refreshTimeline();
+      this.focusComposer();
+      new Notice(`已记录 ${recordClockPart(time)}`, 1800);
+    } catch (error) {
+      new Notice(`记录失败：${errorMessage(error)}`, 5000);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async saveEdit(time: string): Promise<void> {
+    if (this.busy || !this.selected) return;
+    const name = this.selected;
+    const values = this.collectValues(this.editControls);
+    this.busy = true;
+    try {
+      const nextDoc = updateReviewRecord(this.doc, {
+        name,
+        time,
+        values,
+        fields: this.dataSource.fields,
+      });
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.editingTime = null;
+      this.refreshTimeline();
+      new Notice("已保存修改", 1800);
+    } catch (error) {
+      new Notice(`保存失败：${errorMessage(error)}`, 5000);
+    } finally {
+      this.busy = false;
+    }
   }
 
   private async changeStatus(next: GpStatus, targetName?: string): Promise<void> {
@@ -464,59 +695,7 @@ class GpReviewModal extends Modal {
       new Notice(`「${name}」已移到「${next}」`, 2000);
     } catch (error) {
       new Notice(`状态切换失败：${errorMessage(error)}`, 5000);
-      if (this.selected === name) {
-        this.status = current.status ?? "候选";
-        this.statusSelect?.setValue(this.status);
-      }
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  private async save(): Promise<void> {
-    if (this.busy) return;
-    const name = this.nameInput.value.trim();
-    if (!name) {
-      new Notice("请填写股票名称", 3000);
-      this.nameInput.focus();
-      return;
-    }
-    const date = this.selectedDate;
-    if (!isGpDate(date)) {
-      new Notice("请选择有效的记录日期（YYYY-MM-DD）", 3000);
-      this.datePicker?.focus();
-      return;
-    }
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
-    if (views.some((item) => item.name === name && item.name !== this.selected)) {
-      new Notice(`已存在同名条目「${name}」`, 3000);
-      return;
-    }
-    const status = this.statusSelect.getValue() as GpStatus;
-    const values: Record<string, string> = {};
-    for (const [label, control] of this.fieldControls) {
-      values[label] = this.controlValue(control);
-    }
-
-    this.busy = true;
-    try {
-      const nextDoc = upsertReviewRecord(this.doc, {
-        status,
-        name,
-        date,
-        values,
-        fields: this.dataSource.fields,
-        previousName: this.selected ?? undefined,
-      });
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.selected = name;
-      this.status = status;
-      this.selectedDate = date;
       this.render();
-      new Notice(`已保存「${name}」${date} 的记录（${status}）`, 2000);
-    } catch (error) {
-      new Notice(`保存失败：${errorMessage(error)}`, 5000);
     } finally {
       this.busy = false;
     }
@@ -527,7 +706,7 @@ class GpReviewModal extends Modal {
     const name = this.selected;
     confirmAction(this.app, {
       title: "删除股票条目",
-      message: `确定从「${this.targetPath}」删除「${name}」的全部记录吗？`,
+      message: `确定从「${this.targetPath}」删除「${name}」的全部流水记录吗？`,
       cta: "删除",
       onConfirm: () => {
         const nextDoc = deleteReviewEntry(this.doc, name);
@@ -535,7 +714,7 @@ class GpReviewModal extends Modal {
           .then(() => {
             this.doc = nextDoc;
             this.selected = null;
-            this.selectedDate = formatGpDate();
+            this.editingTime = null;
             this.render();
             new Notice(`已删除「${name}」`, 2000);
           })
@@ -544,21 +723,22 @@ class GpReviewModal extends Modal {
     });
   }
 
-  private removeRecord(date: string): void {
+  private removeRecord(time: string): void {
     if (!this.selected || this.busy) return;
     const name = this.selected;
+    const label = recordClockPart(time) ? time : recordDatePart(time);
     confirmAction(this.app, {
-      title: "删除该日记录",
-      message: `确定删除「${name}」在 ${date} 的记录吗？其它日期不受影响。`,
+      title: "删除该条记录",
+      message: `确定删除「${name}」在 ${label} 的这条记录吗？其它记录不受影响。`,
       cta: "删除",
       onConfirm: () => {
-        const nextDoc = deleteReviewRecord(this.doc, name, date);
+        const nextDoc = deleteReviewRecord(this.doc, name, time);
         void writeTarget(this.app, this.targetPath, nextDoc)
           .then(() => {
             this.doc = nextDoc;
-            this.selectedDate = formatGpDate();
-            this.render();
-            new Notice(`已删除「${name}」${date} 的记录`, 2000);
+            if (this.editingTime === time) this.editingTime = null;
+            this.refreshTimeline();
+            new Notice(`已删除 ${label} 的记录`, 2000);
           })
           .catch((error) => new Notice(`删除失败：${errorMessage(error)}`, 5000));
       },

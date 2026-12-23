@@ -7,18 +7,20 @@
  *   （兼容 2 列 `| | 红 |` 与 3 列 `| | | 红 |` 两种写法）。
  *
  * 目标复盘文件用三个一级标题分块：# 候选 / # 持有中 / # 归档；
- * 每只股票是一个 `## 股票名称` 小节。股票每天跟踪，记录写成一张 Markdown 表格：
+ * 每只股票是一个 `## 股票名称` 小节，记录按时间流水追加成一张 Markdown 表格：
  *
- *   | 日期 | 机构热度 | 龙虎榜情况 | 说明 |
+ *   | 时间 | 机构热度 | 龙虎榜情况 | 说明 |
  *   | --- | --- | --- | --- |
- *   | 2026-12-23 | 红 | 振幅 | 放量 |
+ *   | 2026-12-23 09:05 | 红 | 振幅 | 早盘冲高卖一半 |
+ *   | 2026-12-23 18:10 |  |  | 尾盘接回做T |
  *
- * 表头列由数据源字段固定（首列为「日期」），一格一行、按日期倒序；
+ * 表头列由数据源字段固定（首列为「时间」，值为 `YYYY-MM-DD HH:mm`；兼容只有
+ * `YYYY-MM-DD` 的旧日期行），一行一条、按时间倒序；同一只股票同一天可以有多条。
  * 单元格内的 `|` 保存为 `\|`、换行保存为 `<br>`（数据源字段固定，所以不用小节）。
- * 兼容上一版 `### YYYY-MM-DD` + `- 字段：值` 小节格式：解析时读成同样的每日记录，
- * 下次写回自动转成表格；更早的 `## 股票` 下直接写字段的格式由
- * `migrateLegacyReviewEntries` 迁到首个日期记录。切换状态 = 把整个 `##` 小节
- * （含全部日期记录）搬到目标一级标题下，其它手写内容原样保留。
+ * 兼容上一版 `### YYYY-MM-DD` + `- 字段：值` 小节与「日期」表头：解析后照常读成记录，
+ * 下次写回统一输出「时间」表头；更早的 `## 股票` 下直接写字段的格式由
+ * `migrateLegacyReviewEntries` 迁到首个记录。切换状态 = 把整个 `##` 小节
+ * （含全部记录）搬到目标一级标题下，其它手写内容原样保留。
  */
 export const GP_STATUSES = ["候选", "持有中", "归档"] as const;
 export type GpStatus = (typeof GP_STATUSES)[number];
@@ -35,8 +37,8 @@ export interface GpDataSource {
 }
 
 export interface GpRecordBlock {
-  /** YYYY-MM-DD */
-  date: string;
+  /** `YYYY-MM-DD HH:mm`；旧数据只有 `YYYY-MM-DD`（无时刻） */
+  time: string;
   /** 字段名 → 单元格值（空单元格不存键；表格之外的旧列也原样保留） */
   values: Record<string, string>;
 }
@@ -45,7 +47,7 @@ export interface GpEntryBlock {
   name: string;
   /** 不在记录表格里的手写行（备注 / 尚未迁移的旧字段行） */
   lines: string[];
-  /** 每日记录，表格输入顺序（渲染时按日期倒序） */
+  /** 时间流水记录，表格输入顺序（渲染时按时间倒序） */
   records: GpRecordBlock[];
 }
 
@@ -64,7 +66,7 @@ export interface GpReviewDocument {
 }
 
 export interface GpRecordView {
-  date: string;
+  time: string;
   fields: Record<string, string>;
 }
 
@@ -79,6 +81,7 @@ export interface GpEntryView {
 const H1_PATTERN = /^#\s+(.+?)\s*#*\s*$/;
 const H2_PATTERN = /^##\s+(.+?)\s*#*\s*$/;
 const H3_DATE_PATTERN = /^###\s+(\d{4}-\d{2}-\d{2})\s*#*\s*$/;
+const RECORD_TIME_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}):(\d{2}))?$/;
 const FENCE_PATTERN = /^\s*(?:```|~~~)/;
 
 /** 校验 YYYY-MM-DD 是否为真实存在的日期 */
@@ -99,6 +102,55 @@ export function formatGpDate(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+/** 本地时区的 `YYYY-MM-DD HH:mm`（流水记录时间） */
+export function formatGpDateTime(date: Date = new Date()): string {
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${formatGpDate(date)} ${hours}:${minutes}`;
+}
+
+/**
+ * 规范化记录时间：`YYYY-MM-DD HH:mm` 或旧的纯日期 `YYYY-MM-DD`；
+ * 日期非法或时刻越界返回 null。
+ */
+export function parseGpRecordTime(value: string): string | null {
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  const match = RECORD_TIME_PATTERN.exec(trimmed);
+  if (!match || !isGpDate(match[1])) return null;
+  if (match[2] === undefined) return match[1];
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  if (hours > 23 || minutes > 59) return null;
+  return `${match[1]} ${match[2]}:${match[3]}`;
+}
+
+/** 流水记录日期（YYYY-MM-DD） */
+export function recordDatePart(time: string): string {
+  return parseGpRecordTime(time)?.slice(0, 10) ?? time;
+}
+
+/** 流水记录时刻（HH:mm）；旧纯日期记录返回空串 */
+export function recordClockPart(time: string): string {
+  const normalized = parseGpRecordTime(time);
+  return normalized && normalized.length > 10 ? normalized.slice(11) : "";
+}
+
+/** 追加记录时避免同一分钟撞键：已存在同一时间则顺延 1 分钟（最多试探一天） */
+export function resolveRecordTime(
+  existing: readonly Pick<GpRecordBlock, "time">[],
+  base: string = formatGpDateTime(),
+): string {
+  let current = parseGpRecordTime(base) ?? parseGpRecordTime(formatGpDate()) ?? formatGpDateTime();
+  for (let attempt = 0; attempt < 1440; attempt += 1) {
+    if (!existing.some((record) => record.time === current)) return current;
+    const [datePart, clock = "00:00"] = current.split(" ");
+    const [year, month, day] = datePart.split("-").map(Number);
+    const [hours, minutes] = clock.split(":").map(Number);
+    current = formatGpDateTime(new Date(year, month - 1, day, hours, minutes + 1));
+  }
+  return current;
 }
 
 function splitRow(line: string): string[] {
@@ -221,13 +273,19 @@ function escapeCell(value: string): string {
     .replace(/\n/g, "<br>");
 }
 
+/** 记录表首列表头：新版是「时间」，旧版是「日期」 */
+function recordTimeColumnIndex(header: readonly string[]): number {
+  const timeIndex = header.findIndex((cell) => cell === "时间");
+  return timeIndex >= 0 ? timeIndex : header.indexOf("日期");
+}
+
 function isRecordTableStart(lines: readonly string[], index: number): boolean {
   const headerLine = lines[index]?.trim() ?? "";
   if (!headerLine.startsWith("|")) return false;
   const separatorLine = lines[index + 1]?.trim() ?? "";
   if (!separatorLine.startsWith("|")) return false;
   const header = splitTableCells(headerLine);
-  if (!header.includes("日期")) return false;
+  if (recordTimeColumnIndex(header) < 0) return false;
   return isTableSeparator(splitTableCells(separatorLine));
 }
 
@@ -272,7 +330,7 @@ export function parseReviewDocument(content: string): GpReviewDocument {
   const addColumns = (columns: readonly string[]): void => {
     for (const column of columns) {
       const label = column.trim();
-      if (!label || label === "日期" || doc.recordColumns.includes(label)) continue;
+      if (!label || label === "日期" || label === "时间" || doc.recordColumns.includes(label)) continue;
       doc.recordColumns.push(label);
     }
   };
@@ -289,7 +347,7 @@ export function parseReviewDocument(content: string): GpReviewDocument {
     }
     if (parsed.notes.length > 0) entry.lines.push(...parsed.notes);
     addColumns(Object.keys(parsed.values));
-    entry.records.push({ date: block.date, values: parsed.values });
+    entry.records.push({ time: block.date, values: parsed.values });
   };
 
   let index = 0;
@@ -317,8 +375,8 @@ export function parseReviewDocument(content: string): GpReviewDocument {
 
     if (entry && !legacyBlock && isRecordTableStart(lines, index)) {
       const header = splitTableCells(lines[index]);
-      const dateIndex = header.indexOf("日期");
-      const columns = header.filter((_, cellIndex) => cellIndex !== dateIndex);
+      const timeIndex = recordTimeColumnIndex(header);
+      const columns = header.filter((_, cellIndex) => cellIndex !== timeIndex);
       addColumns(columns);
       let rowIndex = index + 2;
       while (rowIndex < lines.length && lines[rowIndex].trim().startsWith("|")) {
@@ -328,9 +386,9 @@ export function parseReviewDocument(content: string): GpReviewDocument {
           rowIndex += 1;
           continue;
         }
-        const date = (cells[dateIndex] ?? "").trim();
-        if (!isGpDate(date)) {
-          // 日期非法的行不猜、不丢，留作手写行原样保留
+        const time = parseGpRecordTime(cells[timeIndex] ?? "");
+        if (!time) {
+          // 时间非法的行不猜、不丢，留作手写行原样保留
           entry.lines.push(rowLine);
           rowIndex += 1;
           continue;
@@ -339,11 +397,11 @@ export function parseReviewDocument(content: string): GpReviewDocument {
         columns.forEach((column, columnIndex) => {
           const label = column.trim();
           if (!label) return;
-          const cellIndex = columnIndex < dateIndex ? columnIndex : columnIndex + 1;
+          const cellIndex = columnIndex < timeIndex ? columnIndex : columnIndex + 1;
           const value = cells[cellIndex] ?? "";
           if (value !== "") values[label] = value;
         });
-        entry.records.push({ date, values });
+        entry.records.push({ time, values });
         rowIndex += 1;
       }
       index = rowIndex;
@@ -382,7 +440,7 @@ function collectRecordColumns(doc: GpReviewDocument): string[] {
   const seen = new Set<string>();
   const add = (column: string): void => {
     const label = column.trim();
-    if (!label || label === "日期" || seen.has(label)) return;
+    if (!label || label === "日期" || label === "时间" || seen.has(label)) return;
     seen.add(label);
     columns.push(label);
   };
@@ -397,15 +455,15 @@ function collectRecordColumns(doc: GpReviewDocument): string[] {
   return columns;
 }
 
-/** 渲染回 Markdown；所有未识别的手写段落 / 备注都保留，每日记录输出为表格 */
+/** 渲染回 Markdown；所有未识别的手写段落 / 备注都保留，记录按时间倒序输出为表格 */
 export function renderReviewDocument(doc: GpReviewDocument): string {
   const out: string[] = [...doc.preamble];
   const trimTrailingBlank = (): void => {
     while (out.length > 0 && out[out.length - 1].trim() === "") out.pop();
   };
   const columns = collectRecordColumns(doc);
-  const headerRow = `| ${["日期", ...columns].join(" | ")} |`;
-  const separatorRow = `| ${["日期", ...columns].map(() => "---").join(" | ")} |`;
+  const headerRow = `| ${["时间", ...columns].join(" | ")} |`;
+  const separatorRow = `| ${["时间", ...columns].map(() => "---").join(" | ")} |`;
 
   for (const section of doc.sections) {
     trimTrailingBlank();
@@ -426,9 +484,9 @@ export function renderReviewDocument(doc: GpReviewDocument): string {
       if (entry.records.length > 0) {
         trimTrailingBlank();
         out.push("", headerRow, separatorRow);
-        const records = [...entry.records].sort((a, b) => b.date.localeCompare(a.date));
+        const records = [...entry.records].sort((a, b) => b.time.localeCompare(a.time));
         for (const record of records) {
-          const cells = [record.date, ...columns.map((column) => record.values[column] ?? "")];
+          const cells = [record.time, ...columns.map((column) => record.values[column] ?? "")];
           out.push(`| ${cells.map((cell) => escapeCell(cell)).join(" | ")} |`);
         }
       }
@@ -547,7 +605,7 @@ export function listReviewEntries(
         records: entry.records.map((record) => {
           const recordFields: Record<string, string> = {};
           for (const field of fields) recordFields[field.label] = record.values[field.label] ?? "";
-          return { date: record.date, fields: recordFields };
+          return { time: record.time, fields: recordFields };
         }),
         legacyFields: pickFields(entry.lines, fields),
       });
@@ -566,7 +624,7 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
       entries: section.entries.map((entry) => ({
         name: entry.name,
         lines: [...entry.lines],
-        records: entry.records.map((record) => ({ date: record.date, values: { ...record.values } })),
+        records: entry.records.map((record) => ({ time: record.time, values: { ...record.values } })),
       })),
     })),
   };
@@ -623,7 +681,7 @@ export function migrateLegacyReviewEntries(
         if (found) lines.splice(found.start, found.end - found.start);
       }
       entry.lines = lines;
-      entry.records.push({ date, values });
+      entry.records.push({ time: date, values });
       const labels = fields.map((field) => field.label);
       if (next.recordColumns.length === 0) {
         next.recordColumns = [...labels];
@@ -657,13 +715,51 @@ function normalizeValue(value: string | undefined): string {
   return (value ?? "").replace(/\r\n/g, "\n").trim();
 }
 
-/** 新增 / 更新某只股票某一天的记录；previousName 用于重命名（保留全部记录与状态） */
-export function upsertReviewRecord(
+function ensureColumns(
+  doc: GpReviewDocument,
+  fields: readonly GpField[] | undefined,
+  values: Record<string, string>,
+): void {
+  const orderedLabels = (fields ?? []).map((field) => field.label);
+  const keys = [
+    ...orderedLabels,
+    ...Object.keys(values).filter((key) => !orderedLabels.includes(key)),
+  ];
+  const existingColumns = [...doc.recordColumns];
+  for (const key of keys) {
+    if (key && !existingColumns.includes(key)) existingColumns.push(key);
+  }
+  doc.recordColumns = [
+    ...orderedLabels,
+    ...existingColumns.filter((column) => !orderedLabels.includes(column)),
+  ];
+}
+
+/** 只建一只空股票条目（独立于记录，用于「新增股票」；同名已存在则原样返回） */
+export function addReviewEntry(
+  doc: GpReviewDocument,
+  name: string,
+  status: GpStatus,
+): GpReviewDocument {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("股票名称不能为空");
+  if (findEntry(doc, trimmed)) return doc;
+  const next = cloneDoc(doc);
+  const targetIndex = statusSection(next, status);
+  next.sections[targetIndex].entries.push({ name: trimmed, lines: [], records: [] });
+  return next;
+}
+
+/**
+ * 追加一条时间流水记录（不覆盖已有记录）；previousName 用于重命名（保留全部记录与状态）。
+ * 同一分钟撞时间时调用方先用 `resolveRecordTime()` 顺延。
+ */
+export function addReviewRecord(
   doc: GpReviewDocument,
   options: {
     status: GpStatus;
     name: string;
-    date: string;
+    time: string;
     values: Record<string, string>;
     fields?: readonly GpField[];
     previousName?: string;
@@ -671,7 +767,9 @@ export function upsertReviewRecord(
 ): GpReviewDocument {
   const name = options.name.trim();
   if (!name) throw new Error("股票名称不能为空");
-  if (!isGpDate(options.date)) throw new Error("记录日期格式应为 YYYY-MM-DD");
+  const time = parseGpRecordTime(options.time);
+  if (!time) throw new Error("记录时间格式应为 YYYY-MM-DD HH:mm");
+  if (time.length <= 10) throw new Error("记录时间需要精确到分钟（YYYY-MM-DD HH:mm）");
   const sourceName = options.previousName?.trim() || name;
   const next = cloneDoc(doc);
   let found = findEntry(next, sourceName);
@@ -685,37 +783,14 @@ export function upsertReviewRecord(
   const entry = sourceSection.entries[found.entryIndex];
   if (entry.name !== name) entry.name = name;
 
-  const orderedLabels = (options.fields ?? []).map((field) => field.label);
-  const keys = [
-    ...orderedLabels,
-    ...Object.keys(options.values).filter((key) => !orderedLabels.includes(key)),
-  ];
-  // 数据源字段固定表头列顺序，旧表格里数据源已删掉的列保留在后面
-  const existingColumns = [...next.recordColumns];
-  for (const key of keys) {
-    if (key && !existingColumns.includes(key)) existingColumns.push(key);
+  ensureColumns(next, options.fields, options.values);
+  const values: Record<string, string> = {};
+  for (const [key, raw] of Object.entries(options.values)) {
+    const value = normalizeValue(raw);
+    if (value !== "") values[key] = value;
   }
-  next.recordColumns = [
-    ...orderedLabels,
-    ...existingColumns.filter((column) => !orderedLabels.includes(column)),
-  ];
-
-  const existing = entry.records.find((record) => record.date === options.date);
-  if (existing) {
-    for (const key of keys) {
-      const value = normalizeValue(options.values[key]);
-      if (value === "") delete existing.values[key];
-      else existing.values[key] = value;
-    }
-  } else {
-    const values: Record<string, string> = {};
-    for (const key of keys) {
-      const value = normalizeValue(options.values[key]);
-      if (value !== "") values[key] = value;
-    }
-    entry.records.push({ date: options.date, values });
-    entry.records.sort((a, b) => b.date.localeCompare(a.date));
-  }
+  entry.records.push({ time, values });
+  entry.records.sort((a, b) => b.time.localeCompare(a.time));
 
   const targetIndex = statusSection(next, options.status);
   if (found.sectionIndex !== targetIndex) {
@@ -725,18 +800,50 @@ export function upsertReviewRecord(
   return next;
 }
 
-/** 删除某只股票的某一天记录；其它日期与手写内容保留 */
+/** 修改某一条已有流水记录的字段值（记录时间不变；空值删除该字段；旧列其它值保留） */
+export function updateReviewRecord(
+  doc: GpReviewDocument,
+  options: {
+    name: string;
+    time: string;
+    values: Record<string, string>;
+    fields?: readonly GpField[];
+  },
+): GpReviewDocument {
+  const found = findEntry(doc, options.name);
+  if (!found) return doc;
+  const entry = doc.sections[found.sectionIndex].entries[found.entryIndex];
+  const record = entry.records.find((item) => item.time === options.time);
+  if (!record) return doc;
+  const next = cloneDoc(doc);
+  const nextEntry = next.sections[found.sectionIndex].entries[found.entryIndex];
+  const nextRecord = nextEntry.records.find((item) => item.time === options.time);
+  if (!nextRecord) return doc;
+  const labels = new Set([
+    ...(options.fields ?? []).map((field) => field.label),
+    ...Object.keys(options.values),
+  ]);
+  for (const key of labels) {
+    const value = normalizeValue(options.values[key]);
+    if (value === "") delete nextRecord.values[key];
+    else nextRecord.values[key] = value;
+  }
+  ensureColumns(next, options.fields, options.values);
+  return next;
+}
+
+/** 删除某只股票的某一条流水记录；其它记录与手写内容保留 */
 export function deleteReviewRecord(
   doc: GpReviewDocument,
   name: string,
-  date: string,
+  time: string,
 ): GpReviewDocument {
   const found = findEntry(doc, name);
   if (!found) return doc;
   const next = cloneDoc(doc);
   const entry = next.sections[found.sectionIndex].entries[found.entryIndex];
   const before = entry.records.length;
-  entry.records = entry.records.filter((record) => record.date !== date);
+  entry.records = entry.records.filter((record) => record.time !== time);
   return entry.records.length === before ? doc : next;
 }
 
