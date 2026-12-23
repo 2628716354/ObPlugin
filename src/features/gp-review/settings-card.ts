@@ -3,6 +3,7 @@
  * 二级界面只在命令面板触发，不放功能区图标。
  */
 import { featureCardHeader } from "../../core/settings/feature-card";
+import { RUNTIME_ICONS, runtimeIconButton } from "../../core/settings/runtime-block";
 import { settingRow } from "../../core/settings/setting-row";
 
 export function gpReviewSettingsCard(): string {
@@ -13,7 +14,7 @@ export function gpReviewSettingsCard(): string {
     desc: "按数据源表格生成复盘录入界面，把股票条目写进目标 Markdown 的「候选 / 持有中 / 归档」三个区块",
     help: [
       "入口：命令面板「GP复盘：打开复盘界面」（仅通过命令触发）",
-      "数据源文件：第一张表头为「左列 | 类型」的 Markdown 表格；左列填字段名、类型填「枚举」或「文本」；枚举字段下面「左列留空」的每一行类型列都是一个选项（如 红 / 黄 / 绿、振幅 / 涨幅）",
+      "数据源文件：第一张表头为「左列 | 类型」的 Markdown 表格；左列填字段名、类型填「枚举」或「文本」；枚举字段下面「左列留空」的每一行，类型列之后任意非空单元格都是选项（兼容 2 列与 3 列写法，如 红 / 黄 / 绿、振幅 / 涨幅）",
       "目标复盘文件：以「# 候选」「# 持有中」「# 归档」三个一级标题分块，每只股票是「## 股票名称」小节，字段写成「- 字段：值」；文件不存在时自动创建模板",
       "在二级界面切换股票状态时，对应的整个小节会搬到目标一级标题下，手写备注与多行缩进续行原样保留",
     ],
@@ -28,7 +29,11 @@ export function gpReviewSettingsCard(): string {
         control: `
           <div class="obplugin-gp-pick-row">
             <span class="obplugin-row-value" x-text="gpReviewDataSource"></span>
-            <button class="obplugin-btn" type="button" x-on:click="pickGpReviewDataSource">选择…</button>
+            ${runtimeIconButton({
+              icon: RUNTIME_ICONS.folder,
+              tip: "选择二级界面数据源文件",
+              onClick: "pickGpReviewDataSource",
+            })}
           </div>`,
       })}
       ${settingRow({
@@ -38,7 +43,11 @@ export function gpReviewSettingsCard(): string {
         control: `
           <div class="obplugin-gp-pick-row">
             <span class="obplugin-row-value" x-text="gpReviewTarget"></span>
-            <button class="obplugin-btn" type="button" x-on:click="pickGpReviewTarget">选择…</button>
+            ${runtimeIconButton({
+              icon: RUNTIME_ICONS.folder,
+              tip: "选择目标复盘文件",
+              onClick: "pickGpReviewTarget",
+            })}
           </div>`,
       })}
     </div>

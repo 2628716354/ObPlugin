@@ -26,6 +26,21 @@ const DATA_SOURCE = `# 20261223GP日复盘数据源
 | 说明 | 文本 |
 `;
 
+/** 真实 Vault 里的 3 列写法：选项写在第 3 列 */
+const DATA_SOURCE_THREE_COLUMNS = `# 20261223GP日复盘数据源
+
+| 左列    | 类型  |     |
+| ----- | --- | --- |
+| 机构热度  | 枚举  |     |
+|       |     | 红   |
+|       |     | 黄   |
+|       |     | 绿   |
+| 龙虎榜情况 | 枚举  |     |
+|       |     | 振幅  |
+|       |     | 涨幅  |
+| 说明    | 文本  |     |
+`;
+
 const TARGET = `# 候选
 
 ## 甲股
@@ -52,6 +67,14 @@ describe("GP复盘 · 数据源解析", () => {
     const ds = parseGpDataSource(DATA_SOURCE);
     expect(ds.title).toBe("20261223GP日复盘数据源");
     expect(ds.fields).toEqual([
+      { label: "机构热度", type: "enum", options: ["红", "黄", "绿"] },
+      { label: "龙虎榜情况", type: "enum", options: ["振幅", "涨幅"] },
+      { label: "说明", type: "text", options: [] },
+    ]);
+  });
+
+  it("兼容 3 列数据源：左列留空时从类型列之后收集枚举选项", () => {
+    expect(parseGpDataSource(DATA_SOURCE_THREE_COLUMNS).fields).toEqual([
       { label: "机构热度", type: "enum", options: ["红", "黄", "绿"] },
       { label: "龙虎榜情况", type: "enum", options: ["振幅", "涨幅"] },
       { label: "说明", type: "text", options: [] },

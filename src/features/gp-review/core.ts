@@ -3,7 +3,8 @@
  *
  * 数据源是一张 Markdown 表格（表头「左列 | 类型」）：
  * - 左列非空 = 定义一个字段；类型填「枚举」或「文本」；
- * - 枚举字段下面「左列留空」的每一行的类型列都是一个选项。
+ * - 枚举字段下面「左列留空」的每一行，类型列之后的非空单元格都是选项
+ *   （兼容 2 列 `| | 红 |` 与 3 列 `| | | 红 |` 两种写法）。
  *
  * 目标复盘文件用三个一级标题分块：# 候选 / # 持有中 / # 归档；
  * 每只股票是一个 `## 股票名称` 小节，字段写成 `- 字段：值`（支持多行缩进续行）。
@@ -104,10 +105,14 @@ export function parseGpDataSource(content: string): GpDataSource {
     if (left) {
       const isEnum = type === "枚举" || type.toLowerCase() === "enum";
       fields.push({ label: left, type: isEnum ? "enum" : "text", options: [] });
-    } else if (type) {
+    } else {
       const current = fields[fields.length - 1];
-      if (current && current.type === "enum" && !current.options.includes(type)) {
-        current.options.push(type);
+      // 选项行：2 列写法在类型列，3 列及以上写法在类型列之后的列
+      const options = cells.slice(1).filter((cell) => cell !== "");
+      if (current && current.type === "enum") {
+        for (const option of options) {
+          if (!current.options.includes(option)) current.options.push(option);
+        }
       }
     }
   }
@@ -115,7 +120,7 @@ export function parseGpDataSource(content: string): GpDataSource {
   for (const field of fields) {
     if (field.type === "enum" && field.options.length === 0) {
       throw new Error(
-        `数据源字段「${field.label}」标为枚举，但下面没有列出选项（左列留空、类型列填选项）`,
+        `数据源字段「${field.label}」标为枚举，但下面没有列出选项（左列留空、后续列填选项）`,
       );
     }
   }
