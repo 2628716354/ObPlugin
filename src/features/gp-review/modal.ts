@@ -8,7 +8,7 @@
  * - 「＋ 新增」弹 `GpNewStockModal` 对话框填名称 + 状态，建完自动选中并聚焦快速记录；
  * - 右栏只有「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
  * - 左栏每个股票条目带流水图标（`history`），点图标弹 `GpTimelineModal` 按日期分组看该股票全部流水，
- *   流水卡片上的详情图标再弹 `GpRecordModal` 查看完整字段 / 编辑保存 / 删除；
+ *   卡片上的图标直接在卡片内展开字段编辑保存 / 删除（不再嵌套明细弹窗）；
  * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键。
  */
 import { TFile, type App } from "obsidian";
@@ -36,6 +36,7 @@ import {
   recordClockPart,
   recordDatePart,
   renderReviewDocument,
+  resolveGpFieldSpan,
   resolveRecordTime,
   updateReviewRecord,
   type GpDataSource,
@@ -337,11 +338,15 @@ class GpReviewModal extends Modal {
       text: "自动记当前时间 · Ctrl/Cmd+Enter 保存",
     });
 
-    const grid = composer.createDiv({ cls: "obplugin-gp-composer-grid" });
+    const useWidths = this.dataSource.fields.some((field) => field.width !== undefined);
+    const grid = composer.createDiv({
+      cls: `obplugin-gp-composer-grid${useWidths ? " has-widths" : ""}`,
+    });
     for (const field of this.dataSource.fields) {
       const row = grid.createDiv({
         cls: `obplugin-gp-field${field.type === "enum" ? "" : " is-wide"}`,
       });
+      if (useWidths) row.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
       row.createEl("label", { text: field.label });
       if (field.type === "enum") {
         const select = this.createDropdown(row, this.composerDropdowns, [

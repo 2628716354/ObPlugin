@@ -1,10 +1,11 @@
 /**
  * GP复盘：数据源与目标复盘文件的纯逻辑（不依赖 obsidian / DOM）。
  *
- * 数据源是一张 Markdown 表格（表头「左列 | 类型」）：
- * - 左列非空 = 定义一个字段；类型填「枚举」或「文本」；
- * - 枚举字段下面「左列留空」的每一行，类型列之后的非空单元格都是选项
- *   （兼容 2 列 `| | 红 |` 与 3 列 `| | | 红 |` 两种写法）。
+ * 数据源是一张 Markdown 表格（表头「左列 | 类型」，可选第三列「宽度」）：
+ * - 左列非空 = 定义一个字段；类型填「枚举」或「文本」；宽度填百分比（如 100% / 50%），
+ *   留空则文本默认 100、枚举默认 50（完全不写「宽度」列时沿用旧的自适应布局）；
+ * - 枚举字段下面「左列留空」的每一行，除「宽度」百分比外的非空单元格都是选项
+ *   （兼容 2 列 `| | 红 |`、3 列 `| | | 红 |` 与带宽度列的 `| | 红 | |` 写法）。
  *
  * 目标复盘文件用三个一级标题分块：# 候选 / # 持有中 / # 归档；
  * 每只股票是一个 `## 股票名称` 小节，记录按时间流水追加成一张 Markdown 表格：
@@ -29,6 +30,8 @@ export interface GpField {
   label: string;
   type: "enum" | "text";
   options: string[];
+  /** 录入区宽度（百分比 1–100，来自数据源「宽度」列；未填则没有该属性） */
+  width?: number;
 }
 
 export interface GpDataSource {
@@ -174,6 +177,30 @@ function isTableSeparator(cells: readonly string[]): boolean {
   return cells.length >= 1 && cells.every((cell) => cell === "" || /^:?-{3,}:?$/.test(cell));
 }
 
+/** 解析「宽度」列：空白 → undefined；非空必须是 1–100 的百分比数字 */
+function parseGpFieldWidth(raw: string, label: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const match = /^(\d+(?:\.\d+)?)\s*(%?)$/.exec(trimmed);
+  if (!match) {
+    throw new Error(`数据源字段「${label}」的宽度应填百分比（如 100% / 50%）`);
+  }
+  const width = Number(match[1]);
+  if (!Number.isFinite(width) || width <= 0 || width > 100) {
+    throw new Error(`数据源字段「${label}」的宽度需在 1%–100% 之间`);
+  }
+  return Math.round(width * 100) / 100;
+}
+
+/**
+ * 字段在录入区占的百分比宽度（1–100，供 100 列网格 `gridColumn: span N` 使用）：
+ * 显式「宽度」优先，否则文本默认整行、枚举默认半行。
+ */
+export function resolveGpFieldSpan(field: Pick<GpField, "type" | "width">): number {
+  const raw = field.width ?? (field.type === "text" ? 100 : 50);
+  return Math.min(100, Math.max(1, Math.round(raw)));
+}
+
 /** 解析数据源表格；表头 / 分隔行 / 枚举选项缺失时给出明确报错 */
 export function parseGpDataSource(content: string): GpDataSource {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
@@ -181,11 +208,18 @@ export function parseGpDataSource(content: string): GpDataSource {
   const title = heading ? heading.replace(/^#{1,6}\s+/, "").trim() : "GP复盘数据源";
 
   let headerIndex = -1;
+  /** 「宽度」列下标（可选；-1 表示没有该列） */
+  let widthColumnIndex = -1;
   for (let i = 0; i < lines.length; i += 1) {
     const cells = splitRow(lines[i]);
     if (cells.length < 2) continue;
     if (cells[0].replace(/\s/g, "") === "左列" && cells[1].replace(/\s/g, "") === "类型") {
       headerIndex = i;
+      widthColumnIndex = cells.findIndex(
+        (cell, cellIndex) =>
+          cellIndex >= 2 &&
+          (cell.replace(/\s/g, "") === "宽度" || cell.trim().toLowerCase() === "width"),
+      );
       break;
     }
   }
@@ -210,11 +244,31 @@ export function parseGpDataSource(content: string): GpDataSource {
     const type = cells[1] ?? "";
     if (left) {
       const isEnum = type === "枚举" || type.toLowerCase() === "enum";
-      fields.push({ label: left, type: isEnum ? "enum" : "text", options: [] });
+      const width = parseGpFieldWidth(
+        widthColumnIndex >= 0 ? (cells[widthColumnIndex] ?? "") : "",
+        left,
+      );
+      fields.push({
+        label: left,
+        type: isEnum ? "enum" : "text",
+        options: [],
+        ...(width !== undefined ? { width } : {}),
+      });
     } else {
       const current = fields[fields.length - 1];
-      // 选项行：2 列写法在类型列，3 列及以上写法在类型列之后的列
-      const options = cells.slice(1).filter((cell) => cell !== "");
+      // 选项行：2 列写法在类型列，3 列及以上写法在类型列之后的列；
+      // 带「宽度」列时跳过宽度列的百分比单元格
+      const options = cells.slice(1).filter((cell, offset) => {
+        if (cell === "") return false;
+        const columnIndex = offset + 1;
+        if (
+          columnIndex === widthColumnIndex &&
+          /^\d+(?:\.\d+)?\s*%?$/.test(cell.trim())
+        ) {
+          return false;
+        }
+        return true;
+      });
       if (current && current.type === "enum") {
         for (const option of options) {
           if (!current.options.includes(option)) current.options.push(option);

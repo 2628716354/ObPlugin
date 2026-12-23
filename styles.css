@@ -6514,6 +6514,20 @@ body.tp-resizing {
   border-color: var(--background-modifier-border-hover);
 }
 
+.obplugin-gp-card.is-editing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  border-color: var(--interactive-accent);
+}
+
+.obplugin-gp-card-editing-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
 .obplugin-gp-card-head {
   display: flex;
   align-items: center;
@@ -6553,9 +6567,8 @@ body.tp-resizing {
   height: 24px;
 }
 
-/* 新增股票 / 流水记录：走对话框录入与查看 */
-.obplugin-modal.obplugin-gp-new-modal,
-.obplugin-modal.obplugin-gp-record-modal {
+/* 新增股票 / 流水记录：走对话框 */
+.obplugin-modal.obplugin-gp-new-modal {
   width: min(520px, calc(100vw - 32px));
 }
 
@@ -6564,7 +6577,6 @@ body.tp-resizing {
 }
 
 .obplugin-modal.obplugin-gp-new-modal .obplugin-modal-content,
-.obplugin-modal.obplugin-gp-record-modal .obplugin-modal-content,
 .obplugin-modal.obplugin-gp-timeline-modal .obplugin-modal-content {
   display: flex;
   flex-direction: column;
@@ -6582,63 +6594,27 @@ body.tp-resizing {
   margin-left: auto;
 }
 
-.obplugin-gp-record-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--size-4-2);
-}
-
-.obplugin-gp-record-stock {
-  font-size: var(--font-ui-medium);
-  font-weight: var(--font-semibold);
-}
-
-.obplugin-gp-record-time {
-  color: var(--text-muted);
-  font-size: var(--font-ui-small);
-  font-variant-numeric: tabular-nums;
-}
-
-.obplugin-gp-record-fields {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
-  padding: var(--size-4-3);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  background-color: var(--background-secondary);
-}
-
-.obplugin-gp-record-row {
-  display: flex;
-  align-items: baseline;
-  gap: var(--size-4-3);
-}
-
-.obplugin-gp-record-label {
-  flex: 0 0 auto;
-  min-width: 5em;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-gp-record-value {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: var(--font-ui-small);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.obplugin-gp-record-value.is-empty {
-  color: var(--text-faint);
-}
-
 .obplugin-gp-record-edit {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
+  min-width: 0;
+}
+
+/* 数据源带「宽度」列：100 列网格按字段宽度跨列，列间留白用 padding 模拟 */
+.obplugin-gp-composer-grid.has-widths,
+.obplugin-gp-record-edit.has-widths {
+  display: grid;
+  grid-template-columns: repeat(100, minmax(0, 1fr));
+  column-gap: 0;
+  row-gap: var(--size-4-2);
+  align-items: start;
+  margin-inline: calc(var(--size-4-3) / -2);
+}
+
+.obplugin-gp-composer-grid.has-widths > .obplugin-gp-field,
+.obplugin-gp-record-edit.has-widths > .obplugin-gp-field {
+  padding-inline: calc(var(--size-4-3) / 2);
 }
 
 .obplugin-gp-record-actions {
@@ -6659,5 +6635,17 @@ body.tp-resizing {
 
   .obplugin-gp-main-head {
     flex-wrap: wrap;
+  }
+
+  .obplugin-gp-composer-grid.has-widths,
+  .obplugin-gp-record-edit.has-widths {
+    grid-template-columns: minmax(0, 1fr);
+    margin-inline: 0;
+  }
+
+  .obplugin-gp-composer-grid.has-widths > .obplugin-gp-field,
+  .obplugin-gp-record-edit.has-widths > .obplugin-gp-field {
+    grid-column: 1 / -1 !important;
+    padding-inline: 0;
   }
 }

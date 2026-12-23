@@ -19,6 +19,7 @@ import {
   recordClockPart,
   recordDatePart,
   renderReviewDocument,
+  resolveGpFieldSpan,
   resolveRecordTime,
   setEntryFieldValue,
   updateReviewRecord,
@@ -51,6 +52,26 @@ const DATA_SOURCE_THREE_COLUMNS = `# 20261223GP日复盘数据源
 |       |     | 振幅  |
 |       |     | 涨幅  |
 | 说明    | 文本  |     |
+`;
+
+/** 带「宽度」列的数据源：选项写在类型列，宽度列为百分比 */
+const DATA_SOURCE_WITH_WIDTH = `# 20261223GP日复盘数据源
+
+| 左列 | 类型 | 宽度 |
+| --- | --- | --- |
+| 预期动作 | 枚举 | 100% |
+|  | 建仓 |  |
+|  | 做T |  |
+|  | 跑路 |  |
+| 机构热度 | 枚举 | 50% |
+|  | 红 |  |
+|  | 黄 |  |
+|  | 绿 |  |
+| 龙虎榜情况 | 枚举 | 50% |
+|  | 日-换手率20% |  |
+|  | 日-振幅15% |  |
+|  | 日-涨幅偏离指数±7% |  |
+| 说明 | 文本 | 100% |
 `;
 
 /** 旧格式（无时间记录）：字段直接写在 ## 股票下 */
@@ -159,6 +180,44 @@ describe("GP复盘 · 数据源解析", () => {
       { label: "龙虎榜情况", type: "enum", options: ["振幅", "涨幅"] },
       { label: "说明", type: "text", options: [] },
     ]);
+  });
+
+  it("解析可选「宽度」列百分比，并支持缺省宽度回退枚举 50 / 文本 100", () => {
+    expect(parseGpDataSource(DATA_SOURCE_WITH_WIDTH).fields).toEqual([
+      { label: "预期动作", type: "enum", options: ["建仓", "做T", "跑路"], width: 100 },
+      { label: "机构热度", type: "enum", options: ["红", "黄", "绿"], width: 50 },
+      {
+        label: "龙虎榜情况",
+        type: "enum",
+        options: ["日-换手率20%", "日-振幅15%", "日-涨幅偏离指数±7%"],
+        width: 50,
+      },
+      { label: "说明", type: "text", options: [], width: 100 },
+    ]);
+    const blankWidth = parseGpDataSource(
+      "| 左列 | 类型 | 宽度 |\n| --- | --- | --- |\n| 机构热度 | 枚举 |  |\n|  | 红 |  |\n| 说明 | 文本 |  |\n",
+    );
+    expect(blankWidth.fields).toEqual([
+      { label: "机构热度", type: "enum", options: ["红"] },
+      { label: "说明", type: "text", options: [] },
+    ]);
+    expect(blankWidth.fields.map((field) => resolveGpFieldSpan(field))).toEqual([50, 100]);
+    expect(resolveGpFieldSpan({ type: "enum", width: 100 })).toBe(100);
+    expect(resolveGpFieldSpan({ type: "text", width: 33.3 })).toBe(33);
+    expect(resolveGpFieldSpan({ type: "enum" })).toBe(50);
+  });
+
+  it("宽度列写法非法或越界时报错", () => {
+    expect(() =>
+      parseGpDataSource(
+        "| 左列 | 类型 | 宽度 |\n| --- | --- | --- |\n| 机构热度 | 枚举 | 半宽 |\n|  | 红 |  |\n",
+      ),
+    ).toThrow(/宽度应填百分比/);
+    expect(() =>
+      parseGpDataSource(
+        "| 左列 | 类型 | 宽度 |\n| --- | --- | --- |\n| 机构热度 | 枚举 | 150% |\n|  | 红 |  |\n",
+      ),
+    ).toThrow(/1%–100%/);
   });
 
   it("缺表头 / 缺分隔行 / 枚举无选项都报错", () => {

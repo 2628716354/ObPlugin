@@ -1,17 +1,22 @@
 /**
  * GP复盘「流水记录」弹窗：点左栏股票条目上的流水图标打开，
- * 按日期分组倒序展示该股票的全部流水卡片；卡片右侧详情图标再弹
- * `GpRecordModal` 查看完整字段 / 编辑保存 / 删除。
+ * 按日期分组倒序展示该股票的全部流水卡片。
+ *
+ * 改记录不再嵌套第二层明细弹窗：点卡片右侧图标直接在卡片内展开可编辑字段
+ * （保存修改 / 取消 / 删除，删除前二次确认），保持「主界面 → 流水弹窗」两层。
  */
 import type { App } from "obsidian";
+import { confirmAction } from "../../core/ui/confirm-modal";
+import { Dropdown } from "../../core/ui/dropdown";
 import { createIconButton } from "../../core/ui/icon-button";
+import { addActionButton } from "../../core/ui/modal-actions";
 import { Modal } from "../../core/ui/modal";
-import { GpRecordModal } from "./record-modal";
 import {
   GP_STATUSES,
   isGpDate,
   recordClockPart,
   recordDatePart,
+  resolveGpFieldSpan,
   type GpEntryView,
   type GpField,
   type GpRecordView,
@@ -20,15 +25,23 @@ import {
 export interface TimelineModalOptions {
   stockName: string;
   fields: readonly GpField[];
-  /** 每次渲染取最新条目（记录详情弹窗保存 / 删除后父界面已更新 doc） */
+  /** 每次渲染取最新条目（保存 / 删除后父界面已更新 doc） */
   getEntry: () => GpEntryView | undefined;
   onSaveRecord: (time: string, values: Record<string, string>) => Promise<boolean>;
   onDeleteRecord: (time: string) => Promise<boolean>;
 }
 
+type FieldControl = Dropdown | HTMLTextAreaElement;
+
 const WEEKDAYS = "日一二三四五六";
 
 export class GpTimelineModal extends Modal {
+  private editingTime: string | null = null;
+  private busy = false;
+  private editControls = new Map<string, FieldControl>();
+  private editDropdowns: Dropdown[] = [];
+  private actionButtons: HTMLButtonElement[] = [];
+
   constructor(
     app: App,
     private readonly options: TimelineModalOptions,
@@ -43,7 +56,17 @@ export class GpTimelineModal extends Modal {
   }
 
   onClose(): void {
+    this.disposeEditControls();
+    this.actionButtons = [];
+    this.editingTime = null;
+    this.busy = false;
     this.contentEl.empty();
+  }
+
+  private disposeEditControls(): void {
+    for (const dropdown of this.editDropdowns) dropdown.destroy();
+    this.editDropdowns = [];
+    this.editControls.clear();
   }
 
   private weekdayLabel(date: string): string {
@@ -52,8 +75,15 @@ export class GpTimelineModal extends Modal {
     return `周${WEEKDAYS[new Date(year, month - 1, day).getDay()]}`;
   }
 
+  private usesFieldWidths(): boolean {
+    return this.options.fields.some((field) => field.width !== undefined);
+  }
+
   private render(): void {
+    this.disposeEditControls();
+    this.actionButtons = [];
     this.contentEl.empty();
+
     const entry = this.options.getEntry();
     if (!entry) {
       this.contentEl.createDiv({
@@ -94,12 +124,16 @@ export class GpTimelineModal extends Modal {
         heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
         heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
       }
-      const card = timeline.createDiv({ cls: "obplugin-gp-card" });
-      this.renderCard(card, entry.name, record);
+      const editing = record.time === this.editingTime;
+      const card = timeline.createDiv({
+        cls: `obplugin-gp-card${editing ? " is-editing" : ""}`,
+      });
+      if (editing) this.renderEditCard(card, record);
+      else this.renderCard(card, record);
     }
   }
 
-  private renderCard(card: HTMLElement, stockName: string, record: GpRecordView): void {
+  private renderCard(card: HTMLElement, record: GpRecordView): void {
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
     const clock = recordClockPart(record.time);
     head.createSpan({
@@ -117,29 +151,139 @@ export class GpTimelineModal extends Modal {
     });
     createIconButton(head, {
       icon: "file-text",
-      tooltip: "查看记录详情",
+      tooltip: "查看 / 修改这条记录",
       cls: "obplugin-gp-card-open",
       preventDefault: true,
-      onClick: () => this.openRecordModal(stockName, record),
+      onClick: () => this.startEdit(record.time),
     });
   }
 
-  private openRecordModal(stockName: string, record: GpRecordView): void {
-    new GpRecordModal(this.app, {
-      stockName,
-      time: record.time,
-      fields: this.options.fields,
-      values: { ...record.fields },
-      onSave: async (values) => {
-        const ok = await this.options.onSaveRecord(record.time, values);
-        if (ok) this.render();
-        return ok;
-      },
-      onDelete: async () => {
-        const ok = await this.options.onDeleteRecord(record.time);
-        if (ok) this.render();
-        return ok;
-      },
-    }).open();
+  private renderEditCard(card: HTMLElement, record: GpRecordView): void {
+    const head = card.createDiv({ cls: "obplugin-gp-card-head" });
+    const clock = recordClockPart(record.time);
+    head.createSpan({
+      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
+      text: clock || "时间未记",
+    });
+    head.createSpan({
+      cls: "obplugin-gp-card-editing-hint",
+      text: `${recordDatePart(record.time)} · 编辑中`,
+    });
+
+    const useWidths = this.usesFieldWidths();
+    const form = card.createDiv({
+      cls: `obplugin-gp-record-edit${useWidths ? " has-widths" : ""}`,
+    });
+    for (const field of this.options.fields) {
+      const row = form.createDiv({ cls: "obplugin-gp-field" });
+      if (useWidths) row.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
+      row.createEl("label", { text: field.label });
+      const value = record.fields[field.label] ?? "";
+      if (field.type === "enum") {
+        const select = new Dropdown(row);
+        select.addOption("", "（未填）");
+        for (const option of field.options) select.addOption(option, option);
+        select.setValue(value);
+        this.editDropdowns.push(select);
+        this.editControls.set(field.label, select);
+      } else {
+        const textarea = row.createEl("textarea", {
+          cls: "obplugin-textarea",
+          attr: { rows: "3" },
+        });
+        textarea.value = value;
+        this.editControls.set(field.label, textarea);
+      }
+    }
+
+    const actions = card.createDiv({ cls: "obplugin-gp-record-actions" });
+    this.addButton(actions, "删除", "obplugin-btn mod-warning obplugin-gp-record-delete", () =>
+      this.confirmDelete(record.time),
+    );
+    this.addButton(actions, "取消", "obplugin-btn", () => {
+      this.editingTime = null;
+      this.render();
+    });
+    this.addButton(actions, "保存修改", "obplugin-btn mod-cta", () => {
+      void this.save(record.time);
+    });
+    this.focusFirstControl();
+  }
+
+  private addButton(
+    parent: HTMLElement,
+    text: string,
+    cls: string,
+    onClick: () => void,
+  ): HTMLButtonElement {
+    const button = addActionButton(parent, { text, cls, onClick: () => onClick() });
+    this.actionButtons.push(button);
+    return button;
+  }
+
+  private setBusy(busy: boolean): void {
+    this.busy = busy;
+    for (const button of this.actionButtons) button.disabled = busy;
+  }
+
+  private startEdit(time: string): void {
+    if (this.busy) return;
+    this.editingTime = time;
+    this.render();
+  }
+
+  private focusFirstControl(): void {
+    const first = this.editControls.values().next().value as FieldControl | undefined;
+    if (!first) return;
+    if (first instanceof Dropdown) first.buttonEl.focus({ preventScroll: true });
+    else first.focus({ preventScroll: true });
+  }
+
+  private collectValues(): Record<string, string> {
+    const values: Record<string, string> = {};
+    for (const [label, control] of this.editControls) {
+      values[label] = control instanceof Dropdown ? control.getValue() : control.value;
+    }
+    return values;
+  }
+
+  private async save(time: string): Promise<void> {
+    if (this.busy) return;
+    const values = this.collectValues();
+    this.setBusy(true);
+    try {
+      const ok = await this.options.onSaveRecord(time, values);
+      if (ok) {
+        this.editingTime = null;
+        this.render();
+      }
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  private confirmDelete(time: string): void {
+    if (this.busy) return;
+    const label = recordClockPart(time) ? time : recordDatePart(time);
+    confirmAction(this.app, {
+      title: "删除该条记录",
+      message: `确定删除「${this.options.stockName}」在 ${label} 的这条记录吗？其它记录不受影响。`,
+      cta: "删除",
+      onConfirm: () => void this.deleteRecord(time),
+    });
+  }
+
+  private async deleteRecord(time: string): Promise<void> {
+    if (this.busy) return;
+    this.setBusy(true);
+    try {
+      const ok = await this.options.onDeleteRecord(time);
+      if (ok) {
+        this.editingTime = null;
+        this.render();
+      }
+    } finally {
+      this.setBusy(false);
+    }
   }
 }
