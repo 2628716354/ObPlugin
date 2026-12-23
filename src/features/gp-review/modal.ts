@@ -8,6 +8,7 @@ import { ensureParentFolder } from "../../core/vault-fs";
 import { Modal } from "../../core/ui/modal";
 import { Notice } from "../../core/ui/notice";
 import { confirmAction } from "../../core/ui/confirm-modal";
+import { Dropdown } from "../../core/ui/dropdown";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
 import {
   GP_STATUSES,
@@ -79,8 +80,9 @@ class GpReviewModal extends Modal {
   private listEl!: HTMLElement;
   private formEl!: HTMLElement;
   private nameInput!: HTMLInputElement;
-  private statusSelect!: HTMLSelectElement;
-  private fieldControls = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+  private statusSelect!: Dropdown;
+  private fieldControls = new Map<string, Dropdown | HTMLTextAreaElement>();
+  private dropdowns: Dropdown[] = [];
   private busy = false;
 
   constructor(
@@ -107,13 +109,21 @@ class GpReviewModal extends Modal {
   }
 
   onClose(): void {
+    this.disposeDropdowns();
     this.contentEl.empty();
   }
 
+  private disposeDropdowns(): void {
+    for (const dropdown of this.dropdowns) dropdown.destroy();
+    this.dropdowns = [];
+    this.fieldControls.clear();
+  }
+
   private render(): void {
+    // 重绘前先销毁旧下拉：展开层的菜单挂在 body 上，不能随表单节点一起残留
+    this.disposeDropdowns();
     this.listEl.empty();
     this.formEl.empty();
-    this.fieldControls.clear();
     this.renderList();
     this.renderForm();
   }
@@ -179,25 +189,21 @@ class GpReviewModal extends Modal {
 
     const statusRow = this.formEl.createDiv({ cls: "obplugin-gp-field" });
     statusRow.createEl("label", { text: "状态" });
-    this.statusSelect = statusRow.createEl("select", { cls: "dropdown" });
-    for (const item of GP_STATUSES) {
-      this.statusSelect.createEl("option", { value: item, text: item });
-    }
-    this.statusSelect.value = status;
-    this.statusSelect.addEventListener("change", () => {
-      void this.changeStatus(this.statusSelect.value as GpStatus);
+    this.statusSelect = this.createDropdown(statusRow, GP_STATUSES.map((item) => [item, item]));
+    this.statusSelect.setValue(status);
+    this.statusSelect.onChange((value) => {
+      void this.changeStatus(value as GpStatus);
     });
 
     for (const field of this.dataSource.fields) {
       const row = this.formEl.createDiv({ cls: "obplugin-gp-field" });
       row.createEl("label", { text: field.label });
       if (field.type === "enum") {
-        const select = row.createEl("select", { cls: "dropdown" });
-        select.createEl("option", { value: "", text: "（未填）" });
-        for (const option of field.options) {
-          select.createEl("option", { value: option, text: option });
-        }
-        select.value = values[field.label] ?? "";
+        const select = this.createDropdown(row, [
+          ["", "（未填）"],
+          ...field.options.map((option) => [option, option] as [string, string]),
+        ]);
+        select.setValue(values[field.label] ?? "");
         this.fieldControls.set(field.label, select);
       } else {
         const textarea = row.createEl("textarea", {
@@ -226,6 +232,18 @@ class GpReviewModal extends Modal {
     }
   }
 
+  /** 统一用插件自研下拉（避免 Electron / Windows 原生 select 展开时闪烁） */
+  private createDropdown(parent: HTMLElement, options: [string, string][]): Dropdown {
+    const dropdown = new Dropdown(parent);
+    for (const [value, label] of options) dropdown.addOption(value, label);
+    this.dropdowns.push(dropdown);
+    return dropdown;
+  }
+
+  private controlValue(control: Dropdown | HTMLTextAreaElement): string {
+    return control instanceof Dropdown ? control.getValue() : control.value;
+  }
+
   private startNew(): void {
     this.selected = null;
     this.status = "候选";
@@ -252,7 +270,7 @@ class GpReviewModal extends Modal {
     } catch (error) {
       new Notice(`状态切换失败：${errorMessage(error)}`, 5000);
       this.status = current.status ?? "候选";
-      this.statusSelect.value = this.status;
+      this.statusSelect.setValue(this.status);
     } finally {
       this.busy = false;
     }
@@ -271,9 +289,11 @@ class GpReviewModal extends Modal {
       new Notice(`已存在同名条目「${name}」`, 3000);
       return;
     }
-    const status = this.statusSelect.value as GpStatus;
+    const status = this.statusSelect.getValue() as GpStatus;
     const values: Record<string, string> = {};
-    for (const [label, control] of this.fieldControls) values[label] = control.value;
+    for (const [label, control] of this.fieldControls) {
+      values[label] = this.controlValue(control);
+    }
 
     this.busy = true;
     try {
