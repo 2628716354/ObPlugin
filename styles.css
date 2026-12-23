@@ -5975,3 +5975,180 @@ body.tp-resizing {
   outline: 2px dashed var(--interactive-accent);
   outline-offset: -4px;
 }
+
+/* GP复盘：设置卡片文件选择行 */
+.obplugin-gp-pick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.obplugin-gp-pick-row .obplugin-row-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obplugin-gp-pick-row .obplugin-btn {
+  flex: 0 0 auto;
+}
+
+.obplugin-gp-suggest-title {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-medium);
+}
+
+.obplugin-gp-suggest-path {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* GP复盘二级界面：左侧三状态股票列表 + 右侧字段表单 */
+.obplugin-modal.obplugin-gp-modal {
+  width: min(880px, calc(100vw - 32px));
+}
+
+.obplugin-gp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2) var(--size-4-4);
+  margin-bottom: var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(280px, 1.2fr);
+  gap: var(--size-4-4);
+  align-items: start;
+}
+
+.obplugin-gp-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-width: 0;
+}
+
+.obplugin-gp-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-list-title,
+.obplugin-gp-form-title {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.obplugin-gp-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-gp-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-badge {
+  display: inline-block;
+  padding: 1px var(--size-4-2);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  color: var(--text-on-accent);
+  background-color: var(--interactive-accent);
+}
+
+.obplugin-gp-badge.is-1 {
+  background-color: var(--color-orange);
+  color: var(--text-on-accent);
+}
+
+.obplugin-gp-badge.is-2 {
+  background-color: var(--color-faint);
+  color: var(--text-normal);
+}
+
+.obplugin-gp-count {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-empty {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-item {
+  display: block;
+  width: 100%;
+  padding: var(--size-2-2) var(--size-4-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: start;
+  cursor: pointer;
+}
+
+.obplugin-gp-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.obplugin-gp-item.is-selected {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-modifier-active-hover);
+}
+
+.obplugin-gp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-gp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+}
+
+.obplugin-gp-field label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-field .obplugin-textarea {
+  resize: vertical;
+  min-height: 3.2em;
+}
+
+.obplugin-gp-actions {
+  display: flex;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-1);
+}
+
+@media (max-width: 640px) {
+  .obplugin-gp-layout {
+    grid-template-columns: 1fr;
+  }
+}

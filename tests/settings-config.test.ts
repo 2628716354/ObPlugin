@@ -438,3 +438,22 @@ describe("orderFeatures", () => {
     ]);
   });
 });
+
+
+describe("GP复盘设置", () => {
+  it("默认路径为空，旧配置升级后补齐且非法值丢弃", () => {
+    expect(normalizeSettings(null).gpReview).toEqual({
+      dataSourcePath: "",
+      targetPath: "",
+    });
+    const settings = normalizeSettings({
+      schemaVersion: 36,
+      gpReview: { dataSourcePath: "  AWiki/GP数据源.md  ", targetPath: 42 },
+    });
+    expect(settings.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
+    expect(settings.gpReview).toEqual({
+      dataSourcePath: "AWiki/GP数据源.md",
+      targetPath: "",
+    });
+  });
+});

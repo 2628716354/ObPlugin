@@ -50,6 +50,7 @@ export const FAVORITES_CATEGORY: FeatureCategory = {
 /** 功能 id → 分类 id */
 const FEATURE_CATEGORY: Record<string, string> = {
   wiki: "writing",
+  "gp-review": "writing",
   "hover-editor": "writing",
   "floating-toc": "writing",
   export: "content",

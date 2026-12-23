@@ -12,7 +12,8 @@
  * - features/trash-explorer：Obsidian 本地回收站（.trash）浏览与恢复
  * - features/vault-switch：桌面端仓库原地切换（隐藏/唤回窗口）
  * - features/zip-import：导入压缩包（Markdown 到根目录，附件到 Obsidian 指定附件目录）
- * 新增功能只需实现 FeatureModule 并加入 FEATURES，无需改动这里的业务代码。
+ * - features/gp-review：GP复盘（数据源表格生成二级界面，目标 Markdown 三状态管理）
+ * 新增功能只需实现 FeatureModule 并加入 features，无需改动这里的业务代码。
  */
 import { Plugin } from "obsidian";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "./core/feature";
@@ -41,6 +42,7 @@ import { floatingTocFeature } from "./features/floating-toc";
 import { hoverEditorFeature } from "./features/hover-editor";
 import { trashExplorerFeature } from "./features/trash-explorer";
 import { zipImportFeature } from "./features/zip-import";
+import { gpReviewFeature } from "./features/gp-review";
 import { errorMessage } from "./core/errors";
 
 import { Notice } from "./core/ui/notice";
@@ -61,6 +63,7 @@ export default class ObPluginPlugin extends Plugin {
     trashExplorerFeature,
     vaultSwitchFeature,
     zipImportFeature,
+    gpReviewFeature,
   ];
   /** 已注册功能的清理句柄，停用功能时撤销命令、图标与面板 */
   private readonly registrations = new Map<string, FeatureRegistration>();

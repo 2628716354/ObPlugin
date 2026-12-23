@@ -20,6 +20,8 @@ describe("设置面板分类", () => {
       "hover-editor",
       "trash-explorer",
       "vault-switch",
+      "zip-import",
+      "gp-review",
     ];
     const known = new Set(FEATURE_CATEGORIES.map((item) => item.id));
     for (const id of ids) expect(known.has(categoryOf(id))).toBe(true);

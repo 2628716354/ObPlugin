@@ -10,6 +10,7 @@ import { createAnyToMdState, type AnyToMdState } from "./any-to-md";
 import { createCleanImagesState, type CleanImagesState } from "./clean-images";
 import { createExportState, type ExportState } from "./export";
 import { createFavoritesState, type FavoritesState } from "./favorites";
+import { createGpReviewState, type GpReviewState } from "./gp-review";
 import { createFeatureState, type FeatureState } from "./features";
 import { createFloatingTocState, type FloatingTocState } from "./floating-toc";
 import { createHoverEditorState, type HoverEditorState } from "./hover-editor";
@@ -33,7 +34,8 @@ export type SettingsState = AlpineScope &
   HoverEditorState &
   TabsState &
   FavoritesState &
-  FeatureState & {
+  FeatureState &
+  GpReviewState & {
     init(): void;
   };
 
@@ -53,6 +55,7 @@ export function createSettingsState(ctx: SettingsContext): SettingsState {
     ...createTabsState(ctx),
     ...createFavoritesState(ctx),
     ...createFeatureState(ctx),
+    ...createGpReviewState(ctx),
 
     init(this: SettingsState): void {
       // x-model 改动后写回插件设置
