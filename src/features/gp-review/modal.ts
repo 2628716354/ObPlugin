@@ -3,12 +3,13 @@
  * 把目标 Markdown 当作「候选 / 持有中 / 归档」的数据源。
  *
  * 每只股票是一个 `## 股票名称` 小节，每日记录写成 Markdown 表格（首列日期 + 数据源字段列）：
- * - 左侧列表按状态分组，点选股票默认进入「今天」的记录表单；
- * - 记录日期用自研 DatePicker（替代原生 date input，不闪、跟随主题）；
- * - 切换日期只局部更新字段控件与历史高亮，不整块重建 DOM，避免闪烁；
- * - 右侧下方列出该股票的历史日期，点某一天可回看 / 修订当天字段；
+ * - 三栏布局：左栏股票列表按状态分组、点选股票；中栏是所选股票的日期列表与日期选择；
+ *   右栏是当天记录的详情表单；
+ * - 记录日期用自研 DatePicker（放在中栏，替代原生 date input，不闪、跟随主题）；
+ * - 切换日期只局部更新字段控件与日期高亮，不整块重建 DOM，避免闪烁；
+ * - 中栏点某一天可回看 / 修订当天字段，日期选择器也可挑一个还没有记录的日期新增；
  * - 保存 = 新增或更新所选日期的记录行，不会覆盖其它日期；
- * - 股票条目可拖到左侧其它状态分组直接搬移（整只股票含全部历史一起搬）。
+ * - 左侧股票条目可拖到其它状态分组直接搬移（整只股票含全部历史一起搬）。
  */
 import { TFile, type App } from "obsidian";
 import { errorMessage } from "../../core/errors";
@@ -100,6 +101,7 @@ class GpReviewModal extends Modal {
   private status: GpStatus = "候选";
   private selectedDate = formatGpDate();
   private listEl!: HTMLElement;
+  private datesEl!: HTMLElement;
   private formEl!: HTMLElement;
   private nameInput!: HTMLInputElement;
   private statusSelect!: Dropdown;
@@ -130,6 +132,7 @@ class GpReviewModal extends Modal {
 
     const layout = this.contentEl.createDiv({ cls: "obplugin-gp-layout" });
     this.listEl = layout.createDiv({ cls: "obplugin-gp-list" });
+    this.datesEl = layout.createDiv({ cls: "obplugin-gp-dates" });
     this.formEl = layout.createDiv({ cls: "obplugin-gp-form" });
     this.render();
   }
@@ -155,8 +158,10 @@ class GpReviewModal extends Modal {
     this.disposeFormControls();
     this.endItemDrag();
     this.listEl.empty();
+    this.datesEl.empty();
     this.formEl.empty();
     this.renderList();
+    this.renderDates();
     this.renderForm();
   }
 
@@ -251,6 +256,55 @@ class GpReviewModal extends Modal {
     }
   }
 
+  /** 中栏：所选股票的日期选择 + 每日记录日期列表；新增股票时还没有可归属的日期 */
+  private renderDates(): void {
+    const views = listReviewEntries(this.doc, this.dataSource.fields);
+    const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
+
+    const head = this.datesEl.createDiv({ cls: "obplugin-gp-list-head" });
+    head.createSpan({ cls: "obplugin-gp-list-title", text: "记录日期" });
+    if (view) head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 天` });
+
+    if (!view) {
+      this.datesEl.createDiv({
+        cls: "obplugin-gp-empty",
+        text: this.selected ? "股票不存在" : "选择或新增股票后按日期记录",
+      });
+      return;
+    }
+
+    const pickRow = this.datesEl.createDiv({ cls: "obplugin-gp-date-pick" });
+    this.datePicker = new DatePicker(pickRow, { placeholder: "选择或新增日期" })
+      .setValue(this.selectedDate)
+      .onChange((value) => {
+        if (!isGpDate(value) || value === this.selectedDate) return;
+        this.applyDateSelection(value);
+      });
+
+    const records = [...view.records].sort((a, b) => b.date.localeCompare(a.date));
+    if (records.length === 0) {
+      this.datesEl.createDiv({ cls: "obplugin-gp-empty", text: "暂无记录，选个日期开始记录" });
+      return;
+    }
+    const list = this.datesEl.createDiv({ cls: "obplugin-gp-date-list" });
+    for (const record of records) {
+      const row = list.createEl("button", {
+        cls: `obplugin-gp-history-item${record.date === this.selectedDate ? " is-selected" : ""}`,
+        attr: { type: "button" },
+      });
+      row.dataset.gpDate = record.date;
+      row.createSpan({ cls: "obplugin-gp-history-date", text: record.date });
+      row.createSpan({
+        cls: "obplugin-gp-history-summary",
+        text: this.recordSummary(record) || "（未填字段）",
+      });
+      row.addEventListener("click", () => {
+        this.datePicker?.setValue(record.date);
+        this.applyDateSelection(record.date);
+      });
+    }
+  }
+
   private renderForm(): void {
     const views = listReviewEntries(this.doc, this.dataSource.fields);
     const view = this.selected ? views.find((item) => item.name === this.selected) : undefined;
@@ -278,15 +332,6 @@ class GpReviewModal extends Modal {
     this.statusSelect.onChange((value) => {
       void this.changeStatus(value as GpStatus);
     });
-
-    const dateRow = this.formEl.createDiv({ cls: "obplugin-gp-field" });
-    dateRow.createEl("label", { text: "记录日期" });
-    this.datePicker = new DatePicker(dateRow, { placeholder: "选择记录日期" })
-      .setValue(this.selectedDate)
-      .onChange((value) => {
-        if (!isGpDate(value) || value === this.selectedDate) return;
-        this.applyDateSelection(value);
-      });
 
     for (const field of this.dataSource.fields) {
       const row = this.formEl.createDiv({ cls: "obplugin-gp-field" });
@@ -336,7 +381,6 @@ class GpReviewModal extends Modal {
       deleteBtn.addEventListener("click", () => this.remove());
     }
 
-    if (view) this.renderHistory(view);
     this.updateDateUi(view, record);
   }
 
@@ -366,38 +410,9 @@ class GpReviewModal extends Modal {
     }
     if (this.deleteDayBtn) this.deleteDayBtn.hidden = !record;
     for (const item of Array.from(
-      this.formEl.querySelectorAll<HTMLElement>(".obplugin-gp-history-item"),
+      this.datesEl.querySelectorAll<HTMLElement>(".obplugin-gp-history-item"),
     )) {
       item.classList.toggle("is-selected", item.dataset.gpDate === this.selectedDate);
-    }
-  }
-
-  private renderHistory(view: GpEntryView): void {
-    const history = this.formEl.createDiv({ cls: "obplugin-gp-history" });
-    const head = history.createDiv({ cls: "obplugin-gp-history-head" });
-    head.createSpan({ cls: "obplugin-gp-form-title", text: "历史记录" });
-    head.createSpan({ cls: "obplugin-gp-count", text: `${view.records.length} 天` });
-
-    const records = [...view.records].sort((a, b) => b.date.localeCompare(a.date));
-    if (records.length === 0) {
-      history.createDiv({ cls: "obplugin-gp-empty", text: "暂无历史记录" });
-      return;
-    }
-    for (const record of records) {
-      const row = history.createEl("button", {
-        cls: `obplugin-gp-history-item${record.date === this.selectedDate ? " is-selected" : ""}`,
-        attr: { type: "button" },
-      });
-      row.dataset.gpDate = record.date;
-      row.createSpan({ cls: "obplugin-gp-history-date", text: record.date });
-      row.createSpan({
-        cls: "obplugin-gp-history-summary",
-        text: this.recordSummary(record) || "（未填字段）",
-      });
-      row.addEventListener("click", () => {
-        this.datePicker?.setValue(record.date);
-        this.applyDateSelection(record.date);
-      });
     }
   }
 
@@ -466,7 +481,7 @@ class GpReviewModal extends Modal {
       this.nameInput.focus();
       return;
     }
-    const date = this.datePicker?.getValue().trim() ?? "";
+    const date = this.selectedDate;
     if (!isGpDate(date)) {
       new Notice("请选择有效的记录日期（YYYY-MM-DD）", 3000);
       this.datePicker?.focus();

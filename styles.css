@@ -6223,9 +6223,9 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
-/* GP复盘二级界面：左侧三状态股票列表 + 右侧字段表单 */
+/* GP复盘二级界面：三栏 = 股票列表 / 记录日期 / 当天详情表单 */
 .obplugin-modal.obplugin-gp-modal {
-  width: min(880px, calc(100vw - 32px));
+  width: min(1120px, calc(100vw - 32px));
 }
 
 .obplugin-gp-meta {
@@ -6239,7 +6239,7 @@ body.tp-resizing {
 
 .obplugin-gp-layout {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(280px, 1.2fr);
+  grid-template-columns: minmax(190px, 0.95fr) minmax(180px, 0.95fr) minmax(280px, 1.2fr);
   gap: var(--size-4-4);
   align-items: start;
 }
@@ -6360,10 +6360,34 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
+.obplugin-gp-dates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-width: 0;
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-gp-date-pick {
+  display: flex;
+  flex-direction: column;
+}
+
+.obplugin-gp-date-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  min-width: 0;
+}
+
 .obplugin-gp-form {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
+  min-width: 0;
   padding: var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
@@ -6401,23 +6425,6 @@ body.tp-resizing {
 .obplugin-gp-hint {
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
-}
-
-.obplugin-gp-history {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2-1);
-  margin-top: var(--size-4-2);
-  padding-top: var(--size-4-2);
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.obplugin-gp-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--size-4-2);
-  margin-bottom: var(--size-2-1);
 }
 
 .obplugin-gp-history-item {
@@ -6460,7 +6467,7 @@ body.tp-resizing {
   white-space: nowrap;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .obplugin-gp-layout {
     grid-template-columns: 1fr;
   }
