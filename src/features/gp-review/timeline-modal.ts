@@ -154,6 +154,17 @@ export class GpTimelineModal extends Modal {
     }
   }
 
+  /** 主动作字段：数据源 ID 为 action 或列名含「动作」优先，否则取第一个枚举字段 */
+  private actionField(): GpField | undefined {
+    const fields = this.options.fields;
+    return (
+      fields.find((field) => field.id?.toLowerCase() === "action") ??
+      fields.find((field) => field.label.includes("动作")) ??
+      fields.find((field) => field.type === "enum") ??
+      fields[0]
+    );
+  }
+
   private renderCard(card: HTMLElement, record: GpRecordView): void {
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
     const clock = recordClockPart(record.time);
@@ -161,15 +172,11 @@ export class GpTimelineModal extends Modal {
       cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
       text: clock || "时间未记",
     });
-    const summary: string[] = [];
-    for (const field of this.options.fields) {
-      const value = record.fields[field.label]?.trim() ?? "";
-      if (value) summary.push(`${field.label}：${value.replace(/\s+/g, " ")}`);
+    const action = this.actionField();
+    const actionValue = action ? (record.fields[action.label]?.trim() ?? "") : "";
+    if (actionValue) {
+      head.createSpan({ cls: "obplugin-gp-card-action", text: actionValue });
     }
-    head.createSpan({
-      cls: `obplugin-gp-card-summary${summary.length ? "" : " is-empty"}`,
-      text: summary.length ? summary.join(" · ") : "（未填字段）",
-    });
     createIconButton(head, {
       icon: "file-text",
       tooltip: "在右侧查看 / 修改这条记录",
@@ -177,6 +184,17 @@ export class GpTimelineModal extends Modal {
       preventDefault: true,
       onClick: () => this.startEdit(record.time),
     });
+    // 其余字段按数据源顺序各占一行，只写内容不重复键名
+    for (const field of this.options.fields) {
+      if (field === action) continue;
+      const value = record.fields[field.label]?.trim() ?? "";
+      if (value) {
+        card.createDiv({
+          cls: "obplugin-gp-card-detail",
+          text: value.replace(/\s+/g, " "),
+        });
+      }
+    }
   }
 
   /** 渲染右侧编辑区：未选中时给提示，选中后显示该记录的全部字段 */
