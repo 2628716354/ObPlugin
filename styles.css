@@ -6769,6 +6769,87 @@ body.tp-resizing {
   margin-right: auto;
 }
 
+/* 追加修订的过往版本：编辑区按钮下方只读回看原始记录与中间追加 */
+.obplugin-gp-record-history {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding-top: var(--size-4-3);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.obplugin-gp-record-history-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-record-history-title {
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.obplugin-gp-record-history-count {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-record-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-record-history-item {
+  padding: var(--size-4-2) var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+}
+
+.obplugin-gp-record-history-label {
+  margin-bottom: var(--size-2-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+}
+
+.obplugin-gp-record-history-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+}
+
+.obplugin-gp-record-history-field {
+  display: flex;
+  gap: var(--size-4-2);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.obplugin-gp-record-history-key {
+  flex: 0 0 auto;
+  max-width: 40%;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+.obplugin-gp-record-history-value {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.obplugin-gp-record-history-empty {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
 @media (max-width: 760px) {
   .obplugin-gp-layout,
   .obplugin-gp-timeline-layout {

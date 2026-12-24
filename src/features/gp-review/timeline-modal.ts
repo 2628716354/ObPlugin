@@ -265,7 +265,38 @@ export class GpTimelineModal extends Modal {
     this.addButton(actions, "保存修改", "obplugin-btn mod-cta", () => {
       void this.save(record.time);
     });
+    this.renderHistory(record);
     this.focusFirstControl();
+  }
+
+  /** 追加修订的过往版本：按钮下方只读列出原始记录与中间追加状态（当前值已在表单里） */
+  private renderHistory(record: GpRecordView): void {
+    if (record.history.length === 0) return;
+    const section = this.editorEl.createDiv({ cls: "obplugin-gp-record-history" });
+    const head = section.createDiv({ cls: "obplugin-gp-record-history-head" });
+    head.createSpan({ cls: "obplugin-gp-record-history-title", text: "过往记录" });
+    head.createSpan({
+      cls: "obplugin-gp-record-history-count",
+      text: `${record.history.length} 条`,
+    });
+    const list = section.createDiv({ cls: "obplugin-gp-record-history-list" });
+    for (const snapshot of record.history) {
+      const item = list.createDiv({ cls: "obplugin-gp-record-history-item" });
+      item.createDiv({ cls: "obplugin-gp-record-history-label", text: snapshot.label });
+      const fields = this.options.fields
+        .map((field) => ({ label: field.label, value: snapshot.fields[field.label] ?? "" }))
+        .filter((entry) => entry.value.trim() !== "");
+      if (fields.length === 0) {
+        item.createDiv({ cls: "obplugin-gp-record-history-empty", text: "（空）" });
+        continue;
+      }
+      const body = item.createDiv({ cls: "obplugin-gp-record-history-fields" });
+      for (const entry of fields) {
+        const row = body.createDiv({ cls: "obplugin-gp-record-history-field" });
+        row.createSpan({ cls: "obplugin-gp-record-history-key", text: entry.label });
+        row.createSpan({ cls: "obplugin-gp-record-history-value", text: entry.value });
+      }
+    }
   }
 
   private addButton(

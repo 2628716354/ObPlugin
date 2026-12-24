@@ -20,6 +20,7 @@ export type {
   GpEntryView,
   GpField,
   GpRecordBlock,
+  GpRecordSnapshot,
   GpRecordView,
   GpReviewDocument,
   GpSection,

@@ -10,6 +10,7 @@ import type {
   GpEntryView,
   GpField,
   GpRecordBlock,
+  GpRecordSnapshot,
   GpRecordView,
   GpReviewDocument,
   GpStatus,
@@ -103,20 +104,44 @@ export function listReviewEntries(
         openedTime: entryOpenedTime(entry, fields),
         records: entry.records.map((record): GpRecordView => {
           const effective = effectiveRecordFields(record);
+          const aliasOf = (field: GpField): string | undefined =>
+            field.id ? doc.columnAliases?.[field.id] : undefined;
+          const pickValue = (source: Record<string, string>, field: GpField): string => {
+            const alias = aliasOf(field);
+            return source[field.label] ?? (alias ? source[alias] ?? "" : "");
+          };
+          const hasKey = (source: Record<string, string>, field: GpField): boolean => {
+            const alias = aliasOf(field);
+            return field.label in source || (alias !== undefined && alias in source);
+          };
           const recordFields: Record<string, string> = {};
           const originalFields: Record<string, string> = {};
           for (const field of fields) {
-            const alias = field.id ? doc.columnAliases?.[field.id] : undefined;
-            const pick = (source: Record<string, string>): string =>
-              source[field.label] ?? (alias ? source[alias] ?? "" : "");
-            recordFields[field.label] = pick(effective);
-            originalFields[field.label] = pick(record.values);
+            recordFields[field.label] = pickValue(effective, field);
+            originalFields[field.label] = pickValue(record.values, field);
+          }
+          const revisions = record.revisions ?? [];
+          // 过往版本：原始记录 + 每次追加后的中间状态（最后一次追加 = 当前值，不重复列出）
+          const history: GpRecordSnapshot[] = [];
+          if (revisions.length > 0) {
+            const state: Record<string, string> = { ...originalFields };
+            for (let index = 0; index < revisions.length; index += 1) {
+              history.push({
+                label: index === 0 ? "原始记录" : `第 ${index} 次追加`,
+                fields: { ...state },
+              });
+              const revision = revisions[index];
+              for (const field of fields) {
+                if (hasKey(revision, field)) state[field.label] = pickValue(revision, field);
+              }
+            }
           }
           return {
             time: record.time,
             fields: recordFields,
             originalFields,
-            revisions: record.revisions ?? [],
+            revisions,
+            history,
           };
         }),
         legacyFields: pickFields(entry.lines, fields),

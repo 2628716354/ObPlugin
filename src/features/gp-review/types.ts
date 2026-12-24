@@ -64,6 +64,13 @@ export interface GpReviewDocument {
   columnAliases: Record<string, string>;
 }
 
+export interface GpRecordSnapshot {
+  /** 版本标签：「原始记录」/「第 N 次追加」 */
+  label: string;
+  /** 该版本各字段值（按数据源别名解析成展示字段名） */
+  fields: Record<string, string>;
+}
+
 export interface GpRecordView {
   time: string;
   /** 当前有效值（原记录叠加全部追加修订） */
@@ -71,6 +78,8 @@ export interface GpRecordView {
   /** 原始记录值（用于把过时项画删除线） */
   originalFields: Record<string, string>;
   revisions: Record<string, string>[];
+  /** 追加修订产生的过往版本（原始记录 + 中间追加，不含当前值）；无追加时为空 */
+  history: GpRecordSnapshot[];
 }
 
 export interface GpEntryView {
