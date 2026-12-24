@@ -1,9 +1,9 @@
 /**
- * GP复盘「流水记录」弹窗：点左栏股票条目上的流水图标打开，
- * 按日期分组倒序展示该股票的全部流水卡片。
+ * GP复盘「流水记录」弹窗：点左栏股票条目上的流水图标打开。
  *
- * 改记录不再嵌套第二层明细弹窗：点卡片右侧图标直接在卡片内展开可编辑字段
- * （保存修改 / 取消 / 删除，删除前二次确认），保持「主界面 → 流水弹窗」两层。
+ * 布局参考常见竖向时间轴：左栏按日期分组的轴线 + 节点 + 流水卡片，
+ * 右栏是所选记录的编辑区（点卡片右侧图标在右栏打开表单，不再内联挤占时间轴）。
+ * 保存 / 删除回调父界面写盘，仍保持「主界面 → 流水弹窗」两层。
  */
 import type { App } from "obsidian";
 import { confirmAction } from "../../core/ui/confirm-modal";
@@ -38,6 +38,8 @@ const WEEKDAYS = "日一二三四五六";
 export class GpTimelineModal extends Modal {
   private editingTime: string | null = null;
   private busy = false;
+  private listEl!: HTMLElement;
+  private editorEl!: HTMLElement;
   private editControls = new Map<string, FieldControl>();
   private editDropdowns: Dropdown[] = [];
   private actionButtons: HTMLButtonElement[] = [];
@@ -113,7 +115,20 @@ export class GpTimelineModal extends Modal {
       return;
     }
 
-    const timeline = this.contentEl.createDiv({ cls: "obplugin-gp-timeline" });
+    const layout = this.contentEl.createDiv({ cls: "obplugin-gp-timeline-layout" });
+    this.listEl = layout.createDiv({ cls: "obplugin-gp-timeline-pane" });
+    this.editorEl = layout.createDiv({ cls: "obplugin-gp-editor-pane" });
+    if (!this.editingTime || !entry.records.some((record) => record.time === this.editingTime)) {
+      this.editingTime = null;
+    }
+    this.renderList(entry);
+    this.renderEditor(entry);
+  }
+
+  /** 渲染左侧竖向时间轴：日期节点 + 记录卡片节点 */
+  private renderList(entry: GpEntryView): void {
+    this.listEl.empty();
+    const timeline = this.listEl.createDiv({ cls: "obplugin-gp-timeline" });
     const records = [...entry.records].sort((a, b) => b.time.localeCompare(a.time));
     let currentDate = "";
     for (const record of records) {
@@ -124,12 +139,18 @@ export class GpTimelineModal extends Modal {
         heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
         heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
       }
-      const editing = record.time === this.editingTime;
       const card = timeline.createDiv({
-        cls: `obplugin-gp-card${editing ? " is-editing" : ""}`,
+        cls: `obplugin-gp-card${record.time === this.editingTime ? " is-active" : ""}`,
+        attr: { "data-gp-time": record.time },
       });
-      if (editing) this.renderEditCard(card, record);
-      else this.renderCard(card, record);
+      this.renderCard(card, record);
+    }
+  }
+
+  /** 只切换左栏高亮，不重建列表，保住时间轴滚动位置 */
+  private updateListSelection(): void {
+    for (const card of Array.from(this.listEl.querySelectorAll(".obplugin-gp-card"))) {
+      card.classList.toggle("is-active", card.getAttribute("data-gp-time") === this.editingTime);
     }
   }
 
@@ -151,27 +172,45 @@ export class GpTimelineModal extends Modal {
     });
     createIconButton(head, {
       icon: "file-text",
-      tooltip: "查看 / 修改这条记录",
+      tooltip: "在右侧查看 / 修改这条记录",
       cls: "obplugin-gp-card-open",
       preventDefault: true,
       onClick: () => this.startEdit(record.time),
     });
   }
 
-  private renderEditCard(card: HTMLElement, record: GpRecordView): void {
-    const head = card.createDiv({ cls: "obplugin-gp-card-head" });
-    const clock = recordClockPart(record.time);
-    head.createSpan({
-      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
-      text: clock || "时间未记",
+  /** 渲染右侧编辑区：未选中时给提示，选中后显示该记录的全部字段 */
+  private renderEditor(entry: GpEntryView): void {
+    this.disposeEditControls();
+    this.actionButtons = [];
+    this.editorEl.empty();
+    const record = this.editingTime
+      ? entry.records.find((item) => item.time === this.editingTime)
+      : undefined;
+    if (!record) {
+      this.editorEl.createDiv({ cls: "obplugin-gp-editor-title", text: "记录详情" });
+      this.editorEl.createDiv({
+        cls: "obplugin-gp-hint",
+        text: "点左侧时间轴某条记录右侧的图标，在这里查看和修改。",
+      });
+      return;
+    }
+
+    const head = this.editorEl.createDiv({ cls: "obplugin-gp-editor-head" });
+    const title = head.createDiv({ cls: "obplugin-gp-editor-title", text: "编辑记录" });
+    title.createSpan({
+      cls: "obplugin-gp-editor-time",
+      text: `${recordDatePart(record.time)}${recordClockPart(record.time) ? ` · ${recordClockPart(record.time)}` : ""}`,
     });
-    head.createSpan({
-      cls: "obplugin-gp-card-editing-hint",
-      text: `${recordDatePart(record.time)} · 编辑中`,
+    createIconButton(head, {
+      icon: "x",
+      tooltip: "收起编辑区",
+      cls: "obplugin-gp-editor-close",
+      onClick: () => this.cancelEdit(),
     });
 
     const useWidths = this.usesFieldWidths();
-    const form = card.createDiv({
+    const form = this.editorEl.createDiv({
       cls: `obplugin-gp-record-edit${useWidths ? " has-widths" : ""}`,
     });
     for (const field of this.options.fields) {
@@ -196,14 +235,11 @@ export class GpTimelineModal extends Modal {
       }
     }
 
-    const actions = card.createDiv({ cls: "obplugin-gp-record-actions" });
+    const actions = this.editorEl.createDiv({ cls: "obplugin-gp-record-actions" });
     this.addButton(actions, "删除", "obplugin-btn mod-warning obplugin-gp-record-delete", () =>
       this.confirmDelete(record.time),
     );
-    this.addButton(actions, "取消", "obplugin-btn", () => {
-      this.editingTime = null;
-      this.render();
-    });
+    this.addButton(actions, "取消", "obplugin-btn", () => this.cancelEdit());
     this.addButton(actions, "保存修改", "obplugin-btn mod-cta", () => {
       void this.save(record.time);
     });
@@ -229,7 +265,17 @@ export class GpTimelineModal extends Modal {
   private startEdit(time: string): void {
     if (this.busy) return;
     this.editingTime = time;
-    this.render();
+    this.updateListSelection();
+    const entry = this.options.getEntry();
+    if (entry) this.renderEditor(entry);
+  }
+
+  private cancelEdit(): void {
+    if (this.busy) return;
+    this.editingTime = null;
+    this.updateListSelection();
+    const entry = this.options.getEntry();
+    if (entry) this.renderEditor(entry);
   }
 
   private focusFirstControl(): void {

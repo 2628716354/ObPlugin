@@ -6429,11 +6429,54 @@ body.tp-resizing {
   max-width: 420px;
 }
 
+/* 流水记录：竖向时间轴（轴线 + 日期节点 + 记录节点） */
 .obplugin-gp-timeline {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--size-2-2);
   min-width: 0;
+  padding-left: var(--size-4-4);
+}
+
+.obplugin-gp-timeline::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 7px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--background-modifier-border);
+}
+
+.obplugin-gp-day::before,
+.obplugin-gp-card::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--size-4-4) + 3px);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--background-primary);
+  background-color: var(--text-faint);
+  box-sizing: border-box;
+}
+
+.obplugin-gp-day::before {
+  top: 4px;
+  background-color: var(--interactive-accent);
+}
+
+.obplugin-gp-card::before {
+  top: 12px;
+  width: 8px;
+  height: 8px;
+  left: calc(-1 * var(--size-4-4) + 4px);
+}
+
+.obplugin-gp-card.is-active::before {
+  background-color: var(--interactive-accent);
 }
 
 .obplugin-gp-composer-head {
@@ -6497,10 +6540,11 @@ body.tp-resizing {
 }
 
 .obplugin-gp-day {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: var(--size-4-2);
-  margin-top: var(--size-4-1);
+  margin-top: var(--size-4-2);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
@@ -6511,10 +6555,12 @@ body.tp-resizing {
 
 .obplugin-gp-day-title {
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-medium);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
 }
 
 .obplugin-gp-card {
+  position: relative;
   padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
@@ -6525,18 +6571,9 @@ body.tp-resizing {
   border-color: var(--background-modifier-border-hover);
 }
 
-.obplugin-gp-card.is-editing {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
+.obplugin-gp-card.is-active {
   border-color: var(--interactive-accent);
-}
-
-.obplugin-gp-card-editing-hint {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
+  background-color: var(--background-modifier-active-hover);
 }
 
 .obplugin-gp-card-head {
@@ -6584,7 +6621,7 @@ body.tp-resizing {
 }
 
 .obplugin-modal.obplugin-gp-timeline-modal {
-  width: min(640px, calc(100vw - 32px));
+  width: min(940px, calc(100vw - 32px));
 }
 
 .obplugin-modal.obplugin-gp-new-modal .obplugin-modal-content,
@@ -6603,6 +6640,61 @@ body.tp-resizing {
 
 .obplugin-gp-timeline-modal-head .obplugin-gp-count {
   margin-left: auto;
+}
+
+/* 左栏竖向时间轴 + 右栏记录编辑区 */
+.obplugin-gp-timeline-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr);
+  gap: var(--size-4-4);
+  align-items: start;
+}
+
+.obplugin-gp-timeline-pane {
+  min-width: 0;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: var(--size-2-2);
+}
+
+.obplugin-gp-editor-pane {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  min-width: 0;
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  background-color: var(--background-secondary);
+}
+
+.obplugin-gp-editor-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.obplugin-gp-editor-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.obplugin-gp-editor-time {
+  margin-left: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+.obplugin-gp-editor-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
 }
 
 .obplugin-gp-record-edit {
@@ -6640,8 +6732,13 @@ body.tp-resizing {
 }
 
 @media (max-width: 760px) {
-  .obplugin-gp-layout {
+  .obplugin-gp-layout,
+  .obplugin-gp-timeline-layout {
     grid-template-columns: 1fr;
+  }
+
+  .obplugin-gp-editor-pane {
+    position: static;
   }
 
   .obplugin-gp-main-head {
