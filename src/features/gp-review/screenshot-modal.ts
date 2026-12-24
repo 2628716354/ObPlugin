@@ -7,26 +7,9 @@
 import type { App } from "obsidian";
 import { createIconButton } from "../../core/ui/icon-button";
 import { Modal } from "../../core/ui/modal";
+import { imageExtension } from "./screenshot";
 
-const IMAGE_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "webp",
-  "gif",
-  "bmp",
-  "avif",
-  "svg",
-]);
-
-/** 由文件名或 MIME 推断图片扩展名；非图片返回 null，统一存小写 jpg */
-export function imageExtension(file: Pick<File, "name" | "type">): string | null {
-  const fromName = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (IMAGE_EXTENSIONS.has(fromName)) return fromName === "jpeg" ? "jpg" : fromName;
-  const fromMime = file.type.split("/")[1]?.toLowerCase() ?? "";
-  if (IMAGE_EXTENSIONS.has(fromMime)) return fromMime === "jpeg" ? "jpg" : fromMime;
-  return null;
-}
+export { imageExtension } from "./screenshot";
 
 export interface GpScreenshotModalOptions {
   stockName: string;

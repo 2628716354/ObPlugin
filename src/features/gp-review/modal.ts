@@ -8,7 +8,7 @@
  * - 左栏「＋」图标按钮弹 `GpNewStockModal` 对话框填名称 + 状态，建完自动选中并聚焦快速记录；
  * - 右栏只有「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
  * - 左栏每个股票条目带流水图标（`history`），点图标弹 `GpTimelineModal` 按时间倒序看该股票全部流水，
- *   卡片上的图标直接在卡片内展开字段编辑保存 / 删除（不再嵌套明细弹窗）；
+ *   卡片上的图标直接在右栏展开字段编辑保存 / 删除（不嵌套明细弹窗）；
  * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键；
  * - 状态为「归档」时状态下拉框左侧出现 `image` 图标，上传操作截图到 Obsidian 附件目录并嵌入该股票小节。
  */
@@ -22,7 +22,8 @@ import { Dropdown } from "../../core/ui/dropdown";
 import { createIconButton } from "../../core/ui/icon-button";
 import { attachTooltip } from "../../core/ui/tooltip";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
-import { resolveAttachmentFolder } from "../zip-import/core";
+import { readGpAttachmentFolder } from "./attachment-folder";
+import { imageExtension } from "./screenshot";
 import {
   GP_STATUSES,
   addReviewEntry,
@@ -54,34 +55,16 @@ import {
   type GpReviewDocument,
   type GpStatus,
 } from "./core";
+import {
+  appendGpFieldControl,
+  collectGpFieldControlValues,
+  focusGpFieldControl,
+  resetGpFieldControls,
+  type GpFieldControl,
+} from "./field-controls";
 import { GpNewStockModal } from "./new-stock-modal";
-import { GpScreenshotModal, imageExtension } from "./screenshot-modal";
+import { GpScreenshotModal } from "./screenshot-modal";
 import { GpTimelineModal } from "./timeline-modal";
-
-/** 读 Obsidian 的「附件默认存放路径」，与压缩包导入保持同一套规则 */
-async function readGpAttachmentFolder(app: App): Promise<string> {
-  const vault = app.vault as unknown as { getConfig?: (key: string) => unknown };
-  let raw: unknown;
-  if (typeof vault.getConfig === "function") {
-    try {
-      raw = vault.getConfig("attachmentFolderPath");
-    } catch {
-      raw = undefined;
-    }
-  }
-  if (typeof raw !== "string" || !raw.trim()) {
-    try {
-      const parsed = JSON.parse(await app.vault.adapter.read(".obsidian/app.json")) as Record<
-        string,
-        unknown
-      >;
-      if (typeof parsed.attachmentFolderPath === "string") raw = parsed.attachmentFolderPath;
-    } catch {
-      /* 读不到就按 Vault 根目录处理 */
-    }
-  }
-  return resolveAttachmentFolder(typeof raw === "string" ? raw : "");
-}
 
 /** 打开二级界面；设置不全或数据源格式不对时给出明确提示，不弹空窗 */
 export async function openGpReview(app: App, settings: GpReviewModuleSettings): Promise<void> {
@@ -119,14 +102,11 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
       new Notice(`已创建复盘文件：${targetPath}`, 3000);
     }
 
+    // 旧格式（## 直接写字段）→ 字段别名同步 → 旧截图补宽度 → 各状态按建仓时间归位，再决定是否写回
     let doc = ensureReviewTemplate(targetContent);
-    // 旧格式（## 下直接写字段）迁移到文件最后修改那天的记录
     doc = migrateLegacyReviewEntries(doc, dataSource.fields, formatGpDate(new Date(targetMtime)));
-    // 数据源改了「左列」展示别名时，按 ID 原地改列名，避免新旧别名各留一列
     doc = syncGpRecordColumns(doc, dataSource.fields);
-    // 旧版已插入的复盘截图补 |500 宽度限制
     doc = normalizeGpScreenshotWidths(doc);
-    // 各状态下按建仓时间升序排列，不再按切换先后追加到末尾
     doc = sortReviewEntriesByOpenTime(doc, dataSource.fields);
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
@@ -144,8 +124,6 @@ async function writeTarget(app: App, targetPath: string, doc: GpReviewDocument):
   else await app.vault.adapter.write(targetPath, content);
 }
 
-type FieldControl = Dropdown | HTMLTextAreaElement;
-
 class GpReviewModal extends Modal {
   private doc: GpReviewDocument;
   private selected: string | null = null;
@@ -154,9 +132,11 @@ class GpReviewModal extends Modal {
   private mainEl!: HTMLElement;
   private dropdowns: Dropdown[] = [];
   private composerDropdowns: Dropdown[] = [];
-  private composerControls = new Map<string, FieldControl>();
+  private composerControls = new Map<string, GpFieldControl>();
   private busy = false;
   private dragName: string | null = null;
+  /** 当前 doc 的视图缓存；写盘成功替换 doc 时清空，避免反复全量构建 */
+  private viewsCache: GpEntryView[] | null = null;
 
   constructor(
     app: App,
@@ -180,7 +160,7 @@ class GpReviewModal extends Modal {
     this.mainEl = layout.createDiv({ cls: "obplugin-gp-main" });
 
     // 打开时优先落在「持有中」第一只股票，早上 9 点直接就能记
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
+    const views = this.views();
     const initial = views.find((item) => item.status === "持有中") ?? views[0] ?? null;
     if (initial) {
       this.selected = initial.name;
@@ -215,11 +195,16 @@ class GpReviewModal extends Modal {
     this.renderMain();
   }
 
+  private views(): GpEntryView[] {
+    if (!this.viewsCache) {
+      this.viewsCache = listReviewEntries(this.doc, this.dataSource.fields);
+    }
+    return this.viewsCache;
+  }
+
   private currentView(): GpEntryView | undefined {
     if (!this.selected) return undefined;
-    return listReviewEntries(this.doc, this.dataSource.fields).find(
-      (item) => item.name === this.selected,
-    );
+    return this.views().find((item) => item.name === this.selected);
   }
 
   private renderList(): void {
@@ -231,7 +216,7 @@ class GpReviewModal extends Modal {
       onClick: () => this.startNew(),
     });
 
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
+    const views = this.views();
     for (const status of GP_STATUSES) {
       const group = this.listEl.createDiv({ cls: "obplugin-gp-group" });
       group.dataset.gpStatus = status;
@@ -254,71 +239,70 @@ class GpReviewModal extends Modal {
         void this.changeStatus(status, name);
       });
 
+      const items = views.filter((view) => view.status === status);
       const title = group.createDiv({ cls: "obplugin-gp-group-title" });
       title.createSpan({ cls: `obplugin-gp-badge is-${GP_STATUSES.indexOf(status)}`, text: status });
-      title.createSpan({
-        cls: "obplugin-gp-count",
-        text: String(views.filter((view) => view.status === status).length),
-      });
+      title.createSpan({ cls: "obplugin-gp-count", text: String(items.length) });
 
-      const items = views.filter((view) => view.status === status);
       if (items.length === 0) {
         group.createDiv({ cls: "obplugin-gp-empty", text: "（暂无）" });
         continue;
       }
-      for (const item of items) {
-        // 用 div 而不是 button：Chromium 里 button 设 draggable 后原生拖拽起不来
-        const btn = group.createDiv({
-          cls: `obplugin-gp-item${item.name === this.selected ? " is-selected" : ""}`,
-          attr: { role: "button", tabindex: "0", draggable: "true" },
-        });
-        btn.createSpan({ cls: "obplugin-gp-item-name", text: item.name });
-        if (item.openedTime) {
-          const opened = btn.createSpan({
-            cls: "obplugin-gp-item-opened",
-            text: `建仓 ${item.openedTime.slice(5, 10)}`,
-          });
-          attachTooltip(opened, `建仓时间：${item.openedTime}`);
-        }
-        if (item.records.length > 0) {
-          btn.createSpan({
-            cls: "obplugin-gp-item-count",
-            text: `${item.records.length} 条`,
-          });
-        }
-        createIconButton(btn, {
-          icon: "history",
-          tooltip: item.records.length
-            ? `查看流水记录（${item.records.length} 条）`
-            : "查看流水记录（暂无）",
-          cls: "obplugin-gp-item-open",
-          preventDefault: true,
-          stopPropagation: true,
-          onClick: () => this.openTimelineModal(item.name),
-        });
-        const selectItem = (): void => {
-          this.selected = item.name;
-          this.status = status;
-          this.render();
-        };
-        btn.addEventListener("click", selectItem);
-        btn.addEventListener("keydown", (event) => {
-          if (event.target !== btn) return;
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          selectItem();
-        });
-        btn.addEventListener("dragstart", (event) => {
-          this.dragName = item.name;
-          btn.classList.add("is-dragging");
-          if (event.dataTransfer) {
-            event.dataTransfer.effectAllowed = "move";
-            event.dataTransfer.setData("text/plain", item.name);
-          }
-        });
-        btn.addEventListener("dragend", () => this.endItemDrag());
-      }
+      for (const item of items) this.renderListItem(group, item, status);
     }
+  }
+
+  private renderListItem(group: HTMLElement, item: GpEntryView, status: GpStatus): void {
+    // 用 div 而不是 button：Chromium 里 button 设 draggable 后原生拖拽起不来
+    const btn = group.createDiv({
+      cls: `obplugin-gp-item${item.name === this.selected ? " is-selected" : ""}`,
+      attr: { role: "button", tabindex: "0", draggable: "true" },
+    });
+    btn.createSpan({ cls: "obplugin-gp-item-name", text: item.name });
+    if (item.openedTime) {
+      const opened = btn.createSpan({
+        cls: "obplugin-gp-item-opened",
+        text: `建仓 ${item.openedTime.slice(5, 10)}`,
+      });
+      attachTooltip(opened, `建仓时间：${item.openedTime}`);
+    }
+    if (item.records.length > 0) {
+      btn.createSpan({
+        cls: "obplugin-gp-item-count",
+        text: `${item.records.length} 条`,
+      });
+    }
+    createIconButton(btn, {
+      icon: "history",
+      tooltip: item.records.length
+        ? `查看流水记录（${item.records.length} 条）`
+        : "查看流水记录（暂无）",
+      cls: "obplugin-gp-item-open",
+      preventDefault: true,
+      stopPropagation: true,
+      onClick: () => this.openTimelineModal(item.name),
+    });
+    const selectItem = (): void => {
+      this.selected = item.name;
+      this.status = status;
+      this.render();
+    };
+    btn.addEventListener("click", selectItem);
+    btn.addEventListener("keydown", (event) => {
+      if (event.target !== btn) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      selectItem();
+    });
+    btn.addEventListener("dragstart", (event) => {
+      this.dragName = item.name;
+      btn.classList.add("is-dragging");
+      if (event.dataTransfer) {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", item.name);
+      }
+    });
+    btn.addEventListener("dragend", () => this.endItemDrag());
   }
 
   private endItemDrag(): void {
@@ -362,7 +346,7 @@ class GpReviewModal extends Modal {
         onClick: () => {
           new GpScreenshotModal(this.app, {
             stockName: view.name,
-            onPick: (files) => void this.uploadScreenshots(view.name, files),
+            onPick: (files) => void this.uploadScreenshot(view.name, files),
           }).open();
         },
       });
@@ -409,22 +393,11 @@ class GpReviewModal extends Modal {
         cls: `obplugin-gp-field${field.type === "enum" ? "" : " is-wide"}`,
       });
       if (useWidths) row.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
-      row.createEl("label", { text: field.label });
-      if (field.type === "enum") {
-        const select = this.createDropdown(row, this.composerDropdowns, [
-          ["", "（未填）"],
-          ...field.options.map((option) => [option, option] as [string, string]),
-        ]);
-        select.setValue("");
-        this.composerControls.set(field.label, select);
-      } else {
-        const textarea = row.createEl("textarea", {
-          cls: "obplugin-textarea",
-          attr: { rows: "2", placeholder: "记下今天的打算 / 复盘" },
-        });
-        textarea.value = "";
-        this.composerControls.set(field.label, textarea);
-      }
+      const control = appendGpFieldControl(row, field, this.composerDropdowns, {
+        rows: 2,
+        placeholder: "记下今天的打算 / 复盘",
+      });
+      this.composerControls.set(field.label, control);
     }
 
     composer.addEventListener("keydown", (event) => {
@@ -446,39 +419,62 @@ class GpReviewModal extends Modal {
     new GpTimelineModal(this.app, {
       stockName: name,
       fields: this.dataSource.fields,
-      getEntry: () =>
-        listReviewEntries(this.doc, this.dataSource.fields).find((item) => item.name === name),
+      getEntry: () => this.views().find((item) => item.name === name),
       onSaveRecord: (time, values) => this.saveRecord(name, time, values),
       onAppendRecord: (time, values) => this.appendRecord(name, time, values),
       onDeleteRecord: (time) => this.deleteRecord(name, time),
     }).open();
   }
 
-  private async saveRecord(
+  /**
+   * 统一的写盘 / busy 互斥 / 错误提示包装：
+   * 任务内抛出的任何错误都会以 `${errorPrefix}：...` 提示，busy 时直接返回 fallback。
+   */
+  private async withBusy<T>(
+    errorPrefix: string,
+    task: () => Promise<T>,
+    busyValue: T,
+  ): Promise<T> {
+    if (this.busy) return busyValue;
+    this.busy = true;
+    try {
+      return await task();
+    } catch (error) {
+      new Notice(`${errorPrefix}：${errorMessage(error)}`, 5000);
+      return busyValue;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 写盘成功后替换内存文档并清空视图缓存 */
+  private async persist(nextDoc: GpReviewDocument): Promise<void> {
+    await writeTarget(this.app, this.targetPath, nextDoc);
+    this.doc = nextDoc;
+    this.viewsCache = null;
+  }
+
+  private saveRecord(
     name: string,
     time: string,
     values: Record<string, string>,
   ): Promise<boolean> {
-    if (this.busy) return false;
-    this.busy = true;
-    try {
-      const nextDoc = updateReviewRecord(this.doc, {
-        name,
-        time,
-        values,
-        fields: this.dataSource.fields,
-      });
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.refreshList();
-      new Notice("已保存修改", 1800);
-      return true;
-    } catch (error) {
-      new Notice(`保存失败：${errorMessage(error)}`, 5000);
-      return false;
-    } finally {
-      this.busy = false;
-    }
+    return this.withBusy(
+      "保存失败",
+      async () => {
+        const nextDoc = updateReviewRecord(this.doc, {
+          name,
+          time,
+          values,
+          fields: this.dataSource.fields,
+        });
+        await this.persist(nextDoc);
+        this.refreshList();
+        new Notice("已保存修改", 1800);
+        return true;
+      },
+      false,
+    );
   }
 
   private async appendRecord(
@@ -491,44 +487,37 @@ class GpReviewModal extends Modal {
       new Notice("至少填一个字段再追加", 2500);
       return false;
     }
-    this.busy = true;
-    try {
-      const nextDoc = appendReviewRecordRevision(this.doc, {
-        name,
-        time,
-        values,
-        fields: this.dataSource.fields,
-      });
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.refreshList();
-      new Notice("已追加修订行（原记录保留）", 1800);
-      return true;
-    } catch (error) {
-      new Notice(`追加失败：${errorMessage(error)}`, 5000);
-      return false;
-    } finally {
-      this.busy = false;
-    }
+    return this.withBusy(
+      "追加失败",
+      async () => {
+        const nextDoc = appendReviewRecordRevision(this.doc, {
+          name,
+          time,
+          values,
+          fields: this.dataSource.fields,
+        });
+        await this.persist(nextDoc);
+        this.refreshList();
+        new Notice("已追加修订行（原记录保留）", 1800);
+        return true;
+      },
+      false,
+    );
   }
 
-  private async deleteRecord(name: string, time: string): Promise<boolean> {
-    if (this.busy) return false;
-    this.busy = true;
-    try {
-      const nextDoc = deleteReviewRecord(this.doc, name, time);
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      const label = recordClockPart(time) ? time : recordDatePart(time);
-      this.refreshList();
-      new Notice(`已删除 ${label} 的记录`, 2000);
-      return true;
-    } catch (error) {
-      new Notice(`删除失败：${errorMessage(error)}`, 5000);
-      return false;
-    } finally {
-      this.busy = false;
-    }
+  private deleteRecord(name: string, time: string): Promise<boolean> {
+    return this.withBusy(
+      "删除失败",
+      async () => {
+        const nextDoc = deleteReviewRecord(this.doc, name, time);
+        await this.persist(nextDoc);
+        const label = recordClockPart(time) ? time : recordDatePart(time);
+        this.refreshList();
+        new Notice(`已删除 ${label} 的记录`, 2000);
+        return true;
+      },
+      false,
+    );
   }
 
   private createDropdown(
@@ -542,28 +531,9 @@ class GpReviewModal extends Modal {
     return dropdown;
   }
 
-  private controlValue(control: FieldControl): string {
-    return control instanceof Dropdown ? control.getValue() : control.value;
-  }
-
-  private collectValues(controls: Map<string, FieldControl>): Record<string, string> {
-    const values: Record<string, string> = {};
-    for (const [label, control] of controls) values[label] = this.controlValue(control);
-    return values;
-  }
-
-  private resetComposerControls(): void {
-    for (const control of this.composerControls.values()) {
-      if (control instanceof Dropdown) control.setValue("");
-      else control.value = "";
-    }
-  }
-
   private focusComposer(): void {
-    const first = this.composerControls.values().next().value as FieldControl | undefined;
-    if (!first) return;
-    if (first instanceof Dropdown) first.buttonEl.focus({ preventScroll: true });
-    else first.focus({ preventScroll: true });
+    const first = this.composerControls.values().next().value as GpFieldControl | undefined;
+    if (first) focusGpFieldControl(first);
   }
 
   /** 记录 / 修改 / 删除后只刷新左栏计数，保留右栏上方未提交的草稿 */
@@ -573,9 +543,7 @@ class GpReviewModal extends Modal {
   }
 
   private startNew(): void {
-    const existingNames = listReviewEntries(this.doc, this.dataSource.fields).map(
-      (item) => item.name,
-    );
+    const existingNames = this.views().map((item) => item.name);
     new GpNewStockModal(this.app, {
       existingNames,
       initialStatus: "候选",
@@ -583,57 +551,51 @@ class GpReviewModal extends Modal {
     }).open();
   }
 
-  private async createStock(name: string, status: GpStatus): Promise<boolean> {
-    if (this.busy) return false;
-    this.busy = true;
-    try {
-      const nextDoc = addReviewEntry(this.doc, name, status);
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.selected = name;
-      this.status = status;
-      this.render();
-      this.focusComposer();
-      new Notice(`已新增「${name}」`, 2000);
-      return true;
-    } catch (error) {
-      new Notice(`新增失败：${errorMessage(error)}`, 5000);
-      return false;
-    } finally {
-      this.busy = false;
-    }
+  private createStock(name: string, status: GpStatus): Promise<boolean> {
+    return this.withBusy(
+      "新增失败",
+      async () => {
+        const nextDoc = addReviewEntry(this.doc, name, status);
+        await this.persist(nextDoc);
+        this.selected = name;
+        this.status = status;
+        this.render();
+        this.focusComposer();
+        new Notice(`已新增「${name}」`, 2000);
+        return true;
+      },
+      false,
+    );
   }
 
   private async record(viewName: string): Promise<void> {
     if (this.busy) return;
     const view = this.currentView();
     if (!view || view.name !== viewName) return;
-    const values = this.collectValues(this.composerControls);
+    const values = collectGpFieldControlValues(this.composerControls);
     if (!Object.values(values).some((value) => value.trim() !== "")) {
       new Notice("至少填一个字段再记录", 2500);
       return;
     }
     const time = resolveRecordTime(view.records, formatGpDateTime());
-    this.busy = true;
-    try {
-      const nextDoc = addReviewRecord(this.doc, {
-        status: view.status ?? this.status,
-        name: view.name,
-        time,
-        values,
-        fields: this.dataSource.fields,
-      });
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.resetComposerControls();
-      this.refreshList();
-      this.focusComposer();
-      new Notice(`已记录 ${recordClockPart(time)}`, 1800);
-    } catch (error) {
-      new Notice(`记录失败：${errorMessage(error)}`, 5000);
-    } finally {
-      this.busy = false;
-    }
+    await this.withBusy(
+      "记录失败",
+      async () => {
+        const nextDoc = addReviewRecord(this.doc, {
+          status: view.status ?? this.status,
+          name: view.name,
+          time,
+          values,
+          fields: this.dataSource.fields,
+        });
+        await this.persist(nextDoc);
+        resetGpFieldControls(this.composerControls);
+        this.refreshList();
+        this.focusComposer();
+        new Notice(`已记录 ${recordClockPart(time)}`, 1800);
+      },
+      undefined,
+    );
   }
 
   private async changeStatus(next: GpStatus, targetName?: string): Promise<void> {
@@ -644,30 +606,28 @@ class GpReviewModal extends Modal {
       return;
     }
     if (!GP_STATUSES.includes(next)) return;
-    const views = listReviewEntries(this.doc, this.dataSource.fields);
-    const current = views.find((item) => item.name === name);
+    const current = this.views().find((item) => item.name === name);
     if (!current || current.status === next) return;
-    this.busy = true;
-    try {
-      const nextDoc = sortReviewEntriesByOpenTime(
-        moveReviewEntry(this.doc, name, next),
-        this.dataSource.fields,
-      );
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      if (this.selected === name) this.status = next;
-      this.render();
-      new Notice(`「${name}」已移到「${next}」`, 2000);
-    } catch (error) {
-      new Notice(`状态切换失败：${errorMessage(error)}`, 5000);
-      this.render();
-    } finally {
-      this.busy = false;
-    }
+    const moved = await this.withBusy(
+      "状态切换失败",
+      async () => {
+        const nextDoc = sortReviewEntriesByOpenTime(
+          moveReviewEntry(this.doc, name, next),
+          this.dataSource.fields,
+        );
+        await this.persist(nextDoc);
+        if (this.selected === name) this.status = next;
+        this.render();
+        new Notice(`「${name}」已移到「${next}」`, 2000);
+        return true;
+      },
+      false,
+    );
+    if (!moved) this.render();
   }
 
   /** 归档股票上传唯一一张复盘截图：写入附件目录，带 |500 宽度嵌入目标复盘文件对应小节 */
-  private async uploadScreenshots(name: string, files: readonly File[]): Promise<void> {
+  private async uploadScreenshot(name: string, files: readonly File[]): Promise<void> {
     if (this.busy || files.length === 0) return;
     if (hasReviewEntryScreenshot(this.doc, name)) {
       new Notice("该股票已有复盘截图，无需重复上传", 2500);
@@ -678,33 +638,32 @@ class GpReviewModal extends Modal {
       new Notice("请选择图片文件", 2500);
       return;
     }
-    this.busy = true;
-    try {
-      const ext = imageExtension(file);
-      if (!ext) return;
-      const folder = await readGpAttachmentFolder(this.app);
-      const stamp = formatGpDateTime().replace(/[-: ]/g, "");
-      const base = `${folder ? `${folder}/` : ""}GP截图-${stamp}`;
-      let path = `${base}.${ext}`;
-      let seq = 1;
-      while (await this.app.vault.adapter.exists(path)) path = `${base}-${seq++}.${ext}`;
-      await ensureParentFolder(this.app, path);
-      const created = await this.app.vault.createBinary(
-        normalizePath(path),
-        await file.arrayBuffer(),
-      );
-      const link = this.app.fileManager.generateMarkdownLink(created, this.targetPath);
-      const embed = withGpImageWidth(link.startsWith("!") ? link : `!${link}`);
-      const nextDoc = appendReviewEntryLines(this.doc, name, [embed]);
-      await writeTarget(this.app, this.targetPath, nextDoc);
-      this.doc = nextDoc;
-      this.render();
-      new Notice("已上传复盘截图", 2500);
-    } catch (error) {
-      new Notice(`上传操作截图失败：${errorMessage(error)}`, 5000);
-    } finally {
-      this.busy = false;
-    }
+    const ext = imageExtension(file);
+    if (!ext) return;
+    await this.withBusy(
+      "上传操作截图失败",
+      async () => {
+        const folder = await readGpAttachmentFolder(this.app);
+        const stamp = formatGpDateTime().replace(/[-: ]/g, "");
+        const base = `${folder ? `${folder}/` : ""}GP截图-${stamp}`;
+        let path = `${base}.${ext}`;
+        let seq = 1;
+        while (await this.app.vault.adapter.exists(path)) path = `${base}-${seq++}.${ext}`;
+        await ensureParentFolder(this.app, path);
+        const created = await this.app.vault.createBinary(
+          normalizePath(path),
+          await file.arrayBuffer(),
+        );
+        const link = this.app.fileManager.generateMarkdownLink(created, this.targetPath);
+        const embed = withGpImageWidth(link.startsWith("!") ? link : `!${link}`);
+        const nextDoc = appendReviewEntryLines(this.doc, name, [embed]);
+        await this.persist(nextDoc);
+        this.render();
+        new Notice("已上传复盘截图", 2500);
+        return true;
+      },
+      false,
+    );
   }
 
   private remove(): void {
@@ -715,15 +674,18 @@ class GpReviewModal extends Modal {
       message: `确定从「${this.targetPath}」删除「${name}」的全部流水记录吗？`,
       cta: "删除",
       onConfirm: () => {
-        const nextDoc = deleteReviewEntry(this.doc, name);
-        void writeTarget(this.app, this.targetPath, nextDoc)
-          .then(() => {
-            this.doc = nextDoc;
+        void this.withBusy(
+          "删除失败",
+          async () => {
+            const nextDoc = deleteReviewEntry(this.doc, name);
+            await this.persist(nextDoc);
             this.selected = null;
             this.render();
             new Notice(`已删除「${name}」`, 2000);
-          })
-          .catch((error) => new Notice(`删除失败：${errorMessage(error)}`, 5000));
+            return true;
+          },
+          false,
+        );
       },
     });
   }

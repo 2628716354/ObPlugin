@@ -11,6 +11,7 @@ import {
   entryOpenedTime,
   formatGpDate,
   formatGpDateTime,
+  gpWeekdayLabel,
   hasReviewEntryScreenshot,
   getEntryFieldValue,
   getRecordFieldValue,
@@ -25,6 +26,7 @@ import {
   recordClockPart,
   recordDatePart,
   renderReviewDocument,
+  resolveActionField,
   resolveGpFieldSpan,
   resolveRecordTime,
   sortReviewEntriesByOpenTime,
@@ -946,5 +948,24 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     expect(view.originalFields.预期动作).toBe("做T");
     expect(view.fields.预期动作).toBe("跑路");
     expect(view.revisions).toHaveLength(1);
+  });
+
+  it("共享辅助：星期标签与主动作字段优先级", () => {
+    expect(gpWeekdayLabel("2026-12-24")).toBe("周四");
+    expect(gpWeekdayLabel("2026-02-30")).toBe("");
+
+    const fields = [
+      { label: "说明", type: "text" as const, options: [] },
+      { label: "机构热度", type: "enum" as const, options: ["红", "绿"] },
+      { id: "mood", label: "情绪", type: "enum" as const, options: ["强", "弱"] },
+      { id: "action", label: "下一步", type: "enum" as const, options: ["建仓", "做T"] },
+    ];
+    // ID = action 优先于列名含「动作」与首个枚举
+    expect(resolveActionField(fields)?.label).toBe("下一步");
+    expect(resolveActionField(fields.slice(0, 3))?.label).toBe("机构热度");
+    expect(
+      resolveActionField([{ label: "预期动作", type: "text", options: [] }, ...fields.slice(0, 1)])?.label,
+    ).toBe("预期动作");
+    expect(resolveActionField([])).toBeUndefined();
   });
 });

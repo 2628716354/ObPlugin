@@ -13,14 +13,22 @@ import { addActionButton } from "../../core/ui/modal-actions";
 import { Modal } from "../../core/ui/modal";
 import {
   GP_STATUSES,
-  isGpDate,
+  gpWeekdayLabel,
   recordClockPart,
   recordDatePart,
+  resolveActionField,
   resolveGpFieldSpan,
   type GpEntryView,
   type GpField,
   type GpRecordView,
 } from "./core";
+import {
+  appendGpFieldControl,
+  collectGpFieldControlValues,
+  focusGpFieldControl,
+  setGpFieldControlValue,
+  type GpFieldControl,
+} from "./field-controls";
 
 export interface TimelineModalOptions {
   stockName: string;
@@ -33,16 +41,12 @@ export interface TimelineModalOptions {
   onDeleteRecord: (time: string) => Promise<boolean>;
 }
 
-type FieldControl = Dropdown | HTMLTextAreaElement;
-
-const WEEKDAYS = "日一二三四五六";
-
 export class GpTimelineModal extends Modal {
   private editingTime: string | null = null;
   private busy = false;
   private listEl!: HTMLElement;
   private editorEl!: HTMLElement;
-  private editControls = new Map<string, FieldControl>();
+  private editControls = new Map<string, GpFieldControl>();
   private editDropdowns: Dropdown[] = [];
   private actionButtons: HTMLButtonElement[] = [];
 
@@ -71,12 +75,6 @@ export class GpTimelineModal extends Modal {
     for (const dropdown of this.editDropdowns) dropdown.destroy();
     this.editDropdowns = [];
     this.editControls.clear();
-  }
-
-  private weekdayLabel(date: string): string {
-    if (!isGpDate(date)) return "";
-    const [year, month, day] = date.split("-").map(Number);
-    return `周${WEEKDAYS[new Date(year, month - 1, day).getDay()]}`;
   }
 
   private usesFieldWidths(): boolean {
@@ -150,13 +148,7 @@ export class GpTimelineModal extends Modal {
 
   /** 主动作字段：数据源 ID 为 action 或列名含「动作」优先，否则取第一个枚举字段 */
   private actionField(): GpField | undefined {
-    const fields = this.options.fields;
-    return (
-      fields.find((field) => field.id?.toLowerCase() === "action") ??
-      fields.find((field) => field.label.includes("动作")) ??
-      fields.find((field) => field.type === "enum") ??
-      fields[0]
-    );
+    return resolveActionField(this.options.fields) ?? this.options.fields[0];
   }
 
   private renderCard(card: HTMLElement, record: GpRecordView): void {
@@ -168,7 +160,7 @@ export class GpTimelineModal extends Modal {
       cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
       text: clock ? `${date} ${clock}` : `${date} 时间未记`,
     });
-    const weekday = this.weekdayLabel(date);
+    const weekday = gpWeekdayLabel(date);
     if (weekday) head.createSpan({ cls: "obplugin-gp-count", text: weekday });
     if (action) {
       const original = record.originalFields[action.label] ?? "";
@@ -185,7 +177,7 @@ export class GpTimelineModal extends Modal {
       onClick: () => this.startEdit(record.time),
     });
 
-    // 主动作已在头行展示，其余字段只写内容；与原始值不同的画删除线并并排显示新值
+    // 主动作已在头行展示，其余字段只写内容；与原始值不同的画删除线并排显示新值
     const useWidths = this.usesFieldWidths();
     const others = this.options.fields.filter((field) => field !== action);
     if (
@@ -257,23 +249,9 @@ export class GpTimelineModal extends Modal {
     for (const field of this.options.fields) {
       const row = form.createDiv({ cls: "obplugin-gp-field" });
       if (useWidths) row.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
-      row.createEl("label", { text: field.label });
-      const value = record.fields[field.label] ?? "";
-      if (field.type === "enum") {
-        const select = new Dropdown(row);
-        select.addOption("", "（未填）");
-        for (const option of field.options) select.addOption(option, option);
-        select.setValue(value);
-        this.editDropdowns.push(select);
-        this.editControls.set(field.label, select);
-      } else {
-        const textarea = row.createEl("textarea", {
-          cls: "obplugin-textarea",
-          attr: { rows: "3" },
-        });
-        textarea.value = value;
-        this.editControls.set(field.label, textarea);
-      }
+      const control = appendGpFieldControl(row, field, this.editDropdowns, { rows: 3 });
+      setGpFieldControlValue(control, record.fields[field.label] ?? "");
+      this.editControls.set(field.label, control);
     }
 
     const actions = this.editorEl.createDiv({ cls: "obplugin-gp-record-actions" });
@@ -323,27 +301,20 @@ export class GpTimelineModal extends Modal {
   }
 
   private focusFirstControl(): void {
-    const first = this.editControls.values().next().value as FieldControl | undefined;
-    if (!first) return;
-    if (first instanceof Dropdown) first.buttonEl.focus({ preventScroll: true });
-    else first.focus({ preventScroll: true });
+    const first = this.editControls.values().next().value as GpFieldControl | undefined;
+    if (first) focusGpFieldControl(first);
   }
 
   private collectValues(): Record<string, string> {
-    const values: Record<string, string> = {};
-    for (const [label, control] of this.editControls) {
-      values[label] = control instanceof Dropdown ? control.getValue() : control.value;
-    }
-    return values;
+    return collectGpFieldControlValues(this.editControls);
   }
 
-  private async save(time: string): Promise<void> {
+  /** 保存 / 追加 / 删除共用：busy 期间禁用按钮，成功后收起编辑区并重绘 */
+  private async runRecordAction(action: () => Promise<boolean>): Promise<void> {
     if (this.busy) return;
-    const values = this.collectValues();
     this.setBusy(true);
     try {
-      const ok = await this.options.onSaveRecord(time, values);
-      if (ok) {
+      if (await action()) {
         this.editingTime = null;
         this.render();
       }
@@ -352,19 +323,12 @@ export class GpTimelineModal extends Modal {
     }
   }
 
-  private async append(time: string): Promise<void> {
-    if (this.busy) return;
-    const values = this.collectValues();
-    this.setBusy(true);
-    try {
-      const ok = await this.options.onAppendRecord(time, values);
-      if (ok) {
-        this.editingTime = null;
-        this.render();
-      }
-    } finally {
-      this.setBusy(false);
-    }
+  private save(time: string): Promise<void> {
+    return this.runRecordAction(() => this.options.onSaveRecord(time, this.collectValues()));
+  }
+
+  private append(time: string): Promise<void> {
+    return this.runRecordAction(() => this.options.onAppendRecord(time, this.collectValues()));
   }
 
   private confirmDelete(time: string): void {
@@ -378,17 +342,7 @@ export class GpTimelineModal extends Modal {
     });
   }
 
-  private async deleteRecord(time: string): Promise<void> {
-    if (this.busy) return;
-    this.setBusy(true);
-    try {
-      const ok = await this.options.onDeleteRecord(time);
-      if (ok) {
-        this.editingTime = null;
-        this.render();
-      }
-    } finally {
-      this.setBusy(false);
-    }
+  private deleteRecord(time: string): Promise<void> {
+    return this.runRecordAction(() => this.options.onDeleteRecord(time));
   }
 }
