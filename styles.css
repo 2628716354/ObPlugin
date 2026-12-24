@@ -6606,7 +6606,8 @@ body.tp-resizing {
 }
 
 .obplugin-modal.obplugin-gp-timeline-modal {
-  width: min(940px, calc(100vw - 32px));
+  width: min(1060px, calc(100vw - 32px));
+  height: min(780px, 82vh);
 }
 
 .obplugin-modal.obplugin-gp-new-modal .obplugin-modal-content,
@@ -6614,6 +6615,11 @@ body.tp-resizing {
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
+}
+
+/* 固定弹窗尺寸：右栏表单出现/收起都不改变整个界面大小，滚动交给左右两栏 */
+.obplugin-modal.obplugin-gp-timeline-modal .obplugin-modal-content {
+  overflow: hidden;
 }
 
 .obplugin-gp-timeline-modal-head {
@@ -6630,25 +6636,27 @@ body.tp-resizing {
 /* 左栏竖向时间轴 + 右栏记录编辑区 */
 .obplugin-gp-timeline-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr);
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr);
   gap: var(--size-4-4);
-  align-items: start;
+  align-items: stretch;
+  min-height: 0;
 }
 
 .obplugin-gp-timeline-pane {
   min-width: 0;
-  max-height: 62vh;
+  min-height: 0;
   overflow-y: auto;
   padding-right: var(--size-2-2);
 }
 
 .obplugin-gp-editor-pane {
-  position: sticky;
-  top: 0;
   display: flex;
   flex-direction: column;
   gap: var(--size-4-3);
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
@@ -6684,6 +6692,7 @@ body.tp-resizing {
 
 .obplugin-gp-record-edit {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: var(--size-4-3);
   min-width: 0;
@@ -6713,6 +6722,7 @@ body.tp-resizing {
 
 .obplugin-gp-record-actions {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-2);
@@ -6726,10 +6736,7 @@ body.tp-resizing {
   .obplugin-gp-layout,
   .obplugin-gp-timeline-layout {
     grid-template-columns: 1fr;
-  }
-
-  .obplugin-gp-editor-pane {
-    position: static;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .obplugin-gp-main-head {
