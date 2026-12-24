@@ -1,11 +1,13 @@
 /**
  * GP复盘：数据源与目标复盘文件的纯逻辑（不依赖 obsidian / DOM）。
  *
- * 数据源是一张 Markdown 表格（表头「左列 | 类型」，可选第三列「宽度」）：
+ * 数据源是一张 Markdown 表格（表头含「左列 | 类型」，可加「ID」与「宽度」列）：
+ * - ID 列可选，作为字段唯一标识；改了「左列」展示别名时，目标文件里该列按 ID 原地改名，
+ *   不会新旧别名各留一列；没有 ID 列时以展示名作为标识（向后兼容）；
  * - 左列非空 = 定义一个字段；类型填「枚举」或「文本」；宽度填百分比（如 100% / 50%），
  *   留空则文本默认 100、枚举默认 50（完全不写「宽度」列时沿用旧的自适应布局）；
- * - 枚举字段下面「左列留空」的每一行，除「宽度」百分比外的非空单元格都是选项
- *   （兼容 2 列 `| | 红 |`、3 列 `| | | 红 |` 与带宽度列的 `| | 红 | |` 写法）。
+ * - 枚举字段下面「左列留空」的每一行，除 ID 列与「宽度」百分比外的非空单元格都是选项
+ *   （兼容 `| | 红 |`、`| | | 红 |`、`| | 红 | |` 与带 ID 列的 `| | | 红 | |` 写法）。
  *
  * 目标复盘文件用三个一级标题分块：# 候选 / # 持有中 / # 归档；
  * 每只股票是一个 `## 股票名称` 小节，记录按时间流水追加成一张 Markdown 表格：
@@ -27,6 +29,8 @@ export const GP_STATUSES = ["候选", "持有中", "归档"] as const;
 export type GpStatus = (typeof GP_STATUSES)[number];
 
 export interface GpField {
+  /** 数据源「ID」列：字段唯一标识，改展示别名时用它对齐目标文件里的既有列 */
+  id?: string;
   label: string;
   type: "enum" | "text";
   options: string[];
@@ -66,6 +70,8 @@ export interface GpReviewDocument {
   sections: GpSection[];
   /** 记录表格的字段列顺序（不含「日期」列；数据源字段在前，旧列保留在后） */
   recordColumns: string[];
+  /** 字段 ID → 当前展示列名；改「左列」别名时据此原地改名，不产生重复列 */
+  columnAliases: Record<string, string>;
 }
 
 export interface GpRecordView {
@@ -86,6 +92,24 @@ const H2_PATTERN = /^##\s+(.+?)\s*#*\s*$/;
 const H3_DATE_PATTERN = /^###\s+(\d{4}-\d{2}-\d{2})\s*#*\s*$/;
 const RECORD_TIME_PATTERN = /^(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}):(\d{2}))?$/;
 const FENCE_PATTERN = /^\s*(?:```|~~~)/;
+const COLUMN_ALIAS_PATTERN = /^<!--\s*obplugin-gp-columns:\s*(\{[^]*\})\s*-->$/;
+
+/** 读取目标文件顶部的「字段 ID → 列名」映射注释（坏内容当作没有映射） */
+function parseColumnAliasComment(line: string): Record<string, string> | null {
+  const match = COLUMN_ALIAS_PATTERN.exec(line.trim());
+  if (!match) return null;
+  try {
+    const raw: unknown = JSON.parse(match[1]);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value === "string" && value.trim()) result[key.trim()] = value.trim();
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
 
 /** 校验 YYYY-MM-DD 是否为真实存在的日期 */
 export function isGpDate(value: string): boolean {
@@ -201,30 +225,38 @@ export function resolveGpFieldSpan(field: Pick<GpField, "type" | "width">): numb
   return Math.min(100, Math.max(1, Math.round(raw)));
 }
 
-/** 解析数据源表格；表头 / 分隔行 / 枚举选项缺失时给出明确报错 */
+/** 解析数据源表格；表头 / 分隔行 / 枚举选项缺失或 ID 重复时给出明确报错 */
 export function parseGpDataSource(content: string): GpDataSource {
   const lines = content.replace(/\r\n/g, "\n").split("\n");
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line));
   const title = heading ? heading.replace(/^#{1,6}\s+/, "").trim() : "GP复盘数据源";
 
   let headerIndex = -1;
+  let leftIndex = -1;
+  let typeIndex = -1;
+  /** 「ID」列下标（可选；-1 表示没有该列） */
+  let idIndex = -1;
   /** 「宽度」列下标（可选；-1 表示没有该列） */
   let widthColumnIndex = -1;
   for (let i = 0; i < lines.length; i += 1) {
     const cells = splitRow(lines[i]);
     if (cells.length < 2) continue;
-    if (cells[0].replace(/\s/g, "") === "左列" && cells[1].replace(/\s/g, "") === "类型") {
-      headerIndex = i;
-      widthColumnIndex = cells.findIndex(
-        (cell, cellIndex) =>
-          cellIndex >= 2 &&
-          (cell.replace(/\s/g, "") === "宽度" || cell.trim().toLowerCase() === "width"),
-      );
-      break;
-    }
+    const names = cells.map((cell) => cell.replace(/\s/g, "").toLowerCase());
+    const left = names.indexOf("左列");
+    const type = names.indexOf("类型");
+    if (left < 0 || type < 0 || left === type) continue;
+    headerIndex = i;
+    leftIndex = left;
+    typeIndex = type;
+    idIndex = names.findIndex((name, index) => name === "id" && index !== left && index !== type);
+    widthColumnIndex = names.findIndex(
+      (name, index) =>
+        index > Math.max(left, type) && (name === "宽度" || name === "width"),
+    );
+    break;
   }
   if (headerIndex < 0) {
-    throw new Error("数据源里找不到表头为「左列 | 类型」的 Markdown 表格");
+    throw new Error("数据源里找不到表头含「左列 | 类型」的 Markdown 表格");
   }
   const separatorIndex = headerIndex + 1;
   if (separatorIndex >= lines.length || !isSeparatorRow(splitRow(lines[separatorIndex]))) {
@@ -232,6 +264,7 @@ export function parseGpDataSource(content: string): GpDataSource {
   }
 
   const fields: GpField[] = [];
+  const seenIds = new Set<string>();
   for (let i = separatorIndex + 1; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (!line.startsWith("|")) {
@@ -240,15 +273,21 @@ export function parseGpDataSource(content: string): GpDataSource {
     }
     const cells = splitRow(line);
     if (isSeparatorRow(cells)) continue;
-    const left = cells[0] ?? "";
-    const type = cells[1] ?? "";
+    const left = cells[leftIndex] ?? "";
+    const type = cells[typeIndex] ?? "";
     if (left) {
+      const id = idIndex >= 0 ? (cells[idIndex] ?? "").trim() : "";
+      if (id) {
+        if (seenIds.has(id)) throw new Error(`数据源字段 ID「${id}」重复，ID 必须唯一`);
+        seenIds.add(id);
+      }
       const isEnum = type === "枚举" || type.toLowerCase() === "enum";
       const width = parseGpFieldWidth(
         widthColumnIndex >= 0 ? (cells[widthColumnIndex] ?? "") : "",
         left,
       );
       fields.push({
+        ...(id ? { id } : {}),
         label: left,
         type: isEnum ? "enum" : "text",
         options: [],
@@ -256,11 +295,10 @@ export function parseGpDataSource(content: string): GpDataSource {
       });
     } else {
       const current = fields[fields.length - 1];
-      // 选项行：2 列写法在类型列，3 列及以上写法在类型列之后的列；
-      // 带「宽度」列时跳过宽度列的百分比单元格
-      const options = cells.slice(1).filter((cell, offset) => {
+      // 选项行：跳过 ID / 左列 / 宽度百分比单元格，其余非空单元格都是选项
+      const options = cells.filter((cell, columnIndex) => {
         if (cell === "") return false;
-        const columnIndex = offset + 1;
+        if (columnIndex === idIndex || columnIndex === leftIndex) return false;
         if (
           columnIndex === widthColumnIndex &&
           /^\d+(?:\.\d+)?\s*%?$/.test(cell.trim())
@@ -376,7 +414,12 @@ function parseLegacyRecordLines(lines: readonly string[]): {
  */
 export function parseReviewDocument(content: string): GpReviewDocument {
   const lines = content.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-  const doc: GpReviewDocument = { preamble: [], sections: [], recordColumns: [] };
+  const doc: GpReviewDocument = {
+    preamble: [],
+    sections: [],
+    recordColumns: [],
+    columnAliases: {},
+  };
   let section: GpSection | null = null;
   let entry: GpEntryBlock | null = null;
   let legacyBlock: { date: string; lines: string[] } | null = null;
@@ -407,6 +450,15 @@ export function parseReviewDocument(content: string): GpReviewDocument {
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
+
+    if (!section) {
+      const aliases = parseColumnAliasComment(line);
+      if (aliases) {
+        doc.columnAliases = aliases;
+        index += 1;
+        continue;
+      }
+    }
 
     const h1 = line.match(H1_PATTERN);
     if (h1) {
@@ -511,7 +563,11 @@ function collectRecordColumns(doc: GpReviewDocument): string[] {
 
 /** 渲染回 Markdown；所有未识别的手写段落 / 备注都保留，记录按时间倒序输出为表格 */
 export function renderReviewDocument(doc: GpReviewDocument): string {
-  const out: string[] = [...doc.preamble];
+  const aliases = Object.entries(doc.columnAliases ?? {}).filter(([id, label]) => id && label);
+  const out: string[] =
+    aliases.length > 0
+      ? [`<!-- obplugin-gp-columns: ${JSON.stringify(Object.fromEntries(aliases))} -->`, ...doc.preamble]
+      : [...doc.preamble];
   const trimTrailingBlank = (): void => {
     while (out.length > 0 && out[out.length - 1].trim() === "") out.pop();
   };
@@ -658,7 +714,12 @@ export function listReviewEntries(
         status: section.status,
         records: entry.records.map((record) => {
           const recordFields: Record<string, string> = {};
-          for (const field of fields) recordFields[field.label] = record.values[field.label] ?? "";
+          for (const field of fields) {
+            const alias = field.id ? doc.columnAliases?.[field.id] : undefined;
+            const value =
+              record.values[field.label] ?? (alias ? record.values[alias] ?? "" : "");
+            recordFields[field.label] = value;
+          }
           return { time: record.time, fields: recordFields };
         }),
         legacyFields: pickFields(entry.lines, fields),
@@ -672,6 +733,7 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
   return {
     preamble: [...doc.preamble],
     recordColumns: [...doc.recordColumns],
+    columnAliases: { ...(doc.columnAliases ?? {}) },
     sections: doc.sections.map((section) => ({
       ...section,
       intro: [...section.intro],
@@ -682,6 +744,75 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
       })),
     })),
   };
+}
+
+/**
+ * 按数据源 ID 对齐记录表格列名：同一 ID 的列按新「左列」原地改名并迁移值，
+ * 不再出现新旧别名各一列；没有 ID 的旧字段按展示名对齐。映射写入文档顶部注释，
+ * 下次打开或再次改别名仍能识别。数据源已删掉的列保留在末尾，不丢值。
+ */
+export function syncGpRecordColumns(
+  doc: GpReviewDocument,
+  fields: readonly GpField[],
+): GpReviewDocument {
+  if (fields.length === 0) return doc;
+  const aliases = doc.columnAliases ?? {};
+  const renames = new Map<string, string>();
+  const claimed = new Set<string>();
+  const nextAliases: Record<string, string> = {};
+
+  for (const field of fields) {
+    const mapped = field.id ? aliases[field.id] : undefined;
+    const candidates = [mapped, field.label].filter(
+      (label): label is string =>
+        !!label && doc.recordColumns.includes(label) && !claimed.has(label),
+    );
+    const matched = candidates[0];
+    if (matched) {
+      claimed.add(matched);
+      if (matched !== field.label) renames.set(matched, field.label);
+    }
+    if (field.id) nextAliases[field.id] = field.label;
+  }
+
+  const renameKey = (column: string): string => {
+    let current = column;
+    const visited = new Set<string>();
+    while (renames.has(current) && !visited.has(current)) {
+      visited.add(current);
+      current = renames.get(current) ?? current;
+    }
+    return current;
+  };
+
+  const next = cloneDoc(doc);
+  next.recordColumns = doc.recordColumns.map(renameKey);
+  for (const section of next.sections) {
+    for (const entry of section.entries) {
+      for (const record of entry.records) {
+        const values: Record<string, string> = {};
+        for (const [key, value] of Object.entries(record.values)) {
+          const renamed = renameKey(key);
+          if (!values[renamed]) values[renamed] = value;
+        }
+        record.values = values;
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const deduped = next.recordColumns.filter((column) => {
+    if (seen.has(column)) return false;
+    seen.add(column);
+    return true;
+  });
+  const orderedLabels = Array.from(new Set(fields.map((field) => field.label)));
+  next.recordColumns = [
+    ...orderedLabels,
+    ...deduped.filter((column) => !orderedLabels.includes(column)),
+  ];
+  next.columnAliases = nextAliases;
+  return renderReviewDocument(next) === renderReviewDocument(doc) ? doc : next;
 }
 
 function findEntry(
@@ -716,7 +847,14 @@ export function migrateLegacyReviewEntries(
 ): GpReviewDocument {
   if (fields.length === 0) return doc;
   const date = isGpDate(fallbackDate) ? fallbackDate : formatGpDate(new Date());
-  const next = cloneDoc(doc);
+  // 改过展示别名的字段，旧 `- 字段：值` 行仍用旧标签，迁移时一并认出来
+  const legacyLabels = new Map(
+    fields.map((field) => [
+      field.label,
+      field.id ? (doc.columnAliases?.[field.id] ?? field.label) : field.label,
+    ]),
+  );
+  const next = cloneDoc(syncGpRecordColumns(doc, fields));
   let changed = false;
 
   for (const section of next.sections) {
@@ -724,14 +862,14 @@ export function migrateLegacyReviewEntries(
       if (entry.records.length > 0) continue;
       const values: Record<string, string> = {};
       for (const field of fields) {
-        const value = getEntryFieldValue(entry, field.label).trim();
+        const value = getEntryFieldValue(entry, legacyLabels.get(field.label) ?? field.label).trim();
         if (value) values[field.label] = value;
       }
       if (Object.keys(values).length === 0) continue;
 
       const lines = [...entry.lines];
       for (const field of fields) {
-        const found = locateField(lines, field.label);
+        const found = locateField(lines, legacyLabels.get(field.label) ?? field.label);
         if (found) lines.splice(found.start, found.end - found.start);
       }
       entry.lines = lines;
@@ -825,7 +963,8 @@ export function addReviewRecord(
   if (!time) throw new Error("记录时间格式应为 YYYY-MM-DD HH:mm");
   if (time.length <= 10) throw new Error("记录时间需要精确到分钟（YYYY-MM-DD HH:mm）");
   const sourceName = options.previousName?.trim() || name;
-  const next = cloneDoc(doc);
+  const base = options.fields ? syncGpRecordColumns(doc, options.fields) : doc;
+  const next = cloneDoc(base);
   let found = findEntry(next, sourceName);
   if (!found) {
     const targetIndex = statusSection(next, options.status);
@@ -869,7 +1008,8 @@ export function updateReviewRecord(
   const entry = doc.sections[found.sectionIndex].entries[found.entryIndex];
   const record = entry.records.find((item) => item.time === options.time);
   if (!record) return doc;
-  const next = cloneDoc(doc);
+  const base = options.fields ? syncGpRecordColumns(doc, options.fields) : doc;
+  const next = cloneDoc(base);
   const nextEntry = next.sections[found.sectionIndex].entries[found.entryIndex];
   const nextRecord = nextEntry.records.find((item) => item.time === options.time);
   if (!nextRecord) return doc;

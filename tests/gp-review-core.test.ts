@@ -21,6 +21,7 @@ import {
   renderReviewDocument,
   resolveGpFieldSpan,
   resolveRecordTime,
+  syncGpRecordColumns,
   setEntryFieldValue,
   updateReviewRecord,
 } from "../src/features/gp-review/core";
@@ -72,6 +73,25 @@ const DATA_SOURCE_WITH_WIDTH = `# 20261223GP日复盘数据源
 |  | 日-振幅15% |  |
 |  | 日-涨幅偏离指数±7% |  |
 | 说明 | 文本 | 100% |
+`;
+
+/** 带「ID」列的真实数据源：ID 固定、左列是可改的展示别名 */
+const DATA_SOURCE_WITH_ID = `# 20261223GP日复盘数据源
+
+| ID | 左列 | 类型 | 宽度 |
+| --- | --- | --- | --- |
+| action | 预期动作 | 枚举 | 100% |
+|  |  | 建仓 |  |
+|  |  | 做T |  |
+|  |  | 跑路 |  |
+| heat | 今-机构热度 | 枚举 | 50% |
+|  |  | 红 |  |
+|  |  | 黄 |  |
+|  |  | 绿 |  |
+| winnersList | 昨-龙虎榜情况 | 枚举 | 50% |
+|  |  | 未上榜 |  |
+|  |  | 日-换手率20% |  |
+| explain | 说明 | 文本 | 100% |
 `;
 
 /** 旧格式（无时间记录）：字段直接写在 ## 股票下 */
@@ -218,6 +238,35 @@ describe("GP复盘 · 数据源解析", () => {
         "| 左列 | 类型 | 宽度 |\n| --- | --- | --- |\n| 机构热度 | 枚举 | 150% |\n|  | 红 |  |\n",
       ),
     ).toThrow(/1%–100%/);
+  });
+
+  it("解析「ID」列作为字段唯一标识，不影响枚举选项与宽度", () => {
+    expect(parseGpDataSource(DATA_SOURCE_WITH_ID).fields).toEqual([
+      {
+        id: "action",
+        label: "预期动作",
+        type: "enum",
+        options: ["建仓", "做T", "跑路"],
+        width: 100,
+      },
+      { id: "heat", label: "今-机构热度", type: "enum", options: ["红", "黄", "绿"], width: 50 },
+      {
+        id: "winnersList",
+        label: "昨-龙虎榜情况",
+        type: "enum",
+        options: ["未上榜", "日-换手率20%"],
+        width: 50,
+      },
+      { id: "explain", label: "说明", type: "text", options: [], width: 100 },
+    ]);
+  });
+
+  it("ID 重复时报错", () => {
+    expect(() =>
+      parseGpDataSource(
+        "| ID | 左列 | 类型 |\n| --- | --- | --- |\n| heat | 今-机构热度 | 枚举 |\n|  |  | 红 |\n| heat | 机构热度 | 枚举 |\n|  |  | 绿 |\n",
+      ),
+    ).toThrow(/ID「heat」重复/);
   });
 
   it("缺表头 / 缺分隔行 / 枚举无选项都报错", () => {
@@ -630,5 +679,105 @@ describe("GP复盘 · 旧格式迁移", () => {
     expect(migrateLegacyReviewEntries(doc, FIELDS, "2026-12-23")).toBe(doc);
     const noFields = parseReviewDocument(LEGACY_TARGET);
     expect(migrateLegacyReviewEntries(noFields, [], "2026-12-23")).toBe(noFields);
+  });
+});
+
+describe("GP复盘 · 按 ID 对齐展示别名", () => {
+  const OLD_FIELDS = parseGpDataSource(
+    DATA_SOURCE_WITH_ID.replace("今-机构热度", "机构热度").replace("昨-龙虎榜情况", "龙虎榜情况"),
+  ).fields;
+  const NEW_FIELDS = parseGpDataSource(DATA_SOURCE_WITH_ID).fields;
+  const RENAMED_TARGET = `<!-- obplugin-gp-columns: {"action":"预期动作","heat":"机构热度","winnersList":"龙虎榜情况","explain":"说明"} -->
+
+# 候选
+
+## 甲股
+
+| 时间 | 预期动作 | 机构热度 | 龙虎榜情况 | 说明 |
+| --- | --- | --- | --- | --- |
+| 2026-12-23 09:05 | 做T | 红 | 日-换手率20% | 早盘冲高卖一半 |
+
+# 持有中
+
+# 归档
+`;
+
+  it("打开时按 ID 原地改列名并迁移值，不产生新旧别名两列", () => {
+    const doc = parseReviewDocument(RENAMED_TARGET);
+    expect(doc.columnAliases.heat).toBe("机构热度");
+    const synced = syncGpRecordColumns(doc, NEW_FIELDS);
+    const rendered = renderReviewDocument(synced);
+    expect(rendered).toContain("| 时间 | 预期动作 | 今-机构热度 | 昨-龙虎榜情况 | 说明 |");
+    expect(rendered).not.toContain("| 机构热度 |");
+    expect(rendered).not.toContain("| 龙虎榜情况 |");
+    expect(rendered).toContain("| 2026-12-23 09:05 | 做T | 红 | 日-换手率20% | 早盘冲高卖一半 |");
+    expect(rendered).toContain(
+      '<!-- obplugin-gp-columns: {"action":"预期动作","heat":"今-机构热度","winnersList":"昨-龙虎榜情况","explain":"说明"} -->',
+    );
+    // 再解析一次映射仍在，继续改别名也不会丢列
+    const reparsed = parseReviewDocument(rendered);
+    expect(reparsed.columnAliases.heat).toBe("今-机构热度");
+    expect(renderReviewDocument(syncGpRecordColumns(reparsed, OLD_FIELDS))).toContain(
+      "| 时间 | 预期动作 | 机构热度 | 龙虎榜情况 | 说明 |",
+    );
+  });
+
+  it("映射与列名都已是新别名时不改动文档", () => {
+    const doc = parseReviewDocument(RENAMED_TARGET);
+    const synced = syncGpRecordColumns(doc, OLD_FIELDS);
+    expect(synced).toBe(doc);
+    expect(renderReviewDocument(doc)).toBe(RENAMED_TARGET);
+  });
+
+  it("追加与编辑记录时同样按 ID 对齐列名", () => {
+    const doc = parseReviewDocument(RENAMED_TARGET);
+    const added = addReviewRecord(doc, {
+      status: "候选",
+      name: "甲股",
+      time: "2026-12-24 09:15",
+      values: { 预期动作: "做T", "今-机构热度": "黄", 说明: "继续观察" },
+      fields: NEW_FIELDS,
+    });
+    const rendered = renderReviewDocument(added);
+    expect(rendered).toContain("| 时间 | 预期动作 | 今-机构热度 | 昨-龙虎榜情况 | 说明 |");
+    expect(rendered).toContain("| 2026-12-24 09:15 | 做T | 黄 |  | 继续观察 |");
+    expect(rendered).toContain("| 2026-12-23 09:05 | 做T | 红 | 日-换手率20% | 早盘冲高卖一半 |");
+    const edited = updateReviewRecord(added, {
+      name: "甲股",
+      time: "2026-12-23 09:05",
+      values: {
+        预期动作: "做T",
+        "今-机构热度": "绿",
+        "昨-龙虎榜情况": "日-换手率20%",
+        说明: "早盘冲高卖一半",
+      },
+      fields: NEW_FIELDS,
+    });
+    expect(renderReviewDocument(edited)).toContain(
+      "| 2026-12-23 09:05 | 做T | 绿 | 日-换手率20% | 早盘冲高卖一半 |",
+    );
+  });
+
+  it("旧文件本来同时留着新旧两列时，按 ID 合并去重且不丢值", () => {
+    const content = `<!-- obplugin-gp-columns: {"heat":"机构热度"} -->
+# 候选
+
+## 甲股
+
+| 时间 | 机构热度 | 今-机构热度 |
+| --- | --- | --- |
+| 2026-12-23 09:05 | 红 |  |
+
+# 持有中
+
+# 归档
+`;
+    const synced = syncGpRecordColumns(parseReviewDocument(content), [
+      { id: "heat", label: "今-机构热度", type: "enum", options: ["红"] },
+    ]);
+    const rendered = renderReviewDocument(synced);
+    expect(rendered).toContain("| 时间 | 今-机构热度 |");
+    expect(rendered).not.toContain("| 机构热度 |");
+    expect(rendered).toContain("| 2026-12-23 09:05 | 红 |");
   });
 });

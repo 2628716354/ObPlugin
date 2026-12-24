@@ -38,6 +38,7 @@ import {
   renderReviewDocument,
   resolveGpFieldSpan,
   resolveRecordTime,
+  syncGpRecordColumns,
   updateReviewRecord,
   type GpDataSource,
   type GpEntryView,
@@ -86,6 +87,8 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
     let doc = ensureReviewTemplate(targetContent);
     // 旧格式（## 下直接写字段）迁移到文件最后修改那天的记录
     doc = migrateLegacyReviewEntries(doc, dataSource.fields, formatGpDate(new Date(targetMtime)));
+    // 数据源改了「左列」展示别名时，按 ID 原地改列名，避免新旧别名各留一列
+    doc = syncGpRecordColumns(doc, dataSource.fields);
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
     }
