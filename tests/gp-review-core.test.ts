@@ -6,6 +6,7 @@ import {
   deleteReviewEntry,
   deleteReviewRecord,
   ensureReviewTemplate,
+  entryOpenedTime,
   formatGpDate,
   formatGpDateTime,
   hasReviewEntryScreenshot,
@@ -24,6 +25,7 @@ import {
   renderReviewDocument,
   resolveGpFieldSpan,
   resolveRecordTime,
+  sortReviewEntriesByOpenTime,
   syncGpRecordColumns,
   setEntryFieldValue,
   updateReviewRecord,
@@ -862,5 +864,43 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     const fixed = normalizeGpScreenshotWidths(old);
     expect(renderReviewDocument(fixed)).toContain("![[GP截图-202612241112.png|500]]");
     expect(normalizeGpScreenshotWidths(fixed)).toBe(fixed);
+  });
+
+  it("按建仓时间升序排列各状态股票，并把建仓时间挂到条目视图", () => {
+    const content = `# 候选
+
+# 持有中
+
+## 后建仓
+
+| 时间 | 预期动作 |
+| --- | --- |
+| 2026-12-20 09:30 | 建仓 |
+
+## 无记录
+
+## 先建仓
+
+| 时间 | 预期动作 |
+| --- | --- |
+| 2026-12-10 09:30 | 建仓 |
+| 2026-12-21 09:30 | 做T |
+
+# 归档
+`;
+    const fields = [{ label: "预期动作", type: "enum" as const, options: ["建仓", "做T"] }];
+    const sorted = sortReviewEntriesByOpenTime(parseReviewDocument(content), fields);
+    expect(sorted.sections[1].entries.map((entry) => entry.name)).toEqual([
+      "先建仓",
+      "后建仓",
+      "无记录",
+    ]);
+    expect(entryOpenedTime(sorted.sections[1].entries[0], fields)).toBe("2026-12-10 09:30");
+    expect(listReviewEntries(sorted, fields).find((view) => view.name === "先建仓")?.openedTime).toBe(
+      "2026-12-10 09:30",
+    );
+    expect(listReviewEntries(sorted, fields).find((view) => view.name === "无记录")?.openedTime).toBe(
+      "",
+    );
   });
 });

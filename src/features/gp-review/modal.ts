@@ -20,6 +20,7 @@ import { Notice } from "../../core/ui/notice";
 import { confirmAction } from "../../core/ui/confirm-modal";
 import { Dropdown } from "../../core/ui/dropdown";
 import { createIconButton } from "../../core/ui/icon-button";
+import { attachTooltip } from "../../core/ui/tooltip";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
 import { resolveAttachmentFolder } from "../zip-import/core";
 import {
@@ -43,6 +44,7 @@ import {
   renderReviewDocument,
   resolveGpFieldSpan,
   resolveRecordTime,
+  sortReviewEntriesByOpenTime,
   syncGpRecordColumns,
   updateReviewRecord,
   withGpImageWidth,
@@ -123,6 +125,8 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
     doc = syncGpRecordColumns(doc, dataSource.fields);
     // 旧版已插入的复盘截图补 |500 宽度限制
     doc = normalizeGpScreenshotWidths(doc);
+    // 各状态下按建仓时间升序排列，不再按切换先后追加到末尾
+    doc = sortReviewEntriesByOpenTime(doc, dataSource.fields);
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
     }
@@ -268,6 +272,13 @@ class GpReviewModal extends Modal {
           attr: { role: "button", tabindex: "0", draggable: "true" },
         });
         btn.createSpan({ cls: "obplugin-gp-item-name", text: item.name });
+        if (item.openedTime) {
+          const opened = btn.createSpan({
+            cls: "obplugin-gp-item-opened",
+            text: `建仓 ${item.openedTime.slice(5, 10)}`,
+          });
+          attachTooltip(opened, `建仓时间：${item.openedTime}`);
+        }
         if (item.records.length > 0) {
           btn.createSpan({
             cls: "obplugin-gp-item-count",
@@ -605,7 +616,10 @@ class GpReviewModal extends Modal {
     if (!current || current.status === next) return;
     this.busy = true;
     try {
-      const nextDoc = moveReviewEntry(this.doc, name, next);
+      const nextDoc = sortReviewEntriesByOpenTime(
+        moveReviewEntry(this.doc, name, next),
+        this.dataSource.fields,
+      );
       await writeTarget(this.app, this.targetPath, nextDoc);
       this.doc = nextDoc;
       if (this.selected === name) this.status = next;

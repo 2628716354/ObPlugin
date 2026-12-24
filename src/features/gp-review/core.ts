@@ -84,6 +84,8 @@ export interface GpEntryView {
   name: string;
   status: GpStatus | null;
   records: GpRecordView[];
+  /** 推算的建仓时间（最早一条「建仓」动作；找不到则最早一条流水） */
+  openedTime: string;
   /** 旧格式（无日期记录）遗留在 `##` 下的字段值，用于迁移前兜底展示 */
   legacyFields: Record<string, string>;
 }
@@ -703,6 +705,45 @@ function pickFields(lines: readonly string[], fields: readonly GpField[]): Recor
 }
 
 /** 给界面列出三个状态下的股票及各日期记录 / 字段值 */
+/** 推算建仓时间：优先最早一条含「建仓」的动作，否则退回最早一条流水；无记录返回空串 */
+export function entryOpenedTime(
+  entry: GpEntryBlock,
+  fields: readonly GpField[] = [],
+): string {
+  const records = [...entry.records].sort((a, b) => a.time.localeCompare(b.time));
+  if (records.length === 0) return "";
+  const actionLabel =
+    fields.find((field) => field.id?.toLowerCase() === "action")?.label ??
+    fields.find((field) => field.label.includes("动作"))?.label ??
+    fields.find((field) => field.type === "enum")?.label;
+  const opened = records.find((record) =>
+    actionLabel
+      ? (record.values[actionLabel] ?? "").includes("建仓")
+      : Object.values(record.values).some((value) => value.includes("建仓")),
+  );
+  return (opened ?? records[0]).time;
+}
+
+/** 按建仓时间升序排好每个状态下的股票小节（早建仓在上、晚建仓在下，无记录排末尾） */
+export function sortReviewEntriesByOpenTime(
+  doc: GpReviewDocument,
+  fields: readonly GpField[] = [],
+): GpReviewDocument {
+  const next = cloneDoc(doc);
+  for (const section of next.sections) {
+    if (!section.status) continue;
+    section.entries.sort((a, b) => {
+      const ta = entryOpenedTime(a, fields);
+      const tb = entryOpenedTime(b, fields);
+      if (!ta && !tb) return 0;
+      if (!ta) return 1;
+      if (!tb) return -1;
+      return ta.localeCompare(tb) || a.name.localeCompare(b.name);
+    });
+  }
+  return next;
+}
+
 export function listReviewEntries(
   doc: GpReviewDocument,
   fields: readonly GpField[] = [],
@@ -713,6 +754,7 @@ export function listReviewEntries(
       views.push({
         name: entry.name,
         status: section.status,
+        openedTime: entryOpenedTime(entry, fields),
         records: entry.records.map((record) => {
           const recordFields: Record<string, string> = {};
           for (const field of fields) {
