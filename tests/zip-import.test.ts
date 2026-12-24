@@ -194,6 +194,39 @@ describe("压缩包导入 · 规划与链接重写", () => {
     expect(plan.unresolvedLinks).toEqual([]);
   });
 
+  it("正文中的泛型尖括号转义成实体，不影响代码块、frontmatter 与真实成对 HTML", () => {
+    const md = [
+      "---",
+      "title: List<Object> 与泛型",
+      "---",
+      "",
+      "如List<Object>，以及List<String>、(<E extends Delayed>)与Stack<List<String>>。",
+      "Javadoc示例: <p>This method is <i>not</i> guaranteed to run in constant time.",
+      "未闭合的 <code>标签和HTML标签 (<p>和<i>)。",
+      "自动链接 <https://example.com/a?x=1&y=2> 与 ![缺图](<missing file.png>)",
+      "",
+      "```java",
+      "List<String> strings = new ArrayList<String>();",
+      "if (a < b && c > d) {}",
+      "```",
+      "行内代码 `List<Object>` 保持原样",
+    ].join("\n");
+    const plan = planZipImport([entry("A.md", md)], { attachmentFolder: "附件" });
+    const content = plan.markdown[0].content;
+    expect(content).toContain("title: List<Object> 与泛型");
+    expect(content).toContain(
+      "如List&lt;Object>，以及List&lt;String>、(&lt;E extends Delayed>)与Stack<List&lt;String>>。",
+    );
+    expect(content).toContain(
+      "Javadoc示例: &lt;p>This method is <i>not</i> guaranteed to run in constant time.",
+    );
+    expect(content).toContain("未闭合的 &lt;code>标签和HTML标签 (&lt;p>和&lt;i>)。");
+    expect(content).toContain("自动链接 <https://example.com/a?x=1&y=2> 与 ![缺图](<missing file.png>)");
+    expect(content).toContain("List<String> strings = new ArrayList<String>();");
+    expect(content).toContain("if (a < b && c > d) {}");
+    expect(content).toContain("行内代码 `List<Object>` 保持原样");
+  });
+
   it("与 fflate 解压结果直接对接", () => {
     const zipped = zipSync({
       "LIN.assets/fig_1-1.png": strToU8("png"),

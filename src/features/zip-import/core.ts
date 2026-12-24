@@ -70,6 +70,98 @@ export function encodeMarkdownLinkPath(path: string): string {
   });
 }
 
+const HTML_TAG_NAMES = new Set(
+  "a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark menu meta meter nav noscript object ol optgroup option output p param picture pre progress q rp rt ruby s samp script search section select slot small source span strong style sub summary sup table tbody td template textarea tfoot th thead time title tr track u ul var video wbr".split(
+    " ",
+  ),
+);
+const HTML_VOID_TAGS = new Set(
+  "area base br col embed hr img input link meta param source track wbr".split(" "),
+);
+/** 形如 `<Object>` / `<E extends Delayed>` / `</i>` 的 HTML 标签写法 */
+const HTML_LIKE_TAG_RE = /^<\/?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>])[^<>\n]*>/;
+
+/**
+ * 转义正文里会被误认成 HTML 标签的尖括号（书稿中的 Java 泛型如 `List<Object>`），
+ * 避免未闭合的 `<Object>` 吞掉后续正文与代码块；渲染时 `&lt;` 仍显示为 `<`。
+ *
+ * 保护范围：代码块 / 行内代码、YAML frontmatter、HTML 注释、尖括号链接目标、
+ * `<https://...>` 自动链接，以及同一行内成对出现的合法 HTML 标签（如 `<i>not</i>`）
+ * 与空元素（如 `<br>`）。
+ */
+export function escapeMarkdownAngleBrackets(content: string): string {
+  const masked = maskCode(content);
+  const protectedMask = masked.split("");
+  const protect = (from: number, to: number): void => {
+    for (let i = from; i < to && i < protectedMask.length; i += 1) {
+      if (protectedMask[i] === content[i]) protectedMask[i] = "\0";
+    }
+  };
+
+  // YAML frontmatter
+  if (/^\uFEFF?---\r?\n/.test(content)) {
+    const end = content.search(/\r?\n---[ \t]*(?:\r?\n|$)/);
+    if (end > 0) {
+      const closeStart = end + 1;
+      const closeEnd = content.indexOf("\n", closeStart);
+      protect(0, closeEnd === -1 ? content.length : closeEnd + 1);
+    }
+  }
+  // HTML 注释
+  for (const match of content.matchAll(/<!--[\s\S]*?-->/g)) {
+    protect(match.index ?? 0, (match.index ?? 0) + match[0].length);
+  }
+  // 尖括号形式的 Markdown 链接目标与自动链接
+  for (const match of content.matchAll(/(?:!?\[[^\]]*\])\(<[^<>\n]+>|<(?:[a-z][a-z0-9+.-]*:|\S+@\S+\.)[^<>\n]*>/gi)) {
+    const start = match.index ?? 0;
+    const lt = match[0].indexOf("<");
+    if (lt >= 0) protect(start + lt, start + match[0].length);
+  }
+
+  let out = "";
+  let cursor = 0;
+  let lineStart = 0;
+  let keptOpenTags = new Set<string>();
+  for (let i = 0; i < content.length; i += 1) {
+    if (content[i] === "\n") {
+      lineStart = i + 1;
+      keptOpenTags = new Set();
+    }
+    if (content[i] !== "<" || protectedMask[i] !== "<") continue;
+    const rest = content.slice(i);
+    const match = HTML_LIKE_TAG_RE.exec(rest);
+    if (!match) continue;
+
+    const isClosing = match[0].startsWith("</");
+    const name = match[1].toLowerCase();
+    const prev = i > lineStart ? content[i - 1] : "";
+    const attachedToWord = /[\w\]>)]/.test(prev);
+    const isKnownHtml = HTML_TAG_NAMES.has(name);
+    let keep = false;
+    if (!isClosing && attachedToWord) {
+      keep = false; // `List<Object>` / `Stack<List<String>>`：泛型紧贴类型名
+    } else if (!isKnownHtml) {
+      keep = false; // `<String>` / `<T>` / `<E extends Delayed>`：非 HTML 标签
+    } else if (HTML_VOID_TAGS.has(name)) {
+      keep = true;
+    } else if (isClosing) {
+      keep = keptOpenTags.has(name);
+      if (keep) keptOpenTags.delete(name);
+    } else {
+      // 只保留同一行内成对闭合的合法 HTML 标签，避免未闭合标签吞掉后续内容
+      const closingRe = new RegExp(`</${match[1]}\\s*>`, "i");
+      const lineEnd = content.indexOf("\n", i) === -1 ? content.length : content.indexOf("\n", i);
+      keep = closingRe.test(content.slice(i + match[0].length, lineEnd));
+      if (keep) keptOpenTags.add(name);
+    }
+    if (keep) continue;
+
+    out += content.slice(cursor, i) + "&lt;";
+    cursor = i + 1;
+  }
+  return out + content.slice(cursor);
+}
+
 function basenameOf(path: string): string {
   return path.split("/").pop() ?? "";
 }
@@ -245,7 +337,8 @@ export function planZipImport(
     }
     const path = uniquePath(name, taken, exists);
     const original = decoder.decode(entry.data);
-    const content = rewriteMarkdown(original, path, byEntryPath, unresolvedLinks);
+    const rewritten = rewriteMarkdown(original, path, byEntryPath, unresolvedLinks);
+    const content = escapeMarkdownAngleBrackets(rewritten);
     markdown.push({ path, content, bytes: encoder.encode(content).byteLength });
   }
 
