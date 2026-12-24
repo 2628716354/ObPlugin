@@ -15,6 +15,7 @@ import {
   listReviewEntries,
   migrateLegacyReviewEntries,
   moveReviewEntry,
+  normalizeGpScreenshotWidths,
   parseGpDataSource,
   parseGpRecordTime,
   parseReviewDocument,
@@ -848,5 +849,18 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     expect(withGpImageWidth("![[GP截图-202612241112.png|500]]")).toBe(
       "![[GP截图-202612241112.png|500]]",
     );
+    const old = parseReviewDocument(`# 候选
+
+# 持有中
+
+# 归档
+
+## 甲股
+
+![[GP截图-202612241112.png]]
+`);
+    const fixed = normalizeGpScreenshotWidths(old);
+    expect(renderReviewDocument(fixed)).toContain("![[GP截图-202612241112.png|500]]");
+    expect(normalizeGpScreenshotWidths(fixed)).toBe(fixed);
   });
 });

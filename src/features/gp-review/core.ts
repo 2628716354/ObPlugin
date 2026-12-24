@@ -770,6 +770,26 @@ export function withGpImageWidth(link: string, width = 500): string {
   return trimmed;
 }
 
+const GP_SCREENSHOT_EMBED = /!\[\[GP截图-[^\]]+\]\]|!\[[^\]]*\]\([^)]*GP截图-[^)]+\)/g;
+
+/** 打开时把旧版已插入、尚未带 |500 的复盘截图补齐宽度限制 */
+export function normalizeGpScreenshotWidths(doc: GpReviewDocument): GpReviewDocument {
+  let changed = false;
+  const next = cloneDoc(doc);
+  for (const section of next.sections) {
+    for (const entry of section.entries) {
+      entry.lines = entry.lines.map((line) =>
+        line.replace(GP_SCREENSHOT_EMBED, (embed) => {
+          const sized = withGpImageWidth(embed);
+          if (sized !== embed) changed = true;
+          return sized;
+        }),
+      );
+    }
+  }
+  return changed ? next : doc;
+}
+
 /** 在指定股票小节追加若干行（如操作截图链接），保留原有流水表与手写内容 */
 export function appendReviewEntryLines(
   doc: GpReviewDocument,

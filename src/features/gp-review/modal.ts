@@ -36,6 +36,7 @@ import {
   listReviewEntries,
   migrateLegacyReviewEntries,
   moveReviewEntry,
+  normalizeGpScreenshotWidths,
   parseGpDataSource,
   recordClockPart,
   recordDatePart,
@@ -120,6 +121,8 @@ export async function openGpReview(app: App, settings: GpReviewModuleSettings): 
     doc = migrateLegacyReviewEntries(doc, dataSource.fields, formatGpDate(new Date(targetMtime)));
     // 数据源改了「左列」展示别名时，按 ID 原地改列名，避免新旧别名各留一列
     doc = syncGpRecordColumns(doc, dataSource.fields);
+    // 旧版已插入的复盘截图补 |500 宽度限制
+    doc = normalizeGpScreenshotWidths(doc);
     if (renderReviewDocument(doc) !== targetContent) {
       await writeTarget(app, targetPath, doc);
     }
