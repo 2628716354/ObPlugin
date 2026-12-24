@@ -6523,14 +6523,6 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-gp-day-title {
-  flex: 0 0 auto;
-  font-size: var(--font-ui-smaller);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-semibold);
-  color: var(--text-normal);
-}
-
 .obplugin-gp-card {
   position: relative;
   padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-4-3);
@@ -6561,6 +6553,7 @@ body.tp-resizing {
   font-size: var(--font-ui-small);
   font-weight: var(--font-semibold);
   font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
 }
 
 .obplugin-gp-card-time.is-legacy {
@@ -6580,10 +6573,17 @@ body.tp-resizing {
   white-space: nowrap;
 }
 
-/* 其余字段逐行只列内容，不重复键名；长文本最多两行，避免卡片过高 */
+/* 其余字段只列内容，不重复键名；长文本最多两行，避免卡片过高 */
+.obplugin-gp-card-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  margin-top: var(--size-2-1);
+}
+
 .obplugin-gp-card-detail {
   display: -webkit-box;
-  margin-top: var(--size-2-1);
+  min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -6595,6 +6595,7 @@ body.tp-resizing {
 
 .obplugin-gp-card-open {
   flex: 0 0 auto;
+  margin-left: auto;
   width: 24px;
   height: 24px;
 }
@@ -6690,7 +6691,8 @@ body.tp-resizing {
 
 /* 数据源带「宽度」列：100 列网格按字段宽度跨列，列间留白用 padding 模拟 */
 .obplugin-gp-composer-grid.has-widths,
-.obplugin-gp-record-edit.has-widths {
+.obplugin-gp-record-edit.has-widths,
+.obplugin-gp-card-details.has-widths {
   display: grid;
   grid-template-columns: repeat(100, minmax(0, 1fr));
   column-gap: 0;
@@ -6700,8 +6702,13 @@ body.tp-resizing {
 }
 
 .obplugin-gp-composer-grid.has-widths > .obplugin-gp-field,
-.obplugin-gp-record-edit.has-widths > .obplugin-gp-field {
+.obplugin-gp-record-edit.has-widths > .obplugin-gp-field,
+.obplugin-gp-card-details.has-widths > .obplugin-gp-card-detail {
   padding-inline: calc(var(--size-4-3) / 2);
+}
+
+.obplugin-gp-card-details.has-widths {
+  row-gap: var(--size-2-1);
 }
 
 .obplugin-gp-record-actions {
@@ -6730,13 +6737,15 @@ body.tp-resizing {
   }
 
   .obplugin-gp-composer-grid.has-widths,
-  .obplugin-gp-record-edit.has-widths {
+  .obplugin-gp-record-edit.has-widths,
+  .obplugin-gp-card-details.has-widths {
     grid-template-columns: minmax(0, 1fr);
     margin-inline: 0;
   }
 
   .obplugin-gp-composer-grid.has-widths > .obplugin-gp-field,
-  .obplugin-gp-record-edit.has-widths > .obplugin-gp-field {
+  .obplugin-gp-record-edit.has-widths > .obplugin-gp-field,
+  .obplugin-gp-card-details.has-widths > .obplugin-gp-card-detail {
     grid-column: 1 / -1 !important;
     padding-inline: 0;
   }

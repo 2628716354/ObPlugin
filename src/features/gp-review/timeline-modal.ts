@@ -1,8 +1,8 @@
 /**
  * GP复盘「流水记录」弹窗：点左栏股票条目上的流水图标打开。
  *
- * 布局参考常见竖向时间轴：左栏竖向轴线 + 每条记录一个节点（头行集中放日期 / 星期 / 主动作 / 时刻 / 编辑图标，
- * 下方只列其余字段内容），右栏是所选记录的编辑区（点头行图标在右栏打开表单，不再内联挤占时间轴）。
+ * 布局参考常见竖向时间轴：左栏竖向轴线 + 每条记录一个节点（头行按「完整时间 / 星期 / 主动作 / 右侧编辑图标」，
+ * 下方按宽度百分比只列其余字段内容），右栏是所选记录的编辑区（点头行图标在右栏打开表单，不再内联挤占时间轴）。
  * 保存 / 删除回调父界面写盘，仍保持「主界面 → 流水弹窗」两层。
  */
 import type { App } from "obsidian";
@@ -161,18 +161,17 @@ export class GpTimelineModal extends Modal {
     const action = this.actionField();
     const actionValue = action ? (record.fields[action.label]?.trim() ?? "") : "";
     const date = recordDatePart(record.time);
+    const clock = recordClockPart(record.time);
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
-    head.createSpan({ cls: "obplugin-gp-day-title", text: date });
+    head.createSpan({
+      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
+      text: clock ? `${date} ${clock}` : `${date} 时间未记`,
+    });
     const weekday = this.weekdayLabel(date);
     if (weekday) head.createSpan({ cls: "obplugin-gp-count", text: weekday });
     if (actionValue) {
       head.createSpan({ cls: "obplugin-gp-card-action", text: actionValue });
     }
-    const clock = recordClockPart(record.time);
-    head.createSpan({
-      cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
-      text: clock || "时间未记",
-    });
     createIconButton(head, {
       icon: "file-text",
       tooltip: "在右侧查看 / 修改这条记录",
@@ -180,16 +179,20 @@ export class GpTimelineModal extends Modal {
       preventDefault: true,
       onClick: () => this.startEdit(record.time),
     });
-    // 主动作已在头行展示，其余字段逐行只写内容不重复键名
-    for (const field of this.options.fields) {
-      if (field === action) continue;
-      const value = record.fields[field.label]?.trim() ?? "";
-      if (value) {
-        card.createDiv({
-          cls: "obplugin-gp-card-detail",
-          text: value.replace(/\s+/g, " "),
-        });
-      }
+
+    // 主动作已在头行展示，其余字段只写内容；有宽度列时按字段百分比占位
+    const useWidths = this.usesFieldWidths();
+    const others = this.options.fields.filter((field) => field !== action);
+    if (!others.some((field) => record.fields[field.label]?.trim())) return;
+    const details = card.createDiv({
+      cls: `obplugin-gp-card-details${useWidths ? " has-widths" : ""}`,
+    });
+    for (const field of others) {
+      const value = (record.fields[field.label] ?? "").trim().replace(/\s+/g, " ");
+      if (!useWidths && !value) continue;
+      const cell = details.createDiv({ cls: "obplugin-gp-card-detail" });
+      if (useWidths) cell.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
+      cell.setText(value);
     }
   }
 
