@@ -6595,10 +6595,9 @@ body.tp-resizing {
   font-weight: var(--font-medium);
 }
 
-/* 主动作（预期动作）：放大显示在时间之后，作为这条流水的标题 */
-.obplugin-gp-card-action {
-  flex: 1 1 auto;
-  min-width: 0;
+/* 主动作（预期动作）：放大显示在日期行之后，作为这天的标题 */
+.obplugin-gp-day-action {
+  margin-left: var(--size-2-1);
   overflow: hidden;
   color: var(--text-normal);
   font-size: var(--font-ui-base);
@@ -6611,7 +6610,6 @@ body.tp-resizing {
 .obplugin-gp-card-detail {
   display: -webkit-box;
   margin-top: var(--size-2-1);
-  padding-left: calc(var(--size-4-2) + 26px);
   overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -6619,6 +6617,12 @@ body.tp-resizing {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+/* 同日记录动作与日期行不同时补一行，弱化区分度仍高于普通字段 */
+.obplugin-gp-card-detail.is-action {
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
 }
 
 .obplugin-gp-card-open {

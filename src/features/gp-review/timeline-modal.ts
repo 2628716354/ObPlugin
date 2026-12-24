@@ -125,25 +125,31 @@ export class GpTimelineModal extends Modal {
     this.renderEditor(entry);
   }
 
-  /** 渲染左侧竖向时间轴：日期节点 + 记录卡片节点 */
+  /** 渲染左侧竖向时间轴：日期节点（日期 + 当天最新动作）+ 记录卡片节点 */
   private renderList(entry: GpEntryView): void {
     this.listEl.empty();
     const timeline = this.listEl.createDiv({ cls: "obplugin-gp-timeline" });
     const records = [...entry.records].sort((a, b) => b.time.localeCompare(a.time));
+    const action = this.actionField();
     let currentDate = "";
+    let headingAction = "";
     for (const record of records) {
       const date = recordDatePart(record.time);
       if (date !== currentDate) {
         currentDate = date;
+        headingAction = action ? (record.fields[action.label]?.trim() ?? "") : "";
         const heading = timeline.createDiv({ cls: "obplugin-gp-day" });
         heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
         heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
+        if (headingAction) {
+          heading.createSpan({ cls: "obplugin-gp-day-action", text: headingAction });
+        }
       }
       const card = timeline.createDiv({
         cls: `obplugin-gp-card${record.time === this.editingTime ? " is-active" : ""}`,
         attr: { "data-gp-time": record.time },
       });
-      this.renderCard(card, record);
+      this.renderCard(card, record, action, headingAction);
     }
   }
 
@@ -165,18 +171,18 @@ export class GpTimelineModal extends Modal {
     );
   }
 
-  private renderCard(card: HTMLElement, record: GpRecordView): void {
+  private renderCard(
+    card: HTMLElement,
+    record: GpRecordView,
+    action: GpField | undefined,
+    headingAction: string,
+  ): void {
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
     const clock = recordClockPart(record.time);
     head.createSpan({
       cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
       text: clock || "时间未记",
     });
-    const action = this.actionField();
-    const actionValue = action ? (record.fields[action.label]?.trim() ?? "") : "";
-    if (actionValue) {
-      head.createSpan({ cls: "obplugin-gp-card-action", text: actionValue });
-    }
     createIconButton(head, {
       icon: "file-text",
       tooltip: "在右侧查看 / 修改这条记录",
@@ -184,16 +190,15 @@ export class GpTimelineModal extends Modal {
       preventDefault: true,
       onClick: () => this.startEdit(record.time),
     });
-    // 其余字段按数据源顺序各占一行，只写内容不重复键名
+    // 主动作已在日期行展示；同日其它记录动作不同时仍单独补一行，其余字段只写内容
     for (const field of this.options.fields) {
-      if (field === action) continue;
       const value = record.fields[field.label]?.trim() ?? "";
-      if (value) {
-        card.createDiv({
-          cls: "obplugin-gp-card-detail",
-          text: value.replace(/\s+/g, " "),
-        });
-      }
+      if (!value) continue;
+      if (field === action && value === headingAction) continue;
+      card.createDiv({
+        cls: `obplugin-gp-card-detail${field === action ? " is-action" : ""}`,
+        text: value.replace(/\s+/g, " "),
+      });
     }
   }
 
