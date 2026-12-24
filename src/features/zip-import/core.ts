@@ -82,12 +82,13 @@ const HTML_VOID_TAGS = new Set(
 const HTML_LIKE_TAG_RE = /^<\/?([A-Za-z][A-Za-z0-9:-]*)(?=[\s/>])[^<>\n]*>/;
 
 /**
- * 转义正文里会被误认成 HTML 标签的尖括号（书稿中的 Java 泛型如 `List<Object>`），
- * 避免未闭合的 `<Object>` 吞掉后续正文与代码块；渲染时 `&lt;` 仍显示为 `<`。
+ * 转义正文里所有未被保护的 `<`（书稿中的 Java 泛型如 `List<Object>`、`Builder<NutritionFacts>`
+ * 或 `<T extends Enum<T> & Operation>`），避免被 Markdown 当未闭合 HTML 标签吞掉后续代码块；
+ * 渲染时 `&lt;` 仍显示为 `<`。
  *
  * 保护范围：代码块 / 行内代码、YAML frontmatter、HTML 注释、尖括号链接目标、
  * `<https://...>` 自动链接，以及同一行内成对出现的合法 HTML 标签（如 `<i>not</i>`）
- * 与空元素（如 `<br>`）。
+ * 与空元素（如 `<br>`）。其余 `<` 一律转义，不依赖「是否像完整标签」的猜测。
  */
 export function escapeMarkdownAngleBrackets(content: string): string {
   const masked = maskCode(content);
@@ -120,39 +121,28 @@ export function escapeMarkdownAngleBrackets(content: string): string {
 
   let out = "";
   let cursor = 0;
-  let lineStart = 0;
   let keptOpenTags = new Set<string>();
   for (let i = 0; i < content.length; i += 1) {
-    if (content[i] === "\n") {
-      lineStart = i + 1;
-      keptOpenTags = new Set();
-    }
+    if (content[i] === "\n") keptOpenTags = new Set();
     if (content[i] !== "<" || protectedMask[i] !== "<") continue;
-    const rest = content.slice(i);
-    const match = HTML_LIKE_TAG_RE.exec(rest);
-    if (!match) continue;
 
-    const isClosing = match[0].startsWith("</");
-    const name = match[1].toLowerCase();
-    const prev = i > lineStart ? content[i - 1] : "";
-    const attachedToWord = /[\w\]>)]/.test(prev);
-    const isKnownHtml = HTML_TAG_NAMES.has(name);
+    const match = HTML_LIKE_TAG_RE.exec(content.slice(i));
+    const isClosing = Boolean(match && match[0].startsWith("</"));
+    const name = match ? match[1].toLowerCase() : "";
     let keep = false;
-    if (!isClosing && attachedToWord) {
-      keep = false; // `List<Object>` / `Stack<List<String>>`：泛型紧贴类型名
-    } else if (!isKnownHtml) {
-      keep = false; // `<String>` / `<T>` / `<E extends Delayed>`：非 HTML 标签
-    } else if (HTML_VOID_TAGS.has(name)) {
-      keep = true;
-    } else if (isClosing) {
-      keep = keptOpenTags.has(name);
-      if (keep) keptOpenTags.delete(name);
-    } else {
-      // 只保留同一行内成对闭合的合法 HTML 标签，避免未闭合标签吞掉后续内容
-      const closingRe = new RegExp(`</${match[1]}\\s*>`, "i");
-      const lineEnd = content.indexOf("\n", i) === -1 ? content.length : content.indexOf("\n", i);
-      keep = closingRe.test(content.slice(i + match[0].length, lineEnd));
-      if (keep) keptOpenTags.add(name);
+    if (match && HTML_TAG_NAMES.has(name)) {
+      if (HTML_VOID_TAGS.has(name)) {
+        keep = true;
+      } else if (isClosing) {
+        keep = keptOpenTags.has(name);
+        if (keep) keptOpenTags.delete(name);
+      } else {
+        // 只保留同一行内成对闭合的合法 HTML 标签，避免未闭合标签吞掉后续内容
+        const lineEnd = content.indexOf("\n", i);
+        const restOfLine = content.slice(i + match[0].length, lineEnd === -1 ? content.length : lineEnd);
+        keep = new RegExp(`</${match[1]}\\s*>`, "i").test(restOfLine);
+        if (keep) keptOpenTags.add(name);
+      }
     }
     if (keep) continue;
 

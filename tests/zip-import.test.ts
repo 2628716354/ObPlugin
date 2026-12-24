@@ -201,6 +201,8 @@ describe("压缩包导入 · 规划与链接重写", () => {
       "---",
       "",
       "如List<Object>，以及List<String>、(<E extends Delayed>)与Stack<List<String>>。",
+      "注意，可以声明NutritionFacts.Builder类来实现Builder<NutritionFacts>。",
+      "复杂声明 (<T extends Enum<T> & Operation> Class<T>) 与普通比较 a < b。",
       "Javadoc示例: <p>This method is <i>not</i> guaranteed to run in constant time.",
       "未闭合的 <code>标签和HTML标签 (<p>和<i>)。",
       "自动链接 <https://example.com/a?x=1&y=2> 与 ![缺图](<missing file.png>)",
@@ -215,7 +217,13 @@ describe("压缩包导入 · 规划与链接重写", () => {
     const content = plan.markdown[0].content;
     expect(content).toContain("title: List<Object> 与泛型");
     expect(content).toContain(
-      "如List&lt;Object>，以及List&lt;String>、(&lt;E extends Delayed>)与Stack<List&lt;String>>。",
+      "如List&lt;Object>，以及List&lt;String>、(&lt;E extends Delayed>)与Stack&lt;List&lt;String>>。",
+    );
+    expect(content).toContain(
+      "注意，可以声明NutritionFacts.Builder类来实现Builder&lt;NutritionFacts>。",
+    );
+    expect(content).toContain(
+      "复杂声明 (&lt;T extends Enum&lt;T> & Operation> Class&lt;T>) 与普通比较 a &lt; b。",
     );
     expect(content).toContain(
       "Javadoc示例: &lt;p>This method is <i>not</i> guaranteed to run in constant time.",
