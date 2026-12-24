@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addReviewEntry,
   addReviewRecord,
+  appendReviewEntryLines,
   deleteReviewEntry,
   deleteReviewRecord,
   ensureReviewTemplate,
@@ -777,5 +778,38 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     expect(rendered).toContain("| 时间 | 今-机构热度 |");
     expect(rendered).not.toContain("| 机构热度 |");
     expect(rendered).toContain("| 2026-12-23 09:05 | 红 |");
+  });
+
+  it("归档股票追加操作截图链接时不破坏原有流水表与手写内容", () => {
+    const content = `# 候选
+
+# 持有中
+
+# 归档
+
+## 甲股
+
+手写复盘
+
+| 时间 | 预期动作 |
+| --- | --- |
+| 2026-12-23 09:05 | 跑路 |
+`;
+    const doc = parseReviewDocument(content);
+    const next = appendReviewEntryLines(doc, "甲股", [
+      "![操作截图](附件/GP截图-202612241102.png)",
+      "",
+      "![操作截图](附件/GP截图-202612241103.png)",
+    ]);
+    const rendered = renderReviewDocument(next);
+    expect(rendered).toContain("手写复盘");
+    expect(rendered).toContain("![操作截图](附件/GP截图-202612241102.png)");
+    expect(rendered).toContain("![操作截图](附件/GP截图-202612241103.png)");
+    expect(rendered).toContain("| 2026-12-23 09:05 | 跑路 |");
+    expect(rendered.indexOf("GP截图-202612241103.png")).toBeLessThan(
+      rendered.indexOf("| 时间 | 预期动作 |"),
+    );
+    // 原 doc 不被改动
+    expect(renderReviewDocument(doc)).toBe(content.trimEnd() + "\n");
   });
 });

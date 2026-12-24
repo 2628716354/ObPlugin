@@ -747,6 +747,28 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
   };
 }
 
+/** 在指定股票小节追加若干行（如操作截图链接），保留原有流水表与手写内容 */
+export function appendReviewEntryLines(
+  doc: GpReviewDocument,
+  name: string,
+  lines: readonly string[],
+): GpReviewDocument {
+  const cleaned = lines.map((line) => line.trim()).filter(Boolean);
+  if (cleaned.length === 0) return doc;
+  const next = cloneDoc(doc);
+  for (const section of next.sections) {
+    const entry = section.entries.find((item) => item.name === name);
+    if (!entry) continue;
+    while (entry.lines.length > 0 && entry.lines[entry.lines.length - 1].trim() === "") {
+      entry.lines.pop();
+    }
+    if (entry.lines.length > 0) entry.lines.push("");
+    entry.lines.push(...cleaned);
+    return next;
+  }
+  return doc;
+}
+
 /**
  * 按数据源 ID 对齐记录表格列名：同一 ID 的列按新「左列」原地改名并迁移值，
  * 不再出现新旧别名各一列；没有 ID 的旧字段按展示名对齐。映射写入文档顶部注释，

@@ -6179,7 +6179,8 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-zip-file-input {
+.obplugin-zip-file-input,
+.obplugin-gp-screenshot-input {
   position: absolute;
   width: 1px;
   height: 1px;

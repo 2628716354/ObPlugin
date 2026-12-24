@@ -9,9 +9,10 @@
  * - 右栏只有「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
  * - 左栏每个股票条目带流水图标（`history`），点图标弹 `GpTimelineModal` 按时间倒序看该股票全部流水，
  *   卡片上的图标直接在卡片内展开字段编辑保存 / 删除（不再嵌套明细弹窗）；
- * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键。
+ * - 同一分钟连续记录由 `resolveRecordTime` 顺延 1 分钟，避免撞时间键；
+ * - 状态为「归档」时状态下拉框左侧出现 `image` 图标，上传操作截图到 Obsidian 附件目录并嵌入该股票小节。
  */
-import { TFile, type App } from "obsidian";
+import { TFile, normalizePath, type App } from "obsidian";
 import { errorMessage } from "../../core/errors";
 import { ensureParentFolder } from "../../core/vault-fs";
 import { Modal } from "../../core/ui/modal";
@@ -20,9 +21,11 @@ import { confirmAction } from "../../core/ui/confirm-modal";
 import { Dropdown } from "../../core/ui/dropdown";
 import { createIconButton } from "../../core/ui/icon-button";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
+import { resolveAttachmentFolder } from "../zip-import/core";
 import {
   GP_STATUSES,
   addReviewEntry,
+  appendReviewEntryLines,
   addReviewRecord,
   deleteReviewEntry,
   deleteReviewRecord,
@@ -47,6 +50,50 @@ import {
 } from "./core";
 import { GpNewStockModal } from "./new-stock-modal";
 import { GpTimelineModal } from "./timeline-modal";
+
+const GP_IMAGE_EXTENSIONS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "avif",
+  "svg",
+]);
+
+function imageExtension(file: File): string | null {
+  const fromName = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (GP_IMAGE_EXTENSIONS.has(fromName)) return fromName === "jpeg" ? "jpg" : fromName;
+  const fromMime = file.type.split("/")[1]?.toLowerCase() ?? "";
+  if (GP_IMAGE_EXTENSIONS.has(fromMime)) return fromMime === "jpeg" ? "jpg" : fromMime;
+  return null;
+}
+
+/** 读 Obsidian 的「附件默认存放路径」，与压缩包导入保持同一套规则 */
+async function readGpAttachmentFolder(app: App): Promise<string> {
+  const vault = app.vault as unknown as { getConfig?: (key: string) => unknown };
+  let raw: unknown;
+  if (typeof vault.getConfig === "function") {
+    try {
+      raw = vault.getConfig("attachmentFolderPath");
+    } catch {
+      raw = undefined;
+    }
+  }
+  if (typeof raw !== "string" || !raw.trim()) {
+    try {
+      const parsed = JSON.parse(await app.vault.adapter.read(".obsidian/app.json")) as Record<
+        string,
+        unknown
+      >;
+      if (typeof parsed.attachmentFolderPath === "string") raw = parsed.attachmentFolderPath;
+    } catch {
+      /* 读不到就按 Vault 根目录处理 */
+    }
+  }
+  return resolveAttachmentFolder(typeof raw === "string" ? raw : "");
+}
 
 /** 打开二级界面；设置不全或数据源格式不对时给出明确提示，不弹空窗 */
 export async function openGpReview(app: App, settings: GpReviewModuleSettings): Promise<void> {
@@ -116,6 +163,7 @@ class GpReviewModal extends Modal {
   private dropdowns: Dropdown[] = [];
   private composerDropdowns: Dropdown[] = [];
   private composerControls = new Map<string, FieldControl>();
+  private screenshotInput!: HTMLInputElement;
   private busy = false;
   private dragName: string | null = null;
 
@@ -135,6 +183,21 @@ class GpReviewModal extends Modal {
     const meta = this.contentEl.createDiv({ cls: "obplugin-gp-meta" });
     meta.createSpan({ text: `数据源：${this.dataSource.title}` });
     meta.createSpan({ text: `目标：${this.targetPath}` });
+
+    // file input 放在弹窗 DOM 内由图标按钮点击触发，隐藏 input + click 在 Obsidian 里会不弹系统框
+    const input = this.contentEl.ownerDocument.createElement("input");
+    input.type = "file";
+    input.className = "obplugin-gp-screenshot-input";
+    input.accept = "image/*";
+    input.multiple = true;
+    this.contentEl.appendChild(input);
+    this.screenshotInput = input;
+    input.addEventListener("change", () => {
+      const files = Array.from(input.files ?? []);
+      input.value = "";
+      const name = this.selected;
+      if (name && files.length > 0) void this.uploadScreenshots(name, files);
+    });
 
     const layout = this.contentEl.createDiv({ cls: "obplugin-gp-layout" });
     this.listEl = layout.createDiv({ cls: "obplugin-gp-list" });
@@ -311,6 +374,13 @@ class GpReviewModal extends Modal {
     });
 
     const tools = head.createDiv({ cls: "obplugin-gp-stock-tools" });
+    if (badgeStatus === "归档") {
+      createIconButton(tools, {
+        icon: "image",
+        tooltip: "上传操作截图（归档复盘用）",
+        onClick: () => this.screenshotInput.click(),
+      });
+    }
     const statusSelect = this.createDropdown(
       tools,
       this.dropdowns,
@@ -566,6 +636,49 @@ class GpReviewModal extends Modal {
     } catch (error) {
       new Notice(`状态切换失败：${errorMessage(error)}`, 5000);
       this.render();
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** 归档股票上传操作截图：写入 Obsidian 附件目录，并把图片嵌入目标复盘文件对应股票小节 */
+  private async uploadScreenshots(name: string, files: readonly File[]): Promise<void> {
+    if (this.busy || files.length === 0) return;
+    this.busy = true;
+    try {
+      const folder = await readGpAttachmentFolder(this.app);
+      const stamp = formatGpDateTime().replace(/[-: ]/g, "");
+      const base = `${folder ? `${folder}/` : ""}GP截图-${stamp}`;
+      const used = new Set<string>();
+      const lines: string[] = [];
+      for (const file of files) {
+        const ext = imageExtension(file);
+        if (!ext) {
+          new Notice(`跳过非图片文件：${file.name}`, 3000);
+          continue;
+        }
+        let path = `${base}.${ext}`;
+        let seq = 1;
+        while (used.has(path) || (await this.app.vault.adapter.exists(path))) {
+          path = `${base}-${seq++}.${ext}`;
+        }
+        used.add(path);
+        await ensureParentFolder(this.app, path);
+        const created = await this.app.vault.createBinary(
+          normalizePath(path),
+          await file.arrayBuffer(),
+        );
+        const link = this.app.fileManager.generateMarkdownLink(created, this.targetPath);
+        lines.push(link.startsWith("!") ? link : `!${link}`);
+      }
+      if (lines.length === 0) return;
+      const nextDoc = appendReviewEntryLines(this.doc, name, lines);
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.render();
+      new Notice(`已上传 ${lines.length} 张操作截图`, 2500);
+    } catch (error) {
+      new Notice(`上传操作截图失败：${errorMessage(error)}`, 5000);
     } finally {
       this.busy = false;
     }
