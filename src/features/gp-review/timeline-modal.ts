@@ -60,6 +60,14 @@ export class GpTimelineModal extends Modal {
 
   onOpen(): void {
     this.titleEl.setText("流水记录");
+    // 打开后默认选中并编辑第一条（时间倒序最上面、即最新一条），右栏直接呈现表单与过往记录
+    const latest = this.options
+      .getEntry()
+      ?.records.reduce<string | null>(
+        (best, record) => (!best || record.time > best ? record.time : best),
+        null,
+      );
+    this.editingTime = latest ?? null;
     this.render();
   }
 
