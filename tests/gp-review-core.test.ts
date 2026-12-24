@@ -123,8 +123,8 @@ const DAILY_TARGET = `# 候选
 
 | 日期 | 机构热度 | 龙虎榜情况 | 说明 |
 | --- | --- | --- | --- |
-| 2026-12-23 | 红 |  | 放量 |
 | 2026-12-22 | 黄 |  | 观察 |
+| 2026-12-23 | 红 |  | 放量 |
 
 # 持有中
 
@@ -137,16 +137,16 @@ const DAILY_TARGET = `# 候选
 # 归档
 `;
 
-/** 新版时间流水表格：同一只股票同一天可多条，按时间倒序 */
+/** 新版时间流水表格：同一只股票同一天可多条，按时间正序（最新在最下面） */
 const TIMELINE_TARGET = `# 候选
 
 ## 甲股
 
 | 时间 | 机构热度 | 龙虎榜情况 | 说明 |
 | --- | --- | --- | --- |
-| 2026-12-23 18:10 |  |  | 尾盘接回做T |
-| 2026-12-23 09:05 | 红 | 振幅 | 早盘冲高卖一半 |
 | 2026-12-22 09:02 | 黄 |  | 观察 |
+| 2026-12-23 09:05 | 红 | 振幅 | 早盘冲高卖一半 |
+| 2026-12-23 18:10 |  |  | 尾盘接回做T |
 
 # 持有中
 
@@ -164,13 +164,13 @@ const PREVIOUS_DAILY_TARGET = `# 候选
 
 ## 甲股
 
-### 2026-12-23
-- 机构热度：红
-- 说明：放量
-
 ### 2026-12-22
 - 机构热度：黄
 - 说明：观察
+
+### 2026-12-23
+- 机构热度：红
+- 说明：放量
 
 # 持有中
 
@@ -343,25 +343,25 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
   it("上一版「日期」表头仍能解析，写回统一成「时间」表头且一行一条", () => {
     const doc = parseReviewDocument(DAILY_TARGET);
     const first = doc.sections[0].entries[0];
-    expect(first.records.map((record) => record.time)).toEqual(["2026-12-23", "2026-12-22"]);
-    expect(getRecordFieldValue(first.records[0], "机构热度")).toBe("红");
-    expect(getRecordFieldValue(first.records[1], "说明")).toBe("观察");
+    expect(first.records.map((record) => record.time)).toEqual(["2026-12-22", "2026-12-23"]);
+    expect(getRecordFieldValue(first.records[0], "机构热度")).toBe("黄");
+    expect(getRecordFieldValue(first.records[1], "说明")).toBe("放量");
     expect(doc.recordColumns).toEqual(["机构热度", "龙虎榜情况", "说明"]);
     const views = listReviewEntries(doc, FIELDS);
     expect(views[0].records).toEqual([
-      { time: "2026-12-23", fields: { 机构热度: "红", 龙虎榜情况: "", 说明: "放量" } },
       { time: "2026-12-22", fields: { 机构热度: "黄", 龙虎榜情况: "", 说明: "观察" } },
+      { time: "2026-12-23", fields: { 机构热度: "红", 龙虎榜情况: "", 说明: "放量" } },
     ]);
     expect(renderReviewDocument(doc)).toBe(DAILY_TARGET.replaceAll("| 日期 |", "| 时间 |"));
   });
 
-  it("时间流水表格：同一天多条、按时间倒序，解析渲染往返一致", () => {
+  it("时间流水表格：同一天多条、按时间正序（最新在最下面），解析渲染往返一致", () => {
     const doc = parseReviewDocument(TIMELINE_TARGET);
     const first = doc.sections[0].entries[0];
     expect(first.records.map((record) => record.time)).toEqual([
-      "2026-12-23 18:10",
-      "2026-12-23 09:05",
       "2026-12-22 09:02",
+      "2026-12-23 09:05",
+      "2026-12-23 18:10",
     ]);
     expect(renderReviewDocument(doc)).toBe(TIMELINE_TARGET);
   });
@@ -370,8 +370,8 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
     const doc = parseReviewDocument(PREVIOUS_DAILY_TARGET);
     const first = doc.sections[0].entries[0];
     expect(first.records).toEqual([
-      { time: "2026-12-23", values: { 机构热度: "红", 说明: "放量" } },
       { time: "2026-12-22", values: { 机构热度: "黄", 说明: "观察" } },
+      { time: "2026-12-23", values: { 机构热度: "红", 说明: "放量" } },
     ]);
     expect(renderReviewDocument(doc)).toBe(`# 候选
 
@@ -379,8 +379,8 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
 
 | 时间 | 机构热度 | 说明 |
 | --- | --- | --- |
-| 2026-12-23 | 红 | 放量 |
 | 2026-12-22 | 黄 | 观察 |
+| 2026-12-23 | 红 | 放量 |
 
 # 持有中
 
@@ -476,7 +476,7 @@ describe("GP复盘 · 时间流水读写", () => {
     );
   });
 
-  it("同一只股票同一天可追加多条：不覆盖旧条，按时间倒序", () => {
+  it("同一只股票同一天可追加多条：不覆盖旧条，按时间正序（最新在最下面）", () => {
     const doc = emptyDoc();
     const afterMorning = addReviewRecord(doc, {
       status: "持有中",
@@ -494,12 +494,12 @@ describe("GP复盘 · 时间流水读写", () => {
     });
     const entry = afterEvening.sections.find((section) => section.status === "持有中")!.entries[0];
     expect(entry.records.map((record) => record.time)).toEqual([
-      "2026-12-23 18:10",
       "2026-12-23 09:05",
+      "2026-12-23 18:10",
     ]);
     const rendered = renderReviewDocument(afterEvening);
     expect(rendered).toContain(
-      "| 2026-12-23 18:10 |  |  | 尾盘接回做T |\n| 2026-12-23 09:05 | 红 |  | 早盘冲高卖一半 |",
+      "| 2026-12-23 09:05 | 红 |  | 早盘冲高卖一半 |\n| 2026-12-23 18:10 |  |  | 尾盘接回做T |",
     );
   });
 
@@ -513,16 +513,16 @@ describe("GP复盘 · 时间流水读写", () => {
     });
     const entry = next.sections[0].entries[0];
     expect(entry.records.map((record) => record.time)).toEqual([
-      "2026-12-23 18:10",
-      "2026-12-23 09:05",
       "2026-12-22 09:02",
+      "2026-12-23 09:05",
+      "2026-12-23 18:10",
     ]);
-    expect(getRecordFieldValue(entry.records[0], "说明")).toBe("尾盘接回做T");
     expect(getRecordFieldValue(entry.records[1], "机构热度")).toBe("绿");
     expect(getRecordFieldValue(entry.records[1], "龙虎榜情况")).toBe("涨幅");
     expect(getRecordFieldValue(entry.records[1], "说明")).toBe("");
+    expect(getRecordFieldValue(entry.records[2], "说明")).toBe("尾盘接回做T");
     expect(renderReviewDocument(next)).toContain(
-      "| 2026-12-23 18:10 |  |  | 尾盘接回做T |\n| 2026-12-23 09:05 | 绿 | 涨幅 |  |",
+      "| 2026-12-23 09:05 | 绿 | 涨幅 |  |\n| 2026-12-23 18:10 |  |  | 尾盘接回做T |",
     );
     expect(updateReviewRecord(doc, { name: "甲股", time: "2099-01-01 09:00", values: {} })).toBe(doc);
   });
@@ -604,8 +604,6 @@ describe("GP复盘 · 时间流水读写", () => {
 
   it("重命名保留全部流水记录与状态", () => {
     const doc = parseReviewDocument(TIMELINE_TARGET);
-    const before = listReviewEntries(doc, FIELDS)[0];
-    const time = before.records[0].time;
     const renamed = addReviewRecord(doc, {
       status: "候选",
       name: "甲股（改名）",
@@ -617,10 +615,10 @@ describe("GP复盘 · 时间流水读写", () => {
     const entry = renamed.sections[0].entries[0];
     expect(entry.name).toBe("甲股（改名）");
     expect(entry.records.map((record) => record.time)).toEqual([
-      "2026-12-24 09:00",
-      time,
-      "2026-12-23 09:05",
       "2026-12-22 09:02",
+      "2026-12-23 09:05",
+      "2026-12-23 18:10",
+      "2026-12-24 09:00",
     ]);
   });
 
@@ -629,7 +627,7 @@ describe("GP复盘 · 时间流水读写", () => {
     const moved = renderReviewDocument(moveReviewEntry(doc, "甲股", "持有中"));
     expect(moved).toContain("# 候选\n\n# 持有中\n\n## 丙股");
     expect(moved).toContain(
-      "## 甲股\n\n| 时间 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-23 18:10 |  |  | 尾盘接回做T |",
+      "## 甲股\n\n| 时间 | 机构热度 | 龙虎榜情况 | 说明 |\n| --- | --- | --- | --- |\n| 2026-12-22 09:02 | 黄 |  | 观察 |",
     );
     // 原文档未被就地改写
     expect(renderReviewDocument(doc)).toBe(TIMELINE_TARGET);

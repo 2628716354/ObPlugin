@@ -18,7 +18,8 @@
  *   | 2026-12-23 18:10 |  |  | 尾盘接回做T |
  *
  * 表头列由数据源字段固定（首列为「时间」，值为 `YYYY-MM-DD HH:mm`；兼容只有
- * `YYYY-MM-DD` 的旧日期行），一行一条、按时间倒序；同一只股票同一天可以有多条。
+ * `YYYY-MM-DD` 的旧日期行），一行一条、按时间正序（最新在最下面，追加式）；
+ * 同一只股票同一天可以有多条。
  * 单元格内的 `|` 保存为 `\|`、换行保存为 `<br>`（数据源字段固定，所以不用小节）。
  * 兼容上一版 `### YYYY-MM-DD` + `- 字段：值` 小节与「日期」表头：解析后照常读成记录，
  * 下次写回统一输出「时间」表头；更早的 `## 股票` 下直接写字段的格式由
@@ -54,7 +55,7 @@ export interface GpEntryBlock {
   name: string;
   /** 不在记录表格里的手写行（备注 / 尚未迁移的旧字段行） */
   lines: string[];
-  /** 时间流水记录，表格输入顺序（渲染时按时间倒序） */
+  /** 时间流水记录，表格输入顺序（渲染时按时间正序，最新在最下面） */
   records: GpRecordBlock[];
 }
 
@@ -561,7 +562,7 @@ function collectRecordColumns(doc: GpReviewDocument): string[] {
   return columns;
 }
 
-/** 渲染回 Markdown；所有未识别的手写段落 / 备注都保留，记录按时间倒序输出为表格 */
+/** 渲染回 Markdown；所有未识别的手写段落 / 备注都保留，记录按时间正序输出（最新在最下面） */
 export function renderReviewDocument(doc: GpReviewDocument): string {
   const aliases = Object.entries(doc.columnAliases ?? {}).filter(([id, label]) => id && label);
   const out: string[] =
@@ -594,7 +595,7 @@ export function renderReviewDocument(doc: GpReviewDocument): string {
       if (entry.records.length > 0) {
         trimTrailingBlank();
         out.push("", headerRow, separatorRow);
-        const records = [...entry.records].sort((a, b) => b.time.localeCompare(a.time));
+        const records = [...entry.records].sort((a, b) => a.time.localeCompare(b.time));
         for (const record of records) {
           const cells = [record.time, ...columns.map((column) => record.values[column] ?? "")];
           out.push(`| ${cells.map((cell) => escapeCell(cell)).join(" | ")} |`);
@@ -983,7 +984,7 @@ export function addReviewRecord(
     if (value !== "") values[key] = value;
   }
   entry.records.push({ time, values });
-  entry.records.sort((a, b) => b.time.localeCompare(a.time));
+  entry.records.sort((a, b) => a.time.localeCompare(b.time));
 
   const targetIndex = statusSection(next, options.status);
   if (found.sectionIndex !== targetIndex) {
