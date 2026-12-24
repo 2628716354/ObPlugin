@@ -8,7 +8,7 @@
  * Release 附件（供 BRAT / 手动下载）与 jsDelivr 缓存不阻塞发版，日志见 .release-bg.log。
  *
  * 用法：
- *   npm run release                      # 按提交类型自动判定（feat → minor，BREAKING → major，其余 patch）
+ *   npm run release                      # 按提交类型 + 发布历史自动判定（带 minor 冷却护栏，见 version-policy.mjs）
  *   npm run release -- --bump patch      # 强制 patch
  *   npm run release -- --bump minor      # 强制 minor
  *   npm run release -- --bump major      # 强制 major
@@ -43,7 +43,7 @@ import {
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bumpVersion, decideBump } from "./version-policy.mjs";
+import { bumpVersion, decideBump, parseFeatureScope } from "./version-policy.mjs";
 
 // Node 的 fetch 会读 HTTPS_PROXY 等环境变量。WorkBuddy / CodeBuddy 会话可能注入一条
 // 指向本地服务代理（127.0.0.1:58344）的 HTTPS_PROXY，那条代理不通 github，会让所有
@@ -293,6 +293,40 @@ function commitsSinceLastTag() {
       const [subject = "", body = ""] = entry.split("\x1f");
       return { subject: subject.trim(), body: body.trim() };
     });
+}
+
+/**
+ * 最近发布历史（按版本倒序）：供 version-policy 执行 minor 冷却护栏。
+ * - recentReleaseKinds：按 tag 版本号推出每次发布升的是 major / minor / patch；
+ * - recentMinorScopes：每次 minor 发布里触发它的 feat(scope) 的 scope（最多取最近 3 次 minor）。
+ */
+function recentReleaseHistory() {
+  const tags = capture("git", ["tag", "--list", "v*"])
+    .split("\n")
+    .map((tag) => tag.trim())
+    .filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
+    .sort((a, b) => {
+      const pa = a.slice(1).split(".").map(Number);
+      const pb = b.slice(1).split(".").map(Number);
+      for (let i = 0; i < 3; i += 1) {
+        if (pa[i] !== pb[i]) return pb[i] - pa[i];
+      }
+      return 0;
+    });
+  const recentReleaseKinds = [];
+  const recentMinorScopes = [];
+  for (let i = 0; i < tags.length; i += 1) {
+    const [, minor, patch] = tags[i].slice(1).split(".").map(Number);
+    const kind = patch > 0 ? "patch" : minor > 0 ? "minor" : "major";
+    recentReleaseKinds.push(kind);
+    if (kind !== "minor" || recentMinorScopes.length >= 3) continue;
+    const previous = tags[i + 1];
+    const range = previous ? `${previous}..${tags[i]}` : tags[i];
+    const subjects = capture("git", ["log", "--pretty=format:%s", range]).split("\n");
+    const scope = subjects.map((subject) => parseFeatureScope(subject)).find(Boolean);
+    if (scope) recentMinorScopes.push(scope);
+  }
+  return { recentReleaseKinds, recentMinorScopes };
 }
 
 function readGithubToken() {
@@ -1103,7 +1137,7 @@ async function main() {
   } else if (options.noBump) {
     version = manifest.version;
   } else if (options.bump === "auto") {
-    const decision = decideBump(commitsSinceLastTag());
+    const decision = decideBump(commitsSinceLastTag(), recentReleaseHistory());
     version = bumpVersion(manifest.version, decision.kind);
     log(`自动判定版本位：${decision.kind}（${decision.reason}），${manifest.version} → ${version}`);
   } else {

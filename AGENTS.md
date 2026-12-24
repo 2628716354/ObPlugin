@@ -41,7 +41,12 @@ npm run release -- --bump major              # 强制 major（配置结构不兼
 npm run release -- --no-bump                 # 重发当前版本（补传附件）
 ```
 
-**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` → minor；其余 → patch。判定理由会打进发布日志。发版前务必让提交信息如实反映类型，否则 auto 会判错；确实要偏离时用 `--bump` 显式覆盖。
+**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测；`release.mjs` 从 git tag 取最近发布历史传入）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` 且未命中冷却护栏 → minor；其余 → patch。判定理由会打进发布日志。
+
+**minor 强制冷却护栏**（防止同一功能反复发 minor、版本号冲天，自动判定无权突破）：
+- 全局节流：最近 `MINOR_COOLDOWN_RELEASES = 3` 次发布中已有 minor → `feat:` 自动降为 patch（两次自动 minor 之间至少隔 3 次发布）。
+- 同 scope 冷却：同一 `feat(scope)` 在最近 `SCOPE_COOLDOWN_MINORS = 3` 次 minor 中升过 → 该 scope 的 `feat:` 自动降为 patch（即使全局窗口已过）。
+- `!:` / `BREAKING CHANGE` → major，不受冷却限制；确需突破 minor 冷却时，必须显式 `npm run release -- --bump minor` 并在说明里写清理由。
 
 **提交类型怎么选**（防「同一功能反复升 minor」）：
 - `feat` 只用于**新增用户可见的能力**（新工具、新操作、原本没有的功能）。
