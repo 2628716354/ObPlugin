@@ -28,6 +28,8 @@ export interface TimelineModalOptions {
   /** 每次渲染取最新条目（保存 / 删除后父界面已更新 doc） */
   getEntry: () => GpEntryView | undefined;
   onSaveRecord: (time: string, values: Record<string, string>) => Promise<boolean>;
+  /** 追加：保留原记录，在下方追加不带时间的修订行 */
+  onAppendRecord: (time: string, values: Record<string, string>) => Promise<boolean>;
   onDeleteRecord: (time: string) => Promise<boolean>;
 }
 
@@ -159,7 +161,6 @@ export class GpTimelineModal extends Modal {
 
   private renderCard(card: HTMLElement, record: GpRecordView): void {
     const action = this.actionField();
-    const actionValue = action ? (record.fields[action.label]?.trim() ?? "") : "";
     const date = recordDatePart(record.time);
     const clock = recordClockPart(record.time);
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
@@ -169,8 +170,12 @@ export class GpTimelineModal extends Modal {
     });
     const weekday = this.weekdayLabel(date);
     if (weekday) head.createSpan({ cls: "obplugin-gp-count", text: weekday });
-    if (actionValue) {
-      head.createSpan({ cls: "obplugin-gp-card-action", text: actionValue });
+    if (action) {
+      const original = record.originalFields[action.label] ?? "";
+      const current = record.fields[action.label] ?? "";
+      if (original.trim() || current.trim()) {
+        this.fillValue(head.createSpan({ cls: "obplugin-gp-card-action" }), original, current);
+      }
     }
     createIconButton(head, {
       icon: "file-text",
@@ -180,19 +185,38 @@ export class GpTimelineModal extends Modal {
       onClick: () => this.startEdit(record.time),
     });
 
-    // 主动作已在头行展示，其余字段只写内容；有宽度列时按字段百分比占位
+    // 主动作已在头行展示，其余字段只写内容；与原始值不同的画删除线并并排显示新值
     const useWidths = this.usesFieldWidths();
     const others = this.options.fields.filter((field) => field !== action);
-    if (!others.some((field) => record.fields[field.label]?.trim())) return;
+    if (
+      !others.some(
+        (field) => (record.fields[field.label] ?? "").trim() || (record.originalFields[field.label] ?? "").trim(),
+      )
+    ) {
+      return;
+    }
     const details = card.createDiv({
       cls: `obplugin-gp-card-details${useWidths ? " has-widths" : ""}`,
     });
     for (const field of others) {
-      const value = (record.fields[field.label] ?? "").trim().replace(/\s+/g, " ");
-      if (!useWidths && !value) continue;
+      const original = record.originalFields[field.label] ?? "";
+      const current = record.fields[field.label] ?? "";
+      if (!useWidths && !current.trim() && !original.trim()) continue;
       const cell = details.createDiv({ cls: "obplugin-gp-card-detail" });
       if (useWidths) cell.style.gridColumn = `span ${resolveGpFieldSpan(field)}`;
-      cell.setText(value);
+      this.fillValue(cell, original, current);
+    }
+  }
+
+  /** 过时值画删除线、旁边显示新值；未变化时只写当前值 */
+  private fillValue(el: HTMLElement, original: string, current: string): void {
+    const oldText = original.trim().replace(/\s+/g, " ");
+    const newText = current.trim().replace(/\s+/g, " ");
+    if (oldText && oldText !== newText) {
+      el.createEl("del", { text: oldText });
+      if (newText) el.createSpan({ cls: "obplugin-gp-revised-new", text: newText });
+    } else {
+      el.setText(newText);
     }
   }
 
@@ -257,6 +281,9 @@ export class GpTimelineModal extends Modal {
       this.confirmDelete(record.time),
     );
     this.addButton(actions, "取消", "obplugin-btn", () => this.cancelEdit());
+    this.addButton(actions, "追加", "obplugin-btn obplugin-gp-append-btn", () => {
+      void this.append(record.time);
+    });
     this.addButton(actions, "保存修改", "obplugin-btn mod-cta", () => {
       void this.save(record.time);
     });
@@ -316,6 +343,21 @@ export class GpTimelineModal extends Modal {
     this.setBusy(true);
     try {
       const ok = await this.options.onSaveRecord(time, values);
+      if (ok) {
+        this.editingTime = null;
+        this.render();
+      }
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  private async append(time: string): Promise<void> {
+    if (this.busy) return;
+    const values = this.collectValues();
+    this.setBusy(true);
+    try {
+      const ok = await this.options.onAppendRecord(time, values);
       if (ok) {
         this.editingTime = null;
         this.render();

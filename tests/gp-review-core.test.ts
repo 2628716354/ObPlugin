@@ -3,6 +3,8 @@ import {
   addReviewEntry,
   addReviewRecord,
   appendReviewEntryLines,
+  appendReviewRecordRevision,
+  effectiveRecordFields,
   deleteReviewEntry,
   deleteReviewRecord,
   ensureReviewTemplate,
@@ -354,7 +356,7 @@ describe("GP复盘 · 目标文件解析与渲染", () => {
     expect(getRecordFieldValue(first.records[1], "说明")).toBe("放量");
     expect(doc.recordColumns).toEqual(["机构热度", "龙虎榜情况", "说明"]);
     const views = listReviewEntries(doc, FIELDS);
-    expect(views[0].records).toEqual([
+    expect(views[0].records.map((record) => ({ time: record.time, fields: record.fields }))).toEqual([
       { time: "2026-12-22", fields: { 机构热度: "黄", 龙虎榜情况: "", 说明: "观察" } },
       { time: "2026-12-23", fields: { 机构热度: "红", 龙虎榜情况: "", 说明: "放量" } },
     ]);
@@ -902,5 +904,47 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     expect(listReviewEntries(sorted, fields).find((view) => view.name === "无记录")?.openedTime).toBe(
       "",
     );
+  });
+
+  it("追加修订：原记录行保留，下方写不带时间的行，展示时给出原始值与当前值", () => {
+    const content = `# 候选
+
+# 持有中
+
+## 甲股
+
+| 时间 | 预期动作 | 今-机构热度 | 说明 |
+| --- | --- | --- | --- |
+| 2026-12-24 09:15 | 做T | 红 | 早盘 |
+`;
+    const fields = [
+      { label: "预期动作", type: "enum" as const, options: ["建仓", "做T", "跑路"] },
+      { label: "今-机构热度", type: "enum" as const, options: ["红", "绿"] },
+      { label: "说明", type: "text" as const, options: [] },
+    ];
+    const doc = parseReviewDocument(content);
+    const appended = appendReviewRecordRevision(doc, {
+      name: "甲股",
+      time: "2026-12-24 09:15",
+      values: { 预期动作: "跑路", "今-机构热度": "红", 说明: "尾盘走弱" },
+      fields,
+    });
+    const rendered = renderReviewDocument(appended);
+    expect(rendered).toContain("| 2026-12-24 09:15 | 做T | 红 | 早盘 |");
+    expect(rendered).toContain("|  | 跑路 | 红 | 尾盘走弱 |");
+
+    // 往返解析后追加行仍归属原记录，不变成新记录
+    const reparsed = parseReviewDocument(rendered);
+    expect(reparsed.sections[1].entries[0].records).toHaveLength(1);
+    const record = reparsed.sections[1].entries[0].records[0];
+    expect(effectiveRecordFields(record)).toEqual({
+      预期动作: "跑路",
+      "今-机构热度": "红",
+      说明: "尾盘走弱",
+    });
+    const view = listReviewEntries(reparsed, fields)[0].records[0];
+    expect(view.originalFields.预期动作).toBe("做T");
+    expect(view.fields.预期动作).toBe("跑路");
+    expect(view.revisions).toHaveLength(1);
   });
 });

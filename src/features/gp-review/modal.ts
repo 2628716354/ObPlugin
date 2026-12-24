@@ -27,6 +27,7 @@ import {
   GP_STATUSES,
   addReviewEntry,
   appendReviewEntryLines,
+  appendReviewRecordRevision,
   addReviewRecord,
   deleteReviewEntry,
   deleteReviewRecord,
@@ -350,10 +351,6 @@ class GpReviewModal extends Modal {
     const titleWrap = head.createDiv({ cls: "obplugin-gp-stock" });
     titleWrap.createSpan({ cls: "obplugin-gp-stock-name", text: view.name });
     const badgeStatus = view.status ?? "候选";
-    titleWrap.createSpan({
-      cls: `obplugin-gp-badge is-${Math.max(0, GP_STATUSES.indexOf(badgeStatus))}`,
-      text: badgeStatus,
-    });
 
     const tools = titleWrap.createDiv({ cls: "obplugin-gp-stock-tools" });
     if (badgeStatus === "归档") {
@@ -384,6 +381,10 @@ class GpReviewModal extends Modal {
       tooltip: "删除股票",
       danger: true,
       onClick: () => this.remove(),
+    });
+    titleWrap.createSpan({
+      cls: `obplugin-gp-badge is-${Math.max(0, GP_STATUSES.indexOf(badgeStatus))}`,
+      text: badgeStatus,
     });
 
     this.renderComposer(view.name);
@@ -448,6 +449,7 @@ class GpReviewModal extends Modal {
       getEntry: () =>
         listReviewEntries(this.doc, this.dataSource.fields).find((item) => item.name === name),
       onSaveRecord: (time, values) => this.saveRecord(name, time, values),
+      onAppendRecord: (time, values) => this.appendRecord(name, time, values),
       onDeleteRecord: (time) => this.deleteRecord(name, time),
     }).open();
   }
@@ -473,6 +475,37 @@ class GpReviewModal extends Modal {
       return true;
     } catch (error) {
       new Notice(`保存失败：${errorMessage(error)}`, 5000);
+      return false;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async appendRecord(
+    name: string,
+    time: string,
+    values: Record<string, string>,
+  ): Promise<boolean> {
+    if (this.busy) return false;
+    if (!Object.values(values).some((value) => value.trim() !== "")) {
+      new Notice("至少填一个字段再追加", 2500);
+      return false;
+    }
+    this.busy = true;
+    try {
+      const nextDoc = appendReviewRecordRevision(this.doc, {
+        name,
+        time,
+        values,
+        fields: this.dataSource.fields,
+      });
+      await writeTarget(this.app, this.targetPath, nextDoc);
+      this.doc = nextDoc;
+      this.refreshList();
+      new Notice("已追加修订行（原记录保留）", 1800);
+      return true;
+    } catch (error) {
+      new Notice(`追加失败：${errorMessage(error)}`, 5000);
       return false;
     } finally {
       this.busy = false;

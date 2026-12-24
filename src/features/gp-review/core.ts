@@ -49,6 +49,8 @@ export interface GpRecordBlock {
   time: string;
   /** 字段名 → 单元格值（空单元格不存键；表格之外的旧列也原样保留） */
   values: Record<string, string>;
+  /** 追加修订：每条是该记录下方「不带时间」的行，保留原记录、只叠加修改值 */
+  revisions?: Record<string, string>[];
 }
 
 export interface GpEntryBlock {
@@ -77,7 +79,11 @@ export interface GpReviewDocument {
 
 export interface GpRecordView {
   time: string;
+  /** 当前有效值（原记录叠加全部追加修订） */
   fields: Record<string, string>;
+  /** 原始记录值（用于把过时项画删除线） */
+  originalFields: Record<string, string>;
+  revisions: Record<string, string>[];
 }
 
 export interface GpEntryView {
@@ -497,8 +503,21 @@ export function parseReviewDocument(content: string): GpReviewDocument {
         }
         const time = parseGpRecordTime(cells[timeIndex] ?? "");
         if (!time) {
-          // 时间非法的行不猜、不丢，留作手写行原样保留
-          entry.lines.push(rowLine);
+          // 时间为空且紧跟在某条记录下：识别为该记录的「追加修订行」（不带时间）
+          if (!(cells[timeIndex] ?? "").trim() && entry.records.length > 0) {
+            const revision: Record<string, string> = {};
+            columns.forEach((column, columnIndex) => {
+              const label = column.trim();
+              if (!label) return;
+              const cellIndex = columnIndex < timeIndex ? columnIndex : columnIndex + 1;
+              revision[label] = cells[cellIndex] ?? "";
+            });
+            const parent = entry.records[entry.records.length - 1];
+            parent.revisions = [...(parent.revisions ?? []), revision];
+          } else {
+            // 时间非法的行不猜、不丢，留作手写行原样保留
+            entry.lines.push(rowLine);
+          }
           rowIndex += 1;
           continue;
         }
@@ -601,6 +620,10 @@ export function renderReviewDocument(doc: GpReviewDocument): string {
         for (const record of records) {
           const cells = [record.time, ...columns.map((column) => record.values[column] ?? "")];
           out.push(`| ${cells.map((cell) => escapeCell(cell)).join(" | ")} |`);
+          for (const revision of record.revisions ?? []) {
+            const revCells = ["", ...columns.map((column) => revision[column] ?? "")];
+            out.push(`| ${revCells.map((cell) => escapeCell(cell)).join(" | ")} |`);
+          }
         }
       }
     }
@@ -756,14 +779,22 @@ export function listReviewEntries(
         status: section.status,
         openedTime: entryOpenedTime(entry, fields),
         records: entry.records.map((record) => {
+          const effective = effectiveRecordFields(record);
           const recordFields: Record<string, string> = {};
+          const originalFields: Record<string, string> = {};
           for (const field of fields) {
             const alias = field.id ? doc.columnAliases?.[field.id] : undefined;
-            const value =
-              record.values[field.label] ?? (alias ? record.values[alias] ?? "" : "");
-            recordFields[field.label] = value;
+            const pick = (source: Record<string, string>): string =>
+              source[field.label] ?? (alias ? source[alias] ?? "" : "");
+            recordFields[field.label] = pick(effective);
+            originalFields[field.label] = pick(record.values);
           }
-          return { time: record.time, fields: recordFields };
+          return {
+            time: record.time,
+            fields: recordFields,
+            originalFields,
+            revisions: record.revisions ?? [],
+          };
         }),
         legacyFields: pickFields(entry.lines, fields),
       });
@@ -783,7 +814,13 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
       entries: section.entries.map((entry) => ({
         name: entry.name,
         lines: [...entry.lines],
-        records: entry.records.map((record) => ({ time: record.time, values: { ...record.values } })),
+        records: entry.records.map((record) => ({
+          time: record.time,
+          values: { ...record.values },
+          ...(record.revisions
+            ? { revisions: record.revisions.map((revision) => ({ ...revision })) }
+            : {}),
+        })),
       })),
     })),
   };
@@ -1102,6 +1139,46 @@ export function addReviewRecord(
 }
 
 /** 修改某一条已有流水记录的字段值（记录时间不变；空值删除该字段；旧列其它值保留） */
+/** 原记录叠加所有追加修订后的当前字段值 */
+export function effectiveRecordFields(record: GpRecordBlock): Record<string, string> {
+  const result: Record<string, string> = { ...record.values };
+  for (const revision of record.revisions ?? []) {
+    for (const [key, value] of Object.entries(revision)) result[key] = value;
+  }
+  return result;
+}
+
+/** 给指定记录追加一条不带时间的修订行，原记录行原样保留 */
+export function appendReviewRecordRevision(
+  doc: GpReviewDocument,
+  options: {
+    name: string;
+    time: string;
+    values: Record<string, string>;
+    fields?: readonly GpField[];
+  },
+): GpReviewDocument {
+  const found = findEntry(doc, options.name);
+  if (!found) return doc;
+  const entry = doc.sections[found.sectionIndex].entries[found.entryIndex];
+  if (!entry.records.some((item) => item.time === options.time)) return doc;
+  const base = options.fields ? syncGpRecordColumns(doc, options.fields) : doc;
+  const next = cloneDoc(base);
+  const nextEntry = next.sections[found.sectionIndex].entries[found.entryIndex];
+  const nextRecord = nextEntry.records.find((item) => item.time === options.time);
+  if (!nextRecord) return doc;
+  const labels = [
+    ...(options.fields ?? []).map((field) => field.label),
+    ...Object.keys(options.values).filter((key) => !(options.fields ?? []).some((field) => field.label === key)),
+  ];
+  const revision: Record<string, string> = {};
+  for (const label of labels) revision[label] = normalizeValue(options.values[label]);
+  if (!Object.values(revision).some((value) => value !== "")) return doc;
+  nextRecord.revisions = [...(nextRecord.revisions ?? []), revision];
+  ensureColumns(next, options.fields, options.values);
+  return next;
+}
+
 export function updateReviewRecord(
   doc: GpReviewDocument,
   options: {

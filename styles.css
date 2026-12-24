@@ -6429,6 +6429,10 @@ body.tp-resizing {
   margin-left: var(--size-2-1);
 }
 
+.obplugin-gp-stock > .obplugin-gp-badge {
+  margin-left: auto;
+}
+
 .obplugin-gp-stock-tools .obplugin-select {
   min-width: 96px;
 }
@@ -6591,6 +6595,19 @@ body.tp-resizing {
   font-weight: var(--font-bold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 追加修订后：过时值画删除线，旁边显示新值 */
+.obplugin-gp-card-action del,
+.obplugin-gp-card-detail del {
+  margin-right: var(--size-2-1);
+  color: var(--text-faint);
+  font-weight: var(--font-normal);
+  text-decoration: line-through;
+}
+
+.obplugin-gp-revised-new {
+  color: var(--text-normal);
 }
 
 /* 其余字段只列内容，不重复键名；长文本最多两行，避免卡片过高 */
