@@ -6152,18 +6152,21 @@ body.tp-resizing {
 }
 
 /* 压缩包导入弹窗：图标按钮选文件 + 拖拽 / 粘贴提示 */
-.obplugin-zip-pick-row {
+.obplugin-zip-pick-row,
+.obplugin-gp-screenshot-row {
   display: flex;
   align-items: center;
   gap: var(--size-4-2);
   margin-top: var(--size-4-3);
 }
 
-.obplugin-zip-pick-btn {
+.obplugin-zip-pick-btn,
+.obplugin-gp-screenshot-pick {
   flex: 0 0 auto;
 }
 
-.obplugin-zip-pick-status {
+.obplugin-zip-pick-status,
+.obplugin-gp-screenshot-status {
   flex: 1 1 auto;
   min-width: 0;
   color: var(--text-muted);
@@ -6173,10 +6176,15 @@ body.tp-resizing {
   white-space: nowrap;
 }
 
-.obplugin-zip-pick-hint {
+.obplugin-zip-pick-hint,
+.obplugin-gp-screenshot-hint {
   margin-top: var(--size-4-2);
   color: var(--text-faint);
   font-size: var(--font-ui-smaller);
+}
+
+.obplugin-modal.obplugin-gp-screenshot-modal {
+  width: min(480px, calc(100vw - 32px));
 }
 
 .obplugin-zip-file-input,

@@ -49,26 +49,8 @@ import {
   type GpStatus,
 } from "./core";
 import { GpNewStockModal } from "./new-stock-modal";
+import { GpScreenshotModal, imageExtension } from "./screenshot-modal";
 import { GpTimelineModal } from "./timeline-modal";
-
-const GP_IMAGE_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "webp",
-  "gif",
-  "bmp",
-  "avif",
-  "svg",
-]);
-
-function imageExtension(file: File): string | null {
-  const fromName = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (GP_IMAGE_EXTENSIONS.has(fromName)) return fromName === "jpeg" ? "jpg" : fromName;
-  const fromMime = file.type.split("/")[1]?.toLowerCase() ?? "";
-  if (GP_IMAGE_EXTENSIONS.has(fromMime)) return fromMime === "jpeg" ? "jpg" : fromMime;
-  return null;
-}
 
 /** 读 Obsidian 的「附件默认存放路径」，与压缩包导入保持同一套规则 */
 async function readGpAttachmentFolder(app: App): Promise<string> {
@@ -163,7 +145,6 @@ class GpReviewModal extends Modal {
   private dropdowns: Dropdown[] = [];
   private composerDropdowns: Dropdown[] = [];
   private composerControls = new Map<string, FieldControl>();
-  private screenshotInput!: HTMLInputElement;
   private busy = false;
   private dragName: string | null = null;
 
@@ -183,21 +164,6 @@ class GpReviewModal extends Modal {
     const meta = this.contentEl.createDiv({ cls: "obplugin-gp-meta" });
     meta.createSpan({ text: `数据源：${this.dataSource.title}` });
     meta.createSpan({ text: `目标：${this.targetPath}` });
-
-    // file input 放在弹窗 DOM 内由图标按钮点击触发，隐藏 input + click 在 Obsidian 里会不弹系统框
-    const input = this.contentEl.ownerDocument.createElement("input");
-    input.type = "file";
-    input.className = "obplugin-gp-screenshot-input";
-    input.accept = "image/*";
-    input.multiple = true;
-    this.contentEl.appendChild(input);
-    this.screenshotInput = input;
-    input.addEventListener("change", () => {
-      const files = Array.from(input.files ?? []);
-      input.value = "";
-      const name = this.selected;
-      if (name && files.length > 0) void this.uploadScreenshots(name, files);
-    });
 
     const layout = this.contentEl.createDiv({ cls: "obplugin-gp-layout" });
     this.listEl = layout.createDiv({ cls: "obplugin-gp-list" });
@@ -378,7 +344,12 @@ class GpReviewModal extends Modal {
       createIconButton(tools, {
         icon: "image",
         tooltip: "上传操作截图（归档复盘用）",
-        onClick: () => this.screenshotInput.click(),
+        onClick: () => {
+          new GpScreenshotModal(this.app, {
+            stockName: view.name,
+            onPick: (files) => void this.uploadScreenshots(view.name, files),
+          }).open();
+        },
       });
     }
     const statusSelect = this.createDropdown(
