@@ -355,7 +355,7 @@ class GpReviewModal extends Modal {
       text: badgeStatus,
     });
 
-    const tools = head.createDiv({ cls: "obplugin-gp-stock-tools" });
+    const tools = titleWrap.createDiv({ cls: "obplugin-gp-stock-tools" });
     if (badgeStatus === "归档") {
       const hasScreenshot = hasReviewEntryScreenshot(this.doc, view.name);
       createIconButton(tools, {

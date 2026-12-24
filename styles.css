@@ -6399,13 +6399,16 @@ body.tp-resizing {
 
 .obplugin-gp-main-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--size-4-2);
 }
 
 .obplugin-gp-stock {
   display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-2);
   min-width: 0;
@@ -6423,6 +6426,7 @@ body.tp-resizing {
   flex: 0 0 auto;
   align-items: center;
   gap: var(--size-4-2);
+  margin-left: var(--size-2-1);
 }
 
 .obplugin-gp-stock-tools .obplugin-select {
