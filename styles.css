@@ -1972,11 +1972,13 @@ body.obplugin-modal-open {
 }
 
 /* 危险动作（删除 / 卸载）：常态就标红，别让人找不着，但要和普通动作区分开 */
-.obplugin-icon-btn--danger {
+.obplugin-icon-btn--danger,
+.obplugin-icon-btn.is-danger {
   color: var(--text-error);
 }
 
-.obplugin-icon-btn--danger:hover {
+.obplugin-icon-btn--danger:hover,
+.obplugin-icon-btn.is-danger:hover {
   color: var(--text-on-accent) !important;
   background-color: var(--text-error);
   border-color: var(--text-error);
@@ -6478,6 +6480,15 @@ body.tp-resizing {
   display: flex;
   flex-wrap: wrap;
   gap: var(--size-4-2);
+}
+
+/* GP复盘「记一条」：整行大按钮，录完一眼能点 */
+.obplugin-gp-record-btn {
+  flex: 1 1 100%;
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 14px;
+  font-size: var(--font-ui-base);
 }
 
 .obplugin-gp-hint {

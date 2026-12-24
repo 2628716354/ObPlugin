@@ -5,7 +5,7 @@
  * 每只股票是一个 `## 股票名称` 小节，记录按时间流水追加成 Markdown 表格
  * （`| 时间 | 字段… |`，时间为 `YYYY-MM-DD HH:mm`，按时间倒序，同一天可多条）：
  * - 左栏股票列表按状态分组，点选股票；条目可拖到其它分组直接搬移（整只含全部流水）；
- * - 「＋ 新增」弹 `GpNewStockModal` 对话框填名称 + 状态，建完自动选中并聚焦快速记录；
+ * - 左栏「＋」图标按钮弹 `GpNewStockModal` 对话框填名称 + 状态，建完自动选中并聚焦快速记录；
  * - 右栏只有「记一条」快速表单：填字段点记录（或 Ctrl/Cmd+Enter）自动打上当前时间追加；
  * - 左栏每个股票条目带流水图标（`history`），点图标弹 `GpTimelineModal` 按日期分组看该股票全部流水，
  *   卡片上的图标直接在卡片内展开字段编辑保存 / 删除（不再嵌套明细弹窗）；
@@ -183,12 +183,11 @@ class GpReviewModal extends Modal {
   private renderList(): void {
     const head = this.listEl.createDiv({ cls: "obplugin-gp-list-head" });
     head.createSpan({ cls: "obplugin-gp-list-title", text: "股票列表" });
-    const addBtn = head.createEl("button", {
-      cls: "obplugin-btn",
-      text: "＋ 新增",
-      attr: { type: "button" },
+    createIconButton(head, {
+      icon: "plus",
+      tooltip: "新增股票",
+      onClick: () => this.startNew(),
     });
-    addBtn.addEventListener("click", () => this.startNew());
 
     const views = listReviewEntries(this.doc, this.dataSource.fields);
     for (const status of GP_STATUSES) {
@@ -294,7 +293,7 @@ class GpReviewModal extends Modal {
     panel.createDiv({ cls: "obplugin-gp-form-title", text: "未选择股票" });
     panel.createDiv({
       cls: "obplugin-gp-hint",
-      text: "从左侧选一只股票开始记录；新增点左栏「＋ 新增」会弹出对话框填写名称和状态。",
+      text: "从左侧选一只股票开始记录；点左栏「＋」图标会弹出对话框填写股票名称和状态。",
     });
   }
 
@@ -318,12 +317,12 @@ class GpReviewModal extends Modal {
     statusSelect.onChange((value) => {
       void this.changeStatus(value as GpStatus);
     });
-    const deleteBtn = tools.createEl("button", {
-      cls: "obplugin-btn mod-warning",
-      text: "删除股票",
-      attr: { type: "button" },
+    createIconButton(tools, {
+      icon: "trash-2",
+      tooltip: "删除股票",
+      danger: true,
+      onClick: () => this.remove(),
     });
-    deleteBtn.addEventListener("click", () => this.remove());
 
     this.renderComposer(view.name);
   }
@@ -373,7 +372,7 @@ class GpReviewModal extends Modal {
 
     const actions = composer.createDiv({ cls: "obplugin-gp-actions" });
     const recordBtn = actions.createEl("button", {
-      cls: "obplugin-btn mod-cta",
+      cls: "obplugin-btn mod-cta obplugin-gp-record-btn",
       text: "记录",
       attr: { type: "button" },
     });
