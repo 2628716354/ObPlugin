@@ -28,6 +28,7 @@ import {
   renderReviewDocument,
   resolveActionField,
   resolveGpFieldSpan,
+  sortEntryViewsForDisplay,
   resolveRecordTime,
   sortReviewEntriesByOpenTime,
   syncGpRecordColumns,
@@ -906,6 +907,17 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     expect(listReviewEntries(sorted, fields).find((view) => view.name === "无记录")?.openedTime).toBe(
       "",
     );
+    // 存储顺序仍按建仓时间升序，界面展示倒序（更晚建仓更靠上、无记录仍在末尾）
+    expect(sorted.sections[1].entries.map((entry) => entry.name)).toEqual([
+      "先建仓",
+      "后建仓",
+      "无记录",
+    ]);
+    expect(
+      sortEntryViewsForDisplay(
+        listReviewEntries(sorted, fields).filter((view) => view.status === "持有中"),
+      ).map((view) => view.name),
+    ).toEqual(["后建仓", "先建仓", "无记录"]);
   });
 
   it("追加修订：原记录行保留，下方写不带时间的行，展示时给出原始值与当前值", () => {
@@ -985,6 +997,81 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
       fields,
     )[0].records[0];
     expect(plain.history).toEqual([]);
+  });
+
+  it("已有追加修订时保存修改只更新最后一条修订，不覆盖原始记录与过往版本", () => {
+    const content = `# 候选
+
+# 持有中
+
+## 甲股
+
+| 时间 | 预期动作 | 说明 |
+| --- | --- | --- |
+| 2026-12-24 09:15 | 做T | 早盘 |
+|  | 跑路 | 早盘 |
+`;
+    const fields = [
+      { label: "预期动作", type: "enum" as const, options: ["建仓", "做T", "跑路"] },
+      { label: "说明", type: "text" as const, options: [] },
+    ];
+    const updated = updateReviewRecord(parseReviewDocument(content), {
+      name: "甲股",
+      time: "2026-12-24 09:15",
+      values: { 预期动作: "跑路", 说明: "尾盘走弱" },
+      fields,
+    });
+    const rendered = renderReviewDocument(updated);
+    expect(rendered).toContain("| 2026-12-24 09:15 | 做T | 早盘 |");
+    expect(rendered).toContain("|  | 跑路 | 尾盘走弱 |");
+    const view = listReviewEntries(updated, fields)[0].records[0];
+    expect(view.originalFields).toEqual({ 预期动作: "做T", 说明: "早盘" });
+    expect(view.fields).toEqual({ 预期动作: "跑路", 说明: "尾盘走弱" });
+    expect(view.history).toEqual([
+      { label: "原始记录", fields: { 预期动作: "做T", 说明: "早盘" } },
+    ]);
+
+    // 清空字段也写进最后一条修订行的空串（重解析后不透出原始值）
+    const cleared = updateReviewRecord(updated, {
+      name: "甲股",
+      time: "2026-12-24 09:15",
+      values: { 预期动作: "", 说明: "尾盘走弱" },
+      fields,
+    });
+    const reparsed = listReviewEntries(parseReviewDocument(renderReviewDocument(cleared)), fields)[0]
+      .records[0];
+    expect(reparsed.fields).toEqual({ 预期动作: "", 说明: "尾盘走弱" });
+    expect(reparsed.originalFields).toEqual({ 预期动作: "做T", 说明: "早盘" });
+    expect(reparsed.history[0].fields.预期动作).toBe("做T");
+  });
+
+  it("追加修订后切换状态并重排，不改变原始记录与过往版本", () => {
+    const fields = [
+      { label: "预期动作", type: "enum" as const, options: ["建仓", "做T", "跑路"] },
+      { label: "说明", type: "text" as const, options: [] },
+    ];
+    const content = `# 候选
+
+# 持有中
+
+## 甲股
+
+| 时间 | 预期动作 | 说明 |
+| --- | --- | --- |
+| 2026-12-24 09:15 | 做T | 早盘 |
+|  | 跑路 | 尾盘 |
+`;
+    const moved = sortReviewEntriesByOpenTime(
+      moveReviewEntry(parseReviewDocument(content), "甲股", "归档"),
+      fields,
+    );
+    const reparsed = listReviewEntries(parseReviewDocument(renderReviewDocument(moved)), fields)[0];
+    const record = reparsed.records[0];
+    expect(record.originalFields).toEqual({ 预期动作: "做T", 说明: "早盘" });
+    expect(record.fields).toEqual({ 预期动作: "跑路", 说明: "尾盘" });
+    expect(record.history).toEqual([
+      { label: "原始记录", fields: { 预期动作: "做T", 说明: "早盘" } },
+    ]);
   });
 
   it("共享辅助：星期标签与主动作字段优先级", () => {

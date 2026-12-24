@@ -46,6 +46,7 @@ import {
   renderReviewDocument,
   resolveGpFieldSpan,
   resolveRecordTime,
+  sortEntryViewsForDisplay,
   sortReviewEntriesByOpenTime,
   syncGpRecordColumns,
   updateReviewRecord,
@@ -239,7 +240,7 @@ class GpReviewModal extends Modal {
         void this.changeStatus(status, name);
       });
 
-      const items = views.filter((view) => view.status === status);
+      const items = sortEntryViewsForDisplay(views.filter((view) => view.status === status));
       const title = group.createDiv({ cls: "obplugin-gp-group-title" });
       title.createSpan({ cls: `obplugin-gp-badge is-${GP_STATUSES.indexOf(status)}`, text: status });
       title.createSpan({ cls: "obplugin-gp-count", text: String(items.length) });

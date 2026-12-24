@@ -56,6 +56,7 @@ export {
   migrateLegacyReviewEntries,
   moveReviewEntry,
   resolveActionField,
+  sortEntryViewsForDisplay,
   sortReviewEntriesByOpenTime,
   syncGpRecordColumns,
   updateReviewRecord,

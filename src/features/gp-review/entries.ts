@@ -152,6 +152,21 @@ export function listReviewEntries(
 }
 
 /**
+ * 左栏展示顺序：同状态内按建仓时间倒序（更晚建仓在上，与时间轴最新在上一致；无记录排末尾）。
+ * 只影响界面显示，目标文件仍由 `sortReviewEntriesByOpenTime` 按建仓时间升序存储。
+ */
+export function sortEntryViewsForDisplay<T extends Pick<GpEntryView, "name" | "openedTime">>(
+  views: readonly T[],
+): T[] {
+  return [...views].sort((a, b) => {
+    if (!a.openedTime && !b.openedTime) return 0;
+    if (!a.openedTime) return 1;
+    if (!b.openedTime) return -1;
+    return b.openedTime.localeCompare(a.openedTime) || a.name.localeCompare(b.name);
+  });
+}
+
+/**
  * 按数据源 ID 对齐记录表格列名：同一 ID 的列按新「左列」原地改名并迁移值，
  * 不再出现新旧别名各一列；没有 ID 的旧字段按展示名对齐。映射写入文档顶部注释，
  * 下次打开或再次改别名仍能识别。数据源已删掉的列保留在末尾，不丢值。
@@ -201,6 +216,18 @@ export function syncGpRecordColumns(
           if (!values[renamed]) values[renamed] = value;
         }
         record.values = values;
+        if (record.revisions) {
+          record.revisions = record.revisions.map((revision) => {
+            const renamedValues: Record<string, string> = {};
+            for (const [key, value] of Object.entries(revision)) {
+              const renamed = renameKey(key);
+              if (!(renamed in renamedValues) || (renamedValues[renamed] === "" && value !== "")) {
+                renamedValues[renamed] = value;
+              }
+            }
+            return renamedValues;
+          });
+        }
       }
     }
   }
@@ -409,7 +436,7 @@ export function appendReviewRecordRevision(
   return next;
 }
 
-/** 修改某一条已有流水记录的字段值（记录时间不变；空值删除该字段；旧列其它值保留） */
+/** 修改某一条已有流水记录的当前值：没有追加修订时原地改原始行；已有追加修订时只改最后一条修订行，原始记录与更早的过往版本保持不动。空值清空该字段。 */
 export function updateReviewRecord(
   doc: GpReviewDocument,
   options: {
@@ -433,10 +460,18 @@ export function updateReviewRecord(
     ...(options.fields ?? []).map((field) => field.label),
     ...Object.keys(options.values),
   ]);
+  const revisions = nextRecord.revisions ?? [];
+  const latestRevision = revisions.length > 0 ? revisions[revisions.length - 1] : null;
   for (const key of labels) {
     const value = normalizeValue(options.values[key]);
-    if (value === "") delete nextRecord.values[key];
-    else nextRecord.values[key] = value;
+    if (latestRevision) {
+      // 修订行按「整行快照」覆盖，空值也要写空串，否则会透出更早版本的值
+      latestRevision[key] = value;
+    } else if (value === "") {
+      delete nextRecord.values[key];
+    } else {
+      nextRecord.values[key] = value;
+    }
   }
   ensureColumns(next, options.fields, options.values);
   return next;
