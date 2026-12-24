@@ -6429,7 +6429,7 @@ body.tp-resizing {
   max-width: 420px;
 }
 
-/* 流水记录：竖向时间轴（轴线 + 日期节点 + 记录节点） */
+/* 流水记录：竖向时间轴（轴线 + 每条记录一个节点圆点） */
 .obplugin-gp-timeline {
   position: relative;
   display: flex;
@@ -6450,33 +6450,17 @@ body.tp-resizing {
   background-color: var(--background-modifier-border);
 }
 
-.obplugin-gp-day::before,
 .obplugin-gp-card::before {
   content: "";
   position: absolute;
+  top: 11px;
   left: calc(-1 * var(--size-4-4) + 3px);
   width: 10px;
   height: 10px;
   border-radius: 50%;
   border: 2px solid var(--background-primary);
-  background-color: var(--text-faint);
+  background-color: var(--interactive-accent);
   box-sizing: border-box;
-}
-
-.obplugin-gp-day::before {
-  top: 4px;
-  background-color: var(--interactive-accent);
-}
-
-.obplugin-gp-card::before {
-  top: 12px;
-  width: 8px;
-  height: 8px;
-  left: calc(-1 * var(--size-4-4) + 4px);
-}
-
-.obplugin-gp-card.is-active::before {
-  background-color: var(--interactive-accent);
 }
 
 .obplugin-gp-composer-head {
@@ -6539,21 +6523,9 @@ body.tp-resizing {
   font-size: var(--font-ui-smaller);
 }
 
-.obplugin-gp-day {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: var(--size-4-2);
-  margin-top: var(--size-4-2);
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
-.obplugin-gp-timeline > .obplugin-gp-day:first-child {
-  margin-top: 0;
-}
-
 .obplugin-gp-day-title {
+  flex: 0 0 auto;
+  font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-semibold);
   color: var(--text-normal);
@@ -6578,8 +6550,9 @@ body.tp-resizing {
 
 .obplugin-gp-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4-2);
+  gap: var(--size-2-1) var(--size-4-2);
   min-width: 0;
 }
 
@@ -6595,9 +6568,10 @@ body.tp-resizing {
   font-weight: var(--font-medium);
 }
 
-/* 主动作（预期动作）：放大显示在日期行之后，作为这天的标题 */
-.obplugin-gp-day-action {
-  margin-left: var(--size-2-1);
+/* 主动作（预期动作）：放大显示在头行日期 / 星期之后 */
+.obplugin-gp-card-action {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-normal);
   font-size: var(--font-ui-base);
@@ -6617,12 +6591,6 @@ body.tp-resizing {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-}
-
-/* 同日记录动作与日期行不同时补一行，弱化区分度仍高于普通字段 */
-.obplugin-gp-card-detail.is-action {
-  color: var(--text-normal);
-  font-weight: var(--font-semibold);
 }
 
 .obplugin-gp-card-open {

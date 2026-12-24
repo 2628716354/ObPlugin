@@ -1,8 +1,8 @@
 /**
  * GP复盘「流水记录」弹窗：点左栏股票条目上的流水图标打开。
  *
- * 布局参考常见竖向时间轴：左栏按日期分组的轴线 + 节点 + 流水卡片，
- * 右栏是所选记录的编辑区（点卡片右侧图标在右栏打开表单，不再内联挤占时间轴）。
+ * 布局参考常见竖向时间轴：左栏竖向轴线 + 每条记录一个节点（头行集中放日期 / 星期 / 主动作 / 时刻 / 编辑图标，
+ * 下方只列其余字段内容），右栏是所选记录的编辑区（点头行图标在右栏打开表单，不再内联挤占时间轴）。
  * 保存 / 删除回调父界面写盘，仍保持「主界面 → 流水弹窗」两层。
  */
 import type { App } from "obsidian";
@@ -125,31 +125,17 @@ export class GpTimelineModal extends Modal {
     this.renderEditor(entry);
   }
 
-  /** 渲染左侧竖向时间轴：日期节点（日期 + 当天最新动作）+ 记录卡片节点 */
+  /** 渲染左侧竖向时间轴：每条记录一个节点，头行集中放日期 / 星期 / 动作 / 时刻 / 编辑图标 */
   private renderList(entry: GpEntryView): void {
     this.listEl.empty();
     const timeline = this.listEl.createDiv({ cls: "obplugin-gp-timeline" });
     const records = [...entry.records].sort((a, b) => b.time.localeCompare(a.time));
-    const action = this.actionField();
-    let currentDate = "";
-    let headingAction = "";
     for (const record of records) {
-      const date = recordDatePart(record.time);
-      if (date !== currentDate) {
-        currentDate = date;
-        headingAction = action ? (record.fields[action.label]?.trim() ?? "") : "";
-        const heading = timeline.createDiv({ cls: "obplugin-gp-day" });
-        heading.createSpan({ cls: "obplugin-gp-day-title", text: date });
-        heading.createSpan({ cls: "obplugin-gp-count", text: this.weekdayLabel(date) });
-        if (headingAction) {
-          heading.createSpan({ cls: "obplugin-gp-day-action", text: headingAction });
-        }
-      }
       const card = timeline.createDiv({
         cls: `obplugin-gp-card${record.time === this.editingTime ? " is-active" : ""}`,
         attr: { "data-gp-time": record.time },
       });
-      this.renderCard(card, record, action, headingAction);
+      this.renderCard(card, record);
     }
   }
 
@@ -171,13 +157,17 @@ export class GpTimelineModal extends Modal {
     );
   }
 
-  private renderCard(
-    card: HTMLElement,
-    record: GpRecordView,
-    action: GpField | undefined,
-    headingAction: string,
-  ): void {
+  private renderCard(card: HTMLElement, record: GpRecordView): void {
+    const action = this.actionField();
+    const actionValue = action ? (record.fields[action.label]?.trim() ?? "") : "";
+    const date = recordDatePart(record.time);
     const head = card.createDiv({ cls: "obplugin-gp-card-head" });
+    head.createSpan({ cls: "obplugin-gp-day-title", text: date });
+    const weekday = this.weekdayLabel(date);
+    if (weekday) head.createSpan({ cls: "obplugin-gp-count", text: weekday });
+    if (actionValue) {
+      head.createSpan({ cls: "obplugin-gp-card-action", text: actionValue });
+    }
     const clock = recordClockPart(record.time);
     head.createSpan({
       cls: `obplugin-gp-card-time${clock ? "" : " is-legacy"}`,
@@ -190,15 +180,16 @@ export class GpTimelineModal extends Modal {
       preventDefault: true,
       onClick: () => this.startEdit(record.time),
     });
-    // 主动作已在日期行展示；同日其它记录动作不同时仍单独补一行，其余字段只写内容
+    // 主动作已在头行展示，其余字段逐行只写内容不重复键名
     for (const field of this.options.fields) {
+      if (field === action) continue;
       const value = record.fields[field.label]?.trim() ?? "";
-      if (!value) continue;
-      if (field === action && value === headingAction) continue;
-      card.createDiv({
-        cls: `obplugin-gp-card-detail${field === action ? " is-action" : ""}`,
-        text: value.replace(/\s+/g, " "),
-      });
+      if (value) {
+        card.createDiv({
+          cls: "obplugin-gp-card-detail",
+          text: value.replace(/\s+/g, " "),
+        });
+      }
     }
   }
 
