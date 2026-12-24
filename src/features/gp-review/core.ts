@@ -747,6 +747,29 @@ function cloneDoc(doc: GpReviewDocument): GpReviewDocument {
   };
 }
 
+const IMAGE_EMBED_PATTERN = /!\[\[[^\]]+\]\]|!\[[^\]]*\]\([^)]+\)/;
+
+/** 该股票小节是否已有复盘图片（维基或 Markdown 图片嵌入） */
+export function hasReviewEntryScreenshot(doc: GpReviewDocument, name: string): boolean {
+  for (const section of doc.sections) {
+    const entry = section.entries.find((item) => item.name === name);
+    if (entry) return entry.lines.some((line) => IMAGE_EMBED_PATTERN.test(line));
+  }
+  return false;
+}
+
+/** 给 Obsidian 图片嵌入补 `|500` 宽度限制；已有尺寸 / 别名则保留不动 */
+export function withGpImageWidth(link: string, width = 500): string {
+  const trimmed = link.trim();
+  if (trimmed.startsWith("![[") && trimmed.endsWith("]]")) {
+    const inner = trimmed.slice(3, -2);
+    return inner.includes("|") ? trimmed : `![[${inner}|${width}]]`;
+  }
+  const md = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(trimmed);
+  if (md && !md[1].includes("|")) return `![${md[1]}|${width}](${md[2]})`;
+  return trimmed;
+}
+
 /** 在指定股票小节追加若干行（如操作截图链接），保留原有流水表与手写内容 */
 export function appendReviewEntryLines(
   doc: GpReviewDocument,

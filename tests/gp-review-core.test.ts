@@ -8,6 +8,7 @@ import {
   ensureReviewTemplate,
   formatGpDate,
   formatGpDateTime,
+  hasReviewEntryScreenshot,
   getEntryFieldValue,
   getRecordFieldValue,
   isGpDate,
@@ -25,6 +26,7 @@ import {
   syncGpRecordColumns,
   setEntryFieldValue,
   updateReviewRecord,
+  withGpImageWidth,
 } from "../src/features/gp-review/core";
 
 const DATA_SOURCE = `# 20261223GP日复盘数据源
@@ -811,5 +813,40 @@ describe("GP复盘 · 按 ID 对齐展示别名", () => {
     );
     // 原 doc 不被改动
     expect(renderReviewDocument(doc)).toBe(content.trimEnd() + "\n");
+  });
+
+  it("检测到股票小节已有复盘图片，且图片嵌入自动加 |500 宽度", () => {
+    const content = `# 候选
+
+# 持有中
+
+# 归档
+
+## 甲股
+
+| 时间 | 预期动作 |
+| --- | --- |
+| 2026-12-23 09:05 | 跑路 |
+
+## 乙股
+
+![操作截图](附件/GP截图-202612241102.png)
+
+| 时间 | 预期动作 |
+| --- | --- |
+| 2026-12-23 09:05 | 跑路 |
+`;
+    const doc = parseReviewDocument(content);
+    expect(hasReviewEntryScreenshot(doc, "甲股")).toBe(false);
+    expect(hasReviewEntryScreenshot(doc, "乙股")).toBe(true);
+    expect(withGpImageWidth("![[GP截图-202612241112.png]]")).toBe(
+      "![[GP截图-202612241112.png|500]]",
+    );
+    expect(withGpImageWidth("![操作截图](附件/GP截图-202612241102.png)")).toBe(
+      "![操作截图|500](附件/GP截图-202612241102.png)",
+    );
+    expect(withGpImageWidth("![[GP截图-202612241112.png|500]]")).toBe(
+      "![[GP截图-202612241112.png|500]]",
+    );
   });
 });

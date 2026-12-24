@@ -32,6 +32,7 @@ import {
   ensureReviewTemplate,
   formatGpDate,
   formatGpDateTime,
+  hasReviewEntryScreenshot,
   listReviewEntries,
   migrateLegacyReviewEntries,
   moveReviewEntry,
@@ -43,6 +44,7 @@ import {
   resolveRecordTime,
   syncGpRecordColumns,
   updateReviewRecord,
+  withGpImageWidth,
   type GpDataSource,
   type GpEntryView,
   type GpReviewDocument,
@@ -341,9 +343,11 @@ class GpReviewModal extends Modal {
 
     const tools = head.createDiv({ cls: "obplugin-gp-stock-tools" });
     if (badgeStatus === "归档") {
+      const hasScreenshot = hasReviewEntryScreenshot(this.doc, view.name);
       createIconButton(tools, {
         icon: "image",
-        tooltip: "上传操作截图（归档复盘用）",
+        tooltip: hasScreenshot ? "已上传复盘截图" : "上传操作截图（归档复盘用，仅一张）",
+        disabled: hasScreenshot,
         onClick: () => {
           new GpScreenshotModal(this.app, {
             stockName: view.name,
@@ -612,42 +616,40 @@ class GpReviewModal extends Modal {
     }
   }
 
-  /** 归档股票上传操作截图：写入 Obsidian 附件目录，并把图片嵌入目标复盘文件对应股票小节 */
+  /** 归档股票上传唯一一张复盘截图：写入附件目录，带 |500 宽度嵌入目标复盘文件对应小节 */
   private async uploadScreenshots(name: string, files: readonly File[]): Promise<void> {
     if (this.busy || files.length === 0) return;
+    if (hasReviewEntryScreenshot(this.doc, name)) {
+      new Notice("该股票已有复盘截图，无需重复上传", 2500);
+      return;
+    }
+    const file = files.find((item) => imageExtension(item) !== null);
+    if (!file) {
+      new Notice("请选择图片文件", 2500);
+      return;
+    }
     this.busy = true;
     try {
+      const ext = imageExtension(file);
+      if (!ext) return;
       const folder = await readGpAttachmentFolder(this.app);
       const stamp = formatGpDateTime().replace(/[-: ]/g, "");
       const base = `${folder ? `${folder}/` : ""}GP截图-${stamp}`;
-      const used = new Set<string>();
-      const lines: string[] = [];
-      for (const file of files) {
-        const ext = imageExtension(file);
-        if (!ext) {
-          new Notice(`跳过非图片文件：${file.name}`, 3000);
-          continue;
-        }
-        let path = `${base}.${ext}`;
-        let seq = 1;
-        while (used.has(path) || (await this.app.vault.adapter.exists(path))) {
-          path = `${base}-${seq++}.${ext}`;
-        }
-        used.add(path);
-        await ensureParentFolder(this.app, path);
-        const created = await this.app.vault.createBinary(
-          normalizePath(path),
-          await file.arrayBuffer(),
-        );
-        const link = this.app.fileManager.generateMarkdownLink(created, this.targetPath);
-        lines.push(link.startsWith("!") ? link : `!${link}`);
-      }
-      if (lines.length === 0) return;
-      const nextDoc = appendReviewEntryLines(this.doc, name, lines);
+      let path = `${base}.${ext}`;
+      let seq = 1;
+      while (await this.app.vault.adapter.exists(path)) path = `${base}-${seq++}.${ext}`;
+      await ensureParentFolder(this.app, path);
+      const created = await this.app.vault.createBinary(
+        normalizePath(path),
+        await file.arrayBuffer(),
+      );
+      const link = this.app.fileManager.generateMarkdownLink(created, this.targetPath);
+      const embed = withGpImageWidth(link.startsWith("!") ? link : `!${link}`);
+      const nextDoc = appendReviewEntryLines(this.doc, name, [embed]);
       await writeTarget(this.app, this.targetPath, nextDoc);
       this.doc = nextDoc;
       this.render();
-      new Notice(`已上传 ${lines.length} 张操作截图`, 2500);
+      new Notice("已上传复盘截图", 2500);
     } catch (error) {
       new Notice(`上传操作截图失败：${errorMessage(error)}`, 5000);
     } finally {

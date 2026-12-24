@@ -48,7 +48,7 @@ export class GpScreenshotModal extends Modal {
   onOpen(): void {
     this.titleEl.setText("上传操作截图");
     this.contentEl.createEl("p", {
-      text: `为「${this.options.stockName}」上传操作截图，图片会存到 Obsidian 附件目录并嵌入目标复盘文件，方便日后回看。`,
+      text: `为「${this.options.stockName}」上传一张操作截图，图片会存到 Obsidian 附件目录并以 |500 宽度嵌入目标复盘文件，方便日后回看。`,
     });
 
     const row = this.contentEl.createDiv({ cls: "obplugin-gp-screenshot-row" });
@@ -56,19 +56,18 @@ export class GpScreenshotModal extends Modal {
     input.type = "file";
     input.className = "obplugin-gp-screenshot-input";
     input.accept = "image/*";
-    input.multiple = true;
     this.contentEl.appendChild(input);
 
     createIconButton(row, {
       icon: "folder-open",
-      tooltip: "从文件管理器选择图片（可多选）",
+      tooltip: "从文件管理器选择一张图片",
       baseClass: "clickable-icon",
       cls: "obplugin-gp-screenshot-pick",
       onClick: () => input.click(),
     });
     this.statusEl = row.createSpan({
       cls: "obplugin-gp-screenshot-status",
-      text: "未选择图片",
+      text: "未选择图片（仅上传一张）",
     });
     input.addEventListener("change", () => {
       const files = Array.from(input.files ?? []);
@@ -78,7 +77,7 @@ export class GpScreenshotModal extends Modal {
 
     this.contentEl.createEl("p", {
       cls: "obplugin-gp-screenshot-hint",
-      text: "也可以把截图直接拖进此窗口，或复制截图后按 Ctrl/⌘+V 粘贴。",
+      text: "也可以把一张截图直接拖进此窗口，或复制截图后按 Ctrl/⌘+V 粘贴。",
     });
 
     this.bindDrop();
@@ -92,14 +91,14 @@ export class GpScreenshotModal extends Modal {
   }
 
   private accept(files: readonly File[]): void {
-    const images = files.filter((file) => imageExtension(file) !== null);
-    if (images.length === 0) {
+    const image = files.find((file) => imageExtension(file) !== null);
+    if (!image) {
       this.statusEl.setText("只支持图片文件（png / jpg / webp 等）");
       return;
     }
-    this.statusEl.setText(`已选 ${images.length} 张图片…`);
+    this.statusEl.setText(`已选 ${image.name}，正在上传…`);
     this.close();
-    this.options.onPick(images);
+    this.options.onPick([image]);
   }
 
   private bindDrop(): void {
