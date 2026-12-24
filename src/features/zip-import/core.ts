@@ -131,8 +131,19 @@ function isExternalTarget(target: string): boolean {
   return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(target.trim());
 }
 
-const MD_LINK_RE = /(!?\[[^\]]*\])\((<[^>]+>|[^)\s]+)([ \t]+"[^"]*")?\)/g;
+// 目标路径可能带空格（如书稿导出的 `Effective Java中文版_完整版.assets/page_001.jpg`），
+// 也可能带成对括号（`图(1).png`）；目标仍限制在单行内，避免跨段吞掉正文。
+// 可选标题（`"title"`）与 `<...>` 包裹的写法继续保持兼容。
+const MD_LINK_RE =
+  /(!?\[[^\]]*\])\((<[^<>\n]+>|(?:[^()\n]|\([^()\n]*\))+?)([ \t]+"[^"\n]*")?\)/g;
 const WIKI_EMBED_RE = /!\[\[([^\]]+)\]\]/g;
+
+function unwrapTarget(target: string): string {
+  const trimmed = target.trim();
+  return trimmed.startsWith("<") && trimmed.endsWith(">")
+    ? trimmed.slice(1, -1).trim()
+    : trimmed;
+}
 
 /** 重写一篇 Markdown 的本地图片 / 附件链接 */
 function rewriteMarkdown(
@@ -148,8 +159,9 @@ function rewriteMarkdown(
     MD_LINK_RE,
     (match, prefix: string, target: string, title: string | undefined, offset: number) => {
       if (!outsideCode(offset + prefix.length)) return match;
-      if (isExternalTarget(target)) return match;
-      const resolved = resolveAttachment(target, byEntryPath);
+      const linkTarget = unwrapTarget(target);
+      if (isExternalTarget(linkTarget)) return match;
+      const resolved = resolveAttachment(linkTarget, byEntryPath);
       if (!resolved) {
         if (prefix.startsWith("!")) unresolved.push({ mdPath, link: match });
         return match;

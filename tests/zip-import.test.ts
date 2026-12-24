@@ -164,6 +164,36 @@ describe("压缩包导入 · 规划与链接重写", () => {
     );
   });
 
+  it("压缩包目录名或文件名含空格时仍能匹配并重写图片链接", () => {
+    const md = [
+      "![原书封面](Effective Java中文版_完整版.assets/page_001.jpg)",
+      '![带标题](Effective Java中文版_完整版.assets/page_002.jpg "封面")',
+      "![尖括号](<Effective Java中文版_完整版.assets/page_003.jpg>)",
+      "![成对括号](Effective Java中文版_完整版.assets/table(2).jpg)",
+      "![外部](<https://example.com/a b.png>)",
+    ].join("\n");
+    const plan = planZipImport(
+      [
+        entry("Effective Java中文版_完整版.assets/page_001.jpg", "jpg1"),
+        entry("Effective Java中文版_完整版.assets/page_002.jpg", "jpg2"),
+        entry("Effective Java中文版_完整版.assets/page_003.jpg", "jpg3"),
+        entry("Effective Java中文版_完整版.assets/table(2).jpg", "jpg4"),
+        entry("Effective Java中文版_完整版.md", md),
+      ],
+      { attachmentFolder: "附件" },
+    );
+    expect(plan.markdown[0].content).toBe(
+      [
+        "![原书封面](附件/page_001.jpg)",
+        '![带标题](附件/page_002.jpg "封面")',
+        "![尖括号](附件/page_003.jpg)",
+        "![成对括号](附件/table%282%29.jpg)",
+        "![外部](<https://example.com/a b.png>)",
+      ].join("\n"),
+    );
+    expect(plan.unresolvedLinks).toEqual([]);
+  });
+
   it("与 fflate 解压结果直接对接", () => {
     const zipped = zipSync({
       "LIN.assets/fig_1-1.png": strToU8("png"),
