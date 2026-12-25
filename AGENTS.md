@@ -36,17 +36,19 @@ npm run dev                                # 开发监听模式（不产出发�
 npm run deploy -- --vault "<库路径>"        # 仅本地调试用，发版后不要执行
 npm run release                              # 发版：按提交类型自动判定版本位（默认）
 npm run release -- --bump patch              # 强制 patch（修 bug / 文案 / 重构 / 测试）
-npm run release -- --bump minor              # 强制 minor（用户可见的新功能）
-npm run release -- --bump major              # 强制 major（配置结构不兼容、命令 id 改名）
+npm run release -- --bump minor              # 强制 minor（用户可见的新功能 / 不兼容变更）
 npm run release -- --no-bump                 # 重发当前版本（补传附件）
 ```
 
-**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测；`release.mjs` 从 git tag 取最近发布历史传入）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → major；有 `feat:` / `feat(scope):` 且未命中冷却护栏 → minor；其余 → patch。判定理由会打进发布日志。
+**版本号格式：第一位永久固定为 `0`（`0.y.z`）**。历史 `v1.x.y` 的 tag / Release 保留不复写；自 `v0.79.23` 起统一为 `0.x`。`bumpVersion` 自动把 `patch` → `0.y.(z+1)`、`minor` / 不兼容变更 → `0.(y+1).0`，即使当前 manifest 还是 `1.x.y` 也会一次性规整到 `0.x`；`release.mjs` 拒绝任何非 `0.x.y` 的发布结果、`--version` 必须 `0.x.y`、`--bump major` 直接报错（不支持，不兼容变更用 `--bump minor`）。
+
+**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测；`release.mjs` 从 git tag 取最近发布历史传入）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → 判为 major（0.x 下按 minor 进位到 `0.(y+1).0`，绝不产出 1.0.0）；有 `feat:` / `feat(scope):` 且未命中冷却护栏 → minor；其余 → patch。判定理由会打进发布日志。
 
 **minor 强制冷却护栏**（防止同一功能反复发 minor、版本号冲天，自动判定无权突破）：
 - 全局节流：最近 `MINOR_COOLDOWN_RELEASES = 3` 次发布中已有 minor → `feat:` 自动降为 patch（两次自动 minor 之间至少隔 3 次发布）。
 - 同 scope 冷却：同一 `feat(scope)` 在最近 `SCOPE_COOLDOWN_MINORS = 3` 次 minor 中升过 → 该 scope 的 `feat:` 自动降为 patch（即使全局窗口已过）。
-- `!:` / `BREAKING CHANGE` → major，不受冷却限制；确需突破 minor 冷却时，必须显式 `npm run release -- --bump minor` 并在说明里写清理由。
+- `!:` / `BREAKING CHANGE` 判为 major，不受冷却限制，但在 0.x 下进位到 `0.(y+1).0`；确需突破 minor 冷却时，必须显式 `npm run release -- --bump minor` 并在说明里写清理由。
+- 注意：`0.79.23 < 1.79.22` 是语义化版本规则下的真实比较结果；从 1.x 切到 0.x 后，已安装的 1.x 插件不会自动检测到 0.x 更新，需手动覆盖安装一次，之后 0.x 内部更新恢复正常。
 
 **提交类型怎么选**（防「同一功能反复升 minor」）：
 - `feat` 只用于**新增用户可见的能力**（新工具、新操作、原本没有的功能）。

@@ -23,7 +23,7 @@ describe("版本号策略", () => {
     expect(decision.kind).toBe("patch");
   });
 
-  it("`!:` 与 BREAKING CHANGE 升 major，且不受 minor 冷却限制", () => {
+  it("`!:` 与 BREAKING CHANGE 判定为不兼容变更（major），不受 minor 冷却限制，进位到 0.(y+1).0", () => {
     const hot = { recentReleaseKinds: ["minor", "patch"], recentMinorScopes: ["wiki"] };
     expect(decideBump([{ subject: "feat!: 重命名命令 id" }], hot).kind).toBe("major");
     expect(
@@ -32,6 +32,7 @@ describe("版本号策略", () => {
         hot,
       ).kind,
     ).toBe("major");
+    expect(bumpVersion("0.79.22", "major")).toBe("0.80.0");
   });
 
   it(`最近 ${MINOR_COOLDOWN_RELEASES} 次发布已有 minor 时，自动判定强制降为 patch`, () => {
@@ -73,9 +74,17 @@ describe("版本号策略", () => {
     expect(parseFeatureScope("fix: 修 bug")).toBe("");
   });
 
-  it("SemVer 进位规则", () => {
-    expect(bumpVersion("1.53.11", "patch")).toBe("1.53.12");
-    expect(bumpVersion("1.53.11", "minor")).toBe("1.54.0");
-    expect(bumpVersion("1.53.11", "major")).toBe("2.0.0");
+  it("版本号第一位锁定为 0，只递增后两位（SemVer 0.x 阶段）", () => {
+    expect(bumpVersion("0.79.22", "patch")).toBe("0.79.23");
+    expect(bumpVersion("0.79.22", "minor")).toBe("0.80.0");
+    // 不兼容变更（major）按 minor 进位，绝不产出 1.0.0 / 2.0.0
+    expect(bumpVersion("0.79.22", "major")).toBe("0.80.0");
+    expect(bumpVersion("0.0.9", "patch")).toBe("0.0.10");
+    expect(bumpVersion("0.9.9", "minor")).toBe("0.10.0");
+    // 历史 1.x 首次过渡到 0.x（自 v0.79.23 起）
+    expect(bumpVersion("1.79.22", "patch")).toBe("0.79.23");
+    expect(bumpVersion("1.79.22", "minor")).toBe("0.80.0");
+    expect(bumpVersion("1.79.22", "major")).toBe("0.80.0");
+    expect(() => bumpVersion("v1.2.3", "patch")).toThrow(/不合法/);
   });
 });

@@ -3,6 +3,8 @@
 > 由 `AGENTS.md` 第 2 节拆出（2026-12-11），保留原始表述。
 > 维护规则：改发版脚本 / 网络回退逻辑的同一提交必须同步更新本文和 AGENTS.md 摘要。
 
+- **版本号永久锁 0.x.y（v0.79.23 起）**：第一位固定为 0，只按约定递增后两位（patch / minor；不兼容变更 `!:` / `BREAKING CHANGE` 在 0.x 阶段按 minor 进位 `0.(y+1).0`，`--bump major` 直接报错、`--version` 必须 `0.x.y`）。历史 385 个 `v1.x.y` tag 与 385 个 Release 保留不复写（按「只改以后、历史不动」决定）。注意语义化比较下 `0.79.23 < 1.79.22`，已安装 1.x 的端不会自动检测到 0.x 更新，需要手动覆盖安装一次，之后 0.x 内部升级正常；过渡期若 CDN 仍有 1.x 旧缓存，四源取最大可能短暂误判，等 jsDelivr 刷新完成即可。
+
 - **检查更新依赖仓库公开**：四个版本源与自更新下载全部是匿名请求（jsDelivr、Gitee raw、GitHub contents/Releases），仓库改私有后会统一 404，不会静默降级。若必须私有源码，另建公开分发仓库（只放 `main.js` / `manifest.json` / `styles.css`）并把 `src/core/config.ts` 指向它；不要在 `main.js` 里硬编码 token（可被解包提取），也不要把「私有仓库 + jsDelivr」当可用组合。
 - **发版前工作区必须干净**：`scripts/release.mjs` 预检会拒绝脏工作区，所以改完代码先 `git add && git commit`，再 `npm run release -- --bump patch`。
 - **发版后如有后续提交，必须手动推两个远端**：发版脚本只在发那一刻推送。`v1.40.37` 之后做的文档提交留在本地，用户在 Gitee 上找不到新文件；补推命令 `git push origin main && git push github main`。

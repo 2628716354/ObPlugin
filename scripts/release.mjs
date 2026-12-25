@@ -7,12 +7,13 @@
  * 插件自更新走 Gitee raw 下载、版本检测取四源最大版本，推送完成即可更新；
  * Release 附件（供 BRAT / 手动下载）与 jsDelivr 缓存不阻塞发版，日志见 .release-bg.log。
  *
+ * 版本号固定为 0.x.y（第一位永远为 0；不兼容变更按 minor 进位，见 version-policy.mjs）。
+ *
  * 用法：
  *   npm run release                      # 按提交类型 + 发布历史自动判定（带 minor 冷却护栏，见 version-policy.mjs）
  *   npm run release -- --bump patch      # 强制 patch
- *   npm run release -- --bump minor      # 强制 minor
- *   npm run release -- --bump major      # 强制 major
- *   npm run release -- --version 1.2.0   # 指定版本号
+ *   npm run release -- --bump minor      # 强制 minor（含不兼容变更）
+ *   npm run release -- --version 0.2.0   # 指定版本号（必须 0.x.y）
  *   npm run release -- --no-bump         # 用当前版本重新发版（补传附件）
  *   npm run release -- --skip-build      # 跳过构建（不推荐，产物可能与源码不一致）
  *
@@ -237,8 +238,11 @@ function parseArgs(argv) {
     else if (arg === "--skip-build") options.skipBuild = true;
     else fail(`未知参数：${arg}`);
   }
-  if (!["auto", "patch", "minor", "major"].includes(options.bump)) {
-    fail(`--bump 只支持 auto / patch / minor / major，收到：${options.bump}`);
+  if (options.bump === "major") {
+    fail("版本号第一位固定为 0，不支持 --bump major；不兼容变更请用 --bump minor（会进位到 0.(y+1).0）");
+  }
+  if (!["auto", "patch", "minor"].includes(options.bump)) {
+    fail(`--bump 只支持 auto / patch / minor，收到：${options.bump}`);
   }
   return options;
 }
@@ -1132,7 +1136,9 @@ async function main() {
 
   let version;
   if (options.version) {
-    if (!/^\d+\.\d+\.\d+$/.test(options.version)) fail("--version 需要形如 1.2.3");
+    if (!/^0\.\d+\.\d+$/.test(options.version)) {
+      fail("--version 必须是 0.x.y（第一位固定为 0）");
+    }
     version = options.version;
   } else if (options.noBump) {
     version = manifest.version;
@@ -1143,6 +1149,9 @@ async function main() {
   } else {
     version = bumpVersion(manifest.version, options.bump);
     log(`手动指定版本位：${options.bump}，${manifest.version} → ${version}`);
+  }
+  if (!/^0\.\d+\.\d+$/.test(version)) {
+    fail(`版本号第一位固定为 0，拒绝发布 ${version}（应为 0.x.y）`);
   }
 
   const tag = `v${version}`;
