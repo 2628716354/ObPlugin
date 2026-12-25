@@ -194,7 +194,7 @@ export async function ingestNote(host: LlmChatHost,
     const pages = mergeIngestPages(collected);
     if (pages.length === 0) throw new Error("AI 未返回任何页面");
     onProgress?.("正在写入 Wiki 页面");
-    const finalPages = applyPageActions(host, pages, existingPages);
+    const finalPages = applyPageActions(pages, existingPages);
     await host.wiki.writePages(finalPages, false);
 
     // 记录每个页面的改前 / 改后内容，供「查看改动」使用
@@ -326,10 +326,10 @@ export function buildPageCatalog(host: LlmChatHost, pages: { path: string; title
    * - update：直接覆盖（模型已返回完整正文）；
    * - append / 路径已存在但标了 create：把新正文追加到已有文件末尾，避免误删旧内容。
    */
-export function applyPageActions(host: LlmChatHost, 
-    pages: IngestPage[],
-    existing: { path: string; content: string }[],
-  ): IngestPage[] {
+export function applyPageActions(
+  pages: IngestPage[],
+  existing: { path: string; content: string }[],
+): IngestPage[] {
     const byPath = new Map(existing.map((page) => [page.path, page]));
     return pages.map((page) => {
       const current = byPath.get(page.path);

@@ -12,10 +12,12 @@
 import { TFile, type App } from "obsidian";
 import { unzipSync } from "fflate";
 import type { FeatureHost, FeatureModule, FeatureRegistration } from "../../core/feature";
+import { readAttachmentFolder } from "../../core/attachment-folder";
 import { errorMessage } from "../../core/errors";
 import { toArrayBuffer } from "../../core/bytes";
 import { ensureParentFolder } from "../../core/vault-fs";
 import { fileExtension } from "../../core/paths";
+import { bindFileDrop, clipboardFiles } from "../../core/ui/file-drop";
 import { startProgressNotice } from "../../core/ui/progress-notice";
 import { createIconButton } from "../../core/ui/icon-button";
 import { Modal } from "../../core/ui/modal";
@@ -24,7 +26,6 @@ import { nodeApi } from "../../core/node-api";
 import {
   isZipName,
   planZipImport,
-  resolveAttachmentFolder,
   zipPathFromClipboardText,
   type ZipEntry,
 } from "./core";
@@ -34,32 +35,6 @@ import { zipImportSettingsCard } from "./settings-card";
 export interface PickedZip {
   name: string;
   bytes: Uint8Array;
-}
-
-/** 读取 Obsidian 的「附件默认存放路径」并归一化成 Vault 相对目录 */
-export async function readAttachmentFolder(app: App): Promise<string> {
-  const vault = app.vault as unknown as { getConfig?: (key: string) => unknown };
-  let raw: unknown;
-  if (typeof vault.getConfig === "function") {
-    try {
-      raw = vault.getConfig("attachmentFolderPath");
-    } catch {
-      raw = undefined;
-    }
-  }
-  // 老版本 / 移动端 / getConfig 不认这个 key 时兜底读 .obsidian/app.json
-  if (typeof raw !== "string" || !raw.trim()) {
-    try {
-      const text = await app.vault.adapter.read(".obsidian/app.json");
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (typeof parsed.attachmentFolderPath === "string") {
-        raw = parsed.attachmentFolderPath;
-      }
-    } catch {
-      /* 读不到就按 Vault 根目录处理 */
-    }
-  }
-  return resolveAttachmentFolder(typeof raw === "string" ? raw : "");
 }
 
 /** 设置卡片上显示的附件目录文案；失败也要给出可诊断的结果，不能永远停在「读取中」 */
@@ -162,36 +137,16 @@ class ZipImportModal extends Modal {
   }
 
   private bindDrop(): void {
-    const target = this.modalEl;
-    const clear = (): void => target.classList.remove("is-dragover");
-    const onDragOver = (event: DragEvent): void => {
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      target.classList.add("is-dragover");
-    };
-    const onDragLeave = (event: DragEvent): void => {
-      const next = event.relatedTarget as Node | null;
-      if (!next || !target.contains(next)) clear();
-    };
-    const onDrop = (event: DragEvent): void => {
-      event.preventDefault();
-      clear();
-      const file = Array.from(event.dataTransfer?.files ?? []).find((item) => isZipName(item.name));
-      if (!file) {
-        this.showStatus("请拖入 .zip 文件");
-        return;
-      }
-      void this.fromFile(file);
-    };
-    target.addEventListener("dragover", onDragOver);
-    target.addEventListener("dragleave", onDragLeave);
-    target.addEventListener("drop", onDrop);
-    this.scopeCleanups.push(() => {
-      target.removeEventListener("dragover", onDragOver);
-      target.removeEventListener("dragleave", onDragLeave);
-      target.removeEventListener("drop", onDrop);
-      clear();
-    });
+    this.scopeCleanups.push(
+      bindFileDrop(this.modalEl, (files) => {
+        const file = files.find((item) => isZipName(item.name));
+        if (!file) {
+          this.showStatus("请拖入 .zip 文件");
+          return;
+        }
+        void this.fromFile(file);
+      }),
+    );
   }
 
   private bindPaste(): void {
@@ -199,24 +154,15 @@ class ZipImportModal extends Modal {
       const data = event.clipboardData;
       if (!data) return;
 
-      // 1) 直接粘贴文件（资源管理器复制文件 / 截图拖拽等）
-      const file = Array.from(data.files ?? []).find((item) => isZipName(item.name));
-      if (file) {
+      // 1) 直接粘贴文件（资源管理器复制文件 / 截图拖拽等）；部分环境只把文件放在 items 里
+      const files = clipboardFiles(data);
+      if (files.length > 0) {
         event.preventDefault();
         event.stopPropagation();
-        void this.fromFile(file);
+        void this.fromFile(files.find((item) => isZipName(item.name)) ?? files[0]);
         return;
       }
-      // 2) 部分环境只把文件放在 items 里，files 为空
-      const item = Array.from(data.items ?? []).find((entry) => entry.kind === "file");
-      const itemFile = item?.getAsFile();
-      if (itemFile) {
-        event.preventDefault();
-        event.stopPropagation();
-        void this.fromFile(itemFile);
-        return;
-      }
-      // 3) 兜底：粘贴 Windows 盘符路径或 file:// URL
+      // 2) 兜底：粘贴 Windows 盘符路径或 file:// URL
       const path = zipPathFromClipboardText(data.getData("text/plain"));
       if (!path) return;
       event.preventDefault();

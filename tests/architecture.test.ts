@@ -80,6 +80,14 @@ const RULE_OBSIDIAN_UI = {
   ref: "AGENTS.md 第 3 节「自研 UI 组件」/ docs/conventions-notes.md「UI 组件自研约定」",
 } satisfies Rule;
 
+const RULE_ATTACHMENT_FOLDER: Rule = {
+  id: "attachment-folder-single",
+  title: "附件目录读取只允许一处实现（core/attachment-folder.ts）",
+  why: "压缩包导入与 GP 复盘上传截图都依赖 Obsidian 的 attachmentFolderPath 与 .obsidian/app.json 兜底；两处各写一份会慢慢分叉（曾同时存在两份几乎相同的读取逻辑）。",
+  fix: "从 src/core/attachment-folder.ts 导入 resolveAttachmentFolder / readAttachmentFolder，不要直接 getConfig(\"attachmentFolderPath\")。",
+  ref: "AGENTS.md 第 3 节 / docs/conventions-notes.md「共用实现只留一份」",
+};
+
 const RULE_IMPORT_CYCLES: Rule = {
   id: "no-module-import-cycle",
   title: "src 模块之间不得存在导入循环（含 import type）",
@@ -164,6 +172,18 @@ function checkNodeGuard(files: SourceFile[]): Violation[] {
     violations.push(...scan(RULE_NODE_GUARD, file.rel, file.content, [BARE_REQUIRE]));
   }
   return violations;
+}
+
+const ATTACHMENT_FOLDER_ALLOWED = new Set(["src/core/attachment-folder.ts"]);
+
+function checkAttachmentFolderReads(files: SourceFile[]): Violation[] {
+  return files
+    .filter((file) => !ATTACHMENT_FOLDER_ALLOWED.has(file.rel))
+    .flatMap((file) =>
+      scan(RULE_ATTACHMENT_FOLDER, file.rel, file.content, [
+        /\bgetConfig\s*\(\s*["']attachmentFolderPath["']/,
+      ]),
+    );
 }
 
 const LLM_PROTOCOL_PREFIX = "src/features/wiki/llm/";
@@ -338,6 +358,10 @@ describe("架构硬检查（AGENTS.md 红线）", () => {
     assertNoViolations(checkObsidianUiImports(SOURCE_FILES));
   });
 
+  it("附件目录读取统一走 core/attachment-folder.ts", () => {
+    assertNoViolations(checkAttachmentFolderReads(SOURCE_FILES));
+  });
+
   it("模块之间不得存在导入循环（含 import type）", () => {
     assertNoViolations(findImportCycles(SOURCE_FILES));
   });
@@ -423,6 +447,16 @@ describe("规则自检（反例必须被拦住且文案可指导修改）", () =
       },
     ]);
     expectBlocked(violations, RULE_OBSIDIAN_UI, "src/features/demo.ts:1");
+  });
+
+  it("附件目录读取反例", () => {
+    const violations = checkAttachmentFolderReads([
+      {
+        rel: "src/features/demo.ts",
+        content: 'const raw = vault.getConfig("attachmentFolderPath");\n',
+      },
+    ]);
+    expectBlocked(violations, RULE_ATTACHMENT_FOLDER, "src/features/demo.ts:1");
   });
 
   it("导入循环反例（含 import type 与目录 index 解析）", () => {

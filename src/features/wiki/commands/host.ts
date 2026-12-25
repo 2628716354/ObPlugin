@@ -11,7 +11,6 @@
 import type { App, TFile } from "obsidian";
 import type { FeatureHost } from "../../../core/feature";
 import type { ChatSession, SessionStore } from "../llm/sessions";
-import type { ChatMessage } from "../llm/types";
 import type { AcpController } from "../ui/acp-controller";
 import type { IngestChange } from "../ui/chat-utils";
 import type { VaultGit } from "../ui/vault-git";

@@ -11,7 +11,6 @@ import { isGpDate, parseGpRecordTime } from "./time";
 import {
   GP_STATUSES,
   type GpEntryBlock,
-  type GpRecordBlock,
   type GpReviewDocument,
   type GpSection,
   type GpStatus,

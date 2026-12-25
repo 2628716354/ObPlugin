@@ -2,9 +2,10 @@
  * OpenAI 兼容协议的流式实现。
  * 适用于 OpenAI 官方接口以及大多数兼容网关（/v1/chat/completions）。
  */
-import { describeError, joinUrl, readErrorMessage } from "../http";
-import { iterateSSE, type SSEMessage } from "../sse";
+import { joinUrl } from "../http";
+import type { SSEMessage } from "../sse";
 import type { LLMProvider, StreamEvent, StreamRequest } from "../types";
+import { streamSse } from "./shared";
 
 interface OpenAIStreamPayload {
   error?: { message?: string };
@@ -55,58 +56,27 @@ export class OpenAIProvider implements LLMProvider {
   readonly id = "openai" as const;
 
   async *stream(request: StreamRequest): AsyncGenerator<StreamEvent, void, void> {
-    let response: Response;
-    try {
-      response = await fetch(joinUrl(request.baseUrl, "/chat/completions"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${request.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: request.model,
-          // 只发送协议字段，避免把本地消息元数据（如 kind）带给接口
-          messages: request.messages.map((message) => ({
-            role: message.role,
-            content: message.content,
-          })),
-          temperature: request.temperature,
-          max_tokens: request.maxTokens,
-          stream: true,
-          // 让兼容接口在流末尾返回 usage，用于缓存命中率与吞吐统计
-          stream_options: { include_usage: true },
-        }),
-        signal: request.signal,
-      });
-    } catch (error) {
-      if (request.signal?.aborted) return;
-      yield { type: "error", message: describeError(error) };
-      return;
-    }
-
-    if (!response.ok) {
-      yield { type: "error", message: await readErrorMessage(response) };
-      return;
-    }
-
-    try {
-      for await (const message of iterateSSE(response)) {
-        const event = toEvent(message);
-        if (event === "done") {
-          yield { type: "done" };
-          return;
-        }
-        if (event) {
-          yield event;
-          if (event.type === "error") return;
-        }
-      }
-    } catch (error) {
-      if (request.signal?.aborted) return;
-      yield { type: "error", message: describeError(error) };
-      return;
-    }
-
-    yield { type: "done" };
+    yield* streamSse({
+      url: joinUrl(request.baseUrl, "/chat/completions"),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${request.apiKey}`,
+      },
+      body: {
+        model: request.model,
+        // 只发送协议字段，避免把本地消息元数据（如 kind）带给接口
+        messages: request.messages.map((message) => ({
+          role: message.role,
+          content: message.content,
+        })),
+        temperature: request.temperature,
+        max_tokens: request.maxTokens,
+        stream: true,
+        // 让兼容接口在流末尾返回 usage，用于缓存命中率与吞吐统计
+        stream_options: { include_usage: true },
+      },
+      signal: request.signal,
+      toEvent,
+    });
   }
 }

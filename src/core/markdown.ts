@@ -6,6 +6,27 @@
  */
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/;
+/** 宽松围栏行匹配（供只需区分「行内是否在围栏里」的纯文本扫描使用） */
+const LOOSE_FENCE_LINE = /^\s*(`{3,}|~{3,})/;
+
+/** 逐行扫描围栏状态的结果：更新后的围栏标记，以及当前行是否围栏行 */
+export interface FenceStep {
+  fence: string;
+  isFenceLine: boolean;
+}
+
+/**
+ * 围栏代码块状态机的单步更新（`fence` 为空串表示不在围栏内）。
+ * `stripObsidianComments` 与导出时的 `expandNoteEmbeds` 都要「跳过围栏里的内容」，
+ * 统一走这里，避免两处各维护一份开 / 关判定后慢慢分叉。
+ */
+export function stepFenceState(fence: string, line: string): FenceStep {
+  const match = LOOSE_FENCE_LINE.exec(line);
+  if (!match) return { fence, isFenceLine: false };
+  const marker = match[1][0];
+  if (!fence) return { fence: marker, isFenceLine: true };
+  return { fence: marker === fence ? "" : fence, isFenceLine: true };
+}
 
 export function maskCode(content: string): string {
   const chars = content.split("");
@@ -69,15 +90,9 @@ export function stripObsidianComments(markdown: string): string {
   let inComment = false;
 
   for (const line of markdown.split(/\r?\n/)) {
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!fence) fence = marker;
-      else if (marker === fence) fence = "";
-      out.push(line);
-      continue;
-    }
-    if (fence) {
+    const step = stepFenceState(fence, line);
+    fence = step.fence;
+    if (step.isFenceLine || fence) {
       out.push(line);
       continue;
     }

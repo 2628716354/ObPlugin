@@ -9,6 +9,7 @@
  * 展开带环检测（A 嵌 B、B 又嵌 A）、代码块保护与最大深度限制。
  */
 import type { Root } from "mdast";
+import { stepFenceState } from "../../../core/markdown";
 import { stripYamlFrontmatter } from "./parse";
 
 /** 被嵌入笔记的内容；path 用于环检测（同一篇笔记在多处嵌入是允许的） */
@@ -41,15 +42,9 @@ export async function expandNoteEmbeds(
   let fence = "";
 
   for (const line of markdown.split(/\r?\n/)) {
-    const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!fence) fence = marker;
-      else if (marker === fence) fence = "";
-      out.push(line);
-      continue;
-    }
-    if (fence) {
+    const step = stepFenceState(fence, line);
+    fence = step.fence;
+    if (step.isFenceLine || fence) {
       out.push(line);
       continue;
     }

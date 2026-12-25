@@ -33,7 +33,7 @@ export class TextPromptModal extends Modal {
     input.style.width = "100%";
 
     const actions = this.contentEl.createDiv({ cls: "obplugin-chat-modal-actions" });
-    const { confirm: submit } = addConfirmButtons(actions, {
+    addConfirmButtons(actions, {
       cancelClass: "",
       onCancel: () => this.close(),
       confirmText: "确定",

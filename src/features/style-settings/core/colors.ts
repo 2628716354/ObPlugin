@@ -34,7 +34,7 @@ function hexVars(key: string, colorText: string): VariableKV[] {
   return [{ key, value: colorText }];
 }
 
-function hslVars(key: string, color: Color, opacity: boolean | undefined): VariableKV[] {
+function hslVars(key: string, color: Color): VariableKV[] {
   return [{ key, value: color.css("hsl") }];
 }
 
@@ -116,7 +116,7 @@ export function generateColorVariables(
       case "hex":
         return hexVars(key, colorText);
       case "hsl":
-        return hslVars(key, color, opacity);
+        return hslVars(key, color);
       case "hsl-values":
         return hslValueVars(key, color, opacity);
       case "hsl-split":

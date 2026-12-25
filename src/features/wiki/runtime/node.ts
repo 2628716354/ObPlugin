@@ -4,7 +4,7 @@
  * 只在这里集中 Node 类型与 fs 操作，便于桌端/移动端点守卫，也让上层
  * detect / install / launch 不直接接触具体 Node API。
  */
-import { nodeApi, type NodeApi } from "../../../core/node-api";
+import type { NodeApi } from "../../../core/node-api";
 export { extractArchive } from "../../../core/archive";
 export { isSafeArchiveEntry } from "../../../core/paths";
 import { migrateDirectoryOnce, runtimeRoot } from "../../../core/runtime-root";

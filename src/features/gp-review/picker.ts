@@ -8,7 +8,7 @@ import { SuggestModal } from "../../core/ui/suggest-modal";
 class GpNotePicker extends SuggestModal<TFile> {
   constructor(
     app: App,
-    private readonly label: string,
+    label: string,
     private readonly onPick: (file: TFile) => void,
   ) {
     super(app);

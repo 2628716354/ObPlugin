@@ -1349,10 +1349,6 @@ export class LlmChatView extends ItemView implements LlmChatHost {
     }
   }
 
-  private captureStreamingEl(): void {
-    this.renderer.captureStreamingEl();
-  }
-
   private scheduleStreamRender(): void {
     this.renderer.scheduleStreamRender();
   }

@@ -40,8 +40,6 @@ const MAX_IMAGE_WIDTH_PX = 640;
 /** 单张图片最大高度，避免超长截图撑满整页 */
 const MAX_IMAGE_HEIGHT_PX = 900;
 
-/** 默认正文字体与字号（字号单位：半磅，21 = 10.5pt） */
-const BODY_FONT = "Microsoft YaHei";
 /** 代码字体 */
 const CODE_FONT = "Consolas";
 /** 代码块字号（半磅） */

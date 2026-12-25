@@ -2,9 +2,10 @@
  * Anthropic Messages 协议的流式实现（/v1/messages）。
  * 系统提示词需要单独放进 system 字段，消息列表只保留 user / assistant。
  */
-import { describeError, joinUrl, readErrorMessage } from "../http";
-import { iterateSSE, type SSEMessage } from "../sse";
+import { joinUrl } from "../http";
+import type { SSEMessage } from "../sse";
 import type { LLMProvider, StreamEvent, StreamRequest } from "../types";
+import { streamSse } from "./shared";
 
 interface AnthropicUsage {
   input_tokens?: number;
@@ -83,49 +84,18 @@ export class AnthropicProvider implements LLMProvider {
     };
     if (system) body.system = system;
 
-    let response: Response;
-    try {
-      response = await fetch(joinUrl(request.baseUrl, "/v1/messages"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": request.apiKey,
-          "anthropic-version": "2023-06-01",
-          // 浏览器环境（Obsidian 渲染进程）直接请求需要显式声明
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
-        body: JSON.stringify(body),
-        signal: request.signal,
-      });
-    } catch (error) {
-      if (request.signal?.aborted) return;
-      yield { type: "error", message: describeError(error) };
-      return;
-    }
-
-    if (!response.ok) {
-      yield { type: "error", message: await readErrorMessage(response) };
-      return;
-    }
-
-    try {
-      for await (const message of iterateSSE(response)) {
-        const event = toEvent(message);
-        if (event === "done") {
-          yield { type: "done" };
-          return;
-        }
-        if (event) {
-          yield event;
-          if (event.type === "error") return;
-        }
-      }
-    } catch (error) {
-      if (request.signal?.aborted) return;
-      yield { type: "error", message: describeError(error) };
-      return;
-    }
-
-    yield { type: "done" };
+    yield* streamSse({
+      url: joinUrl(request.baseUrl, "/v1/messages"),
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": request.apiKey,
+        "anthropic-version": "2023-06-01",
+        // 浏览器环境（Obsidian 渲染进程）直接请求需要显式声明
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body,
+      signal: request.signal,
+      toEvent,
+    });
   }
 }

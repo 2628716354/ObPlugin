@@ -38,7 +38,6 @@ export class Menu {
   private readonly entries: Array<MenuItem | "separator"> = [];
   private menuEl: HTMLElement | null = null;
   private activeIndex = -1;
-  private doc: Document | null = null;
   private cleanup: (() => void) | null = null;
 
   addItem(cb: (item: MenuItem) => void): this {
@@ -62,7 +61,6 @@ export class Menu {
   showAtPosition(x: number, y: number, doc: Document | null = activeDocument()): this {
     if (!doc || !doc.body) return this;
     this.close();
-    this.doc = doc;
     const el = doc.createElement("div");
     el.className = "obplugin-menu";
     el.setAttribute("role", "menu");

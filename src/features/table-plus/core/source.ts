@@ -6,6 +6,7 @@
  *
  * 行号全部 0-based（与 Obsidian `MarkdownSectionInformation.lineStart` 一致）。
  */
+import { stepFenceState } from "../../../core/markdown";
 import { parseTableComment, serializeTableComment } from "./meta";
 import { emptyTableMeta, type TableMeta } from "./types";
 
@@ -127,12 +128,9 @@ export function locateAllTables(source: string): SourceTable[] {
   const tables: SourceTable[] = [];
   let fence = "";
   for (let i = 0; i < lines.length - 1; i += 1) {
-    const trimmed = lines[i].trimStart();
-    const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
-    if (fenceMatch) {
-      const marker = fenceMatch[1][0];
-      if (!fence) fence = marker;
-      else if (marker === fence) fence = "";
+    const step = stepFenceState(fence, lines[i]);
+    if (step.isFenceLine) {
+      fence = step.fence;
       continue;
     }
     if (fence) continue;

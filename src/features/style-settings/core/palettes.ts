@@ -17,7 +17,6 @@ import type {
   SelectOption,
   SettingValues,
   StyleSection,
-  StyleSetting,
   VariableSelect,
 } from "./types";
 import { isSchemeSelector, type StyleScheme } from "./schemes";

@@ -4,6 +4,7 @@
  * 与 UI 解耦：文件读写、权限决策、终端都通过 `AcpClientHost` 注入，
  * 因此可以用内存通道做单元测试，也可以在移动端安全地不启动（由 UI 拦截）。
  */
+import { toError } from "../../../../core/errors";
 import type { RpcChannel } from "./transport";
 import { JsonRpcError, JsonRpcPeer, createSpawnChannel } from "./transport";
 import {
@@ -46,7 +47,7 @@ export class AcpClient {
   private started = false;
 
   constructor(
-    private readonly channel: RpcChannel,
+    channel: RpcChannel,
     private readonly host: AcpClientHost,
     options: { timeoutMs?: number; onStderr?: (chunk: string) => void } = {},
   ) {
@@ -141,7 +142,7 @@ export class AcpClient {
         notify();
       })
       .catch((error: unknown) => {
-        failure = error instanceof Error ? error : new Error(String(error));
+        failure = toError(error);
         done = true;
         notify();
       });

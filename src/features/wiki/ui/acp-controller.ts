@@ -19,6 +19,7 @@ import type {
   AcpSessionUpdate,
 } from "../llm/acp/types";
 import { getNodeRequire } from "../../../core/node";
+import { toError } from "../../../core/errors";
 import { ensureParentFolder } from "../../../core/vault-fs";
 import { AuditLog } from "../llm/audit";
 import { diffLines, diffStat } from "../llm/diff";
@@ -160,7 +161,7 @@ export class AcpController {
 
   /** 给错误补上代理 stderr 尾部：启动失败 / 配额不足时通常只在这里有线索 */
   private withStderr(error: unknown): Error {
-    const base = error instanceof Error ? error : new Error(String(error));
+    const base = toError(error);
     if (this.stderrTail.length === 0) return base;
     const tail = this.stderrTail.slice(-6).join("\n");
     return new Error(`${base.message}\n\n代理输出（最近几行）：\n${tail}`);

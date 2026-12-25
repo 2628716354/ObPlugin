@@ -62,7 +62,7 @@ export function buildEpubPackage(input: EpubPackageInput): Uint8Array {
     // EPUB 规范：mimetype 必须是压缩包第一个条目，且不压缩（level 0）
     mimetype: [strToU8("application/epub+zip"), { level: 0 }],
     "META-INF/container.xml": strToU8(CONTAINER_XML),
-    "OEBPS/content.opf": strToU8(buildOpf(input, toc, identifier, language, modified)),
+    "OEBPS/content.opf": strToU8(buildOpf(input, identifier, language, modified)),
     "OEBPS/nav.xhtml": strToU8(buildNav(input.title, toc, language)),
     "OEBPS/toc.ncx": strToU8(buildNcx(input.title, toc, identifier)),
     "OEBPS/style.css": strToU8(STYLE_CSS),
@@ -108,7 +108,6 @@ function buildToc(chapters: EpubChapter[]): TocNode[] {
 
 function buildOpf(
   input: EpubPackageInput,
-  toc: TocNode[],
   identifier: string,
   language: string,
   modified: string,

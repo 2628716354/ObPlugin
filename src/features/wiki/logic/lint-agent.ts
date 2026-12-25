@@ -8,6 +8,7 @@
  * 阶段二按预算分批把要改的页面全文发过去改写。这样既不用「首轮就尝试全量改写」，
  * 也不会出现「补一轮又补一轮」的链式追加。
  */
+import { errorMessage } from "../../../core/errors";
 import { excerpt, stripCodeFence } from "./json";
 import type { LintIssue } from "./lint";
 import {
@@ -499,7 +500,7 @@ export function parseLintPlan(
         try {
           content = applyLintEdit(content, oldText, newText);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           throw new Error(`${message}（${path}）`);
         }
         applied = true;

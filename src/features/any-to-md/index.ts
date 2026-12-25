@@ -44,7 +44,7 @@ import { converterById, selectedConverters, supportsPath } from "./converters";
 import { conversionLogPath, logConversion } from "./diagnose";
 import { formatLocally } from "./local-format";
 import { runPipeline, type PipelineConverter } from "./pipeline";
-import { inspectMarkdown, issueLines, issueSummary, type QualityIssue } from "./quality";
+import { inspectMarkdown, issueLines, type QualityIssue } from "./quality";
 import { converterStatus, doclingModelsStatus } from "./runtime";
 import { anyToMdSettingsCard } from "./settings-card";
 

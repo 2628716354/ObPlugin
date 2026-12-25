@@ -61,7 +61,7 @@ export function resolvePreset(preset: LLMPreset): PresetConfig | null {
 }
 
 /** 根据现有配置推断预设，保证旧 data.json 迁移后仍能展示正确选项 */
-export function inferPreset(provider: ProviderId, baseUrl: string): LLMPreset {
+export function inferPreset(_provider: ProviderId, baseUrl: string): LLMPreset {
   const url = baseUrl.toLowerCase();
   if (url.includes("deepseek")) return "deepseek";
   if (url.includes("openai.com")) return "openai";

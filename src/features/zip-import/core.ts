@@ -9,8 +9,12 @@
  * - Markdown 里的本地图片链接（标准 `![alt](path)` 与 Obsidian `![[path|alt]]`）
  *   按「原压缩包路径 → 新附件路径」映射改写，代码围栏 / 行内代码里的文字不碰。
  */
+import { resolveAttachmentFolder } from "../../core/attachment-folder";
 import { maskCode } from "../../core/markdown";
 import { fileExtension, isSafeArchiveEntry, safeDecodeUri, unifySlashes } from "../../core/paths";
+
+/** 兼容旧导入路径：附件目录归一已上提到 `core/attachment-folder.ts` */
+export { resolveAttachmentFolder };
 
 export interface ZipEntry {
   /** 压缩包内条目名（正斜杠相对路径） */
@@ -47,15 +51,6 @@ export interface ZipImportPlan {
   skipped: string[];
   /** 指向包内不存在附件的本地图片链接（保持原样，提示用户核对） */
   unresolvedLinks: { mdPath: string; link: string }[];
-}
-
-/** 把 Obsidian `attachmentFolderPath` 归一成 Vault 相对目录；无效 / 指向根时返回空串 */
-export function resolveAttachmentFolder(raw: string | null | undefined): string {
-  const trimmed = unifySlashes(raw ?? "").trim().replace(/^\/+|\/+$/g, "");
-  if (!trimmed || trimmed === "." || trimmed === "./") return "";
-  const segments = trimmed.split("/").filter((segment) => segment && segment !== ".");
-  if (segments.some((segment) => segment === "..")) return "";
-  return segments.join("/");
 }
 
 /** 把 Vault 相对路径拼成 Markdown 链接可用的路径：只转义会破坏语法的字符，保留中文可读 */

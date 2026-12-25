@@ -5,11 +5,13 @@ import { stringArray, uniqueStrings } from "../src/core/array";
 import { extractArchive, extractZipToDirectory } from "../src/core/archive";
 import { toArrayBuffer } from "../src/core/bytes";
 import { randomId } from "../src/core/id";
-import { stripObsidianComments } from "../src/core/markdown";
+import { stepFenceState, stripObsidianComments } from "../src/core/markdown";
 import { asRecord, isRecord } from "../src/core/object";
 import { fileExtension, safeDecodeUri, splitName } from "../src/core/paths";
 import { switchRow } from "../src/core/settings/setting-row";
 import { activeDocument, focusedDocument } from "../src/core/ui/active-document";
+import { clipboardFiles } from "../src/core/ui/file-drop";
+import { toError } from "../src/core/errors";
 import { absoluteVaultPath, vaultBasePath } from "../src/core/vault-fs";
 import { exportTableStyleCss } from "../src/features/export/render/table-style";
 import { rewriteTextNodes } from "../src/features/export/markdown/tree";
@@ -139,6 +141,43 @@ describe("core/markdown stripObsidianComments", () => {
     const fenced = "```\n%%keep%%\n```";
     expect(stripObsidianComments(fenced)).toBe(fenced);
     expect(stripObsidianComments("plain")).toBe("plain");
+  });
+
+  it("围栏状态机：开围栏 / 其它围栏符号不关闭 / 同符号关闭", () => {
+    expect(stepFenceState("", "```ts")).toEqual({ fence: "`", isFenceLine: true });
+    expect(stepFenceState("`", "正文")).toEqual({ fence: "`", isFenceLine: false });
+    expect(stepFenceState("`", "~~~")).toEqual({ fence: "`", isFenceLine: true });
+    expect(stepFenceState("`", "  ```")).toEqual({ fence: "", isFenceLine: true });
+    expect(stepFenceState("", "正文")).toEqual({ fence: "", isFenceLine: false });
+  });
+});
+
+describe("core/errors toError", () => {
+  it("Error 原样返回，非 Error 包成 Error", () => {
+    const original = new Error("boom");
+    expect(toError(original)).toBe(original);
+    const wrapped = toError("坏值");
+    expect(wrapped).toBeInstanceOf(Error);
+    expect(wrapped.message).toBe("坏值");
+  });
+});
+
+describe("core/ui/file-drop clipboardFiles", () => {
+  it("合并 files 与 items 并去重同名同大小文件", () => {
+    const make = (name: string, size: number): File =>
+      ({ name, size } as unknown as File);
+    const a = make("a.zip", 10);
+    const b = make("b.zip", 20);
+    const data = {
+      files: [a],
+      items: [
+        { kind: "file", getAsFile: () => a },
+        { kind: "string", getAsFile: () => null },
+        { kind: "file", getAsFile: () => b },
+      ],
+    } as unknown as DataTransfer;
+    expect(clipboardFiles(data)).toEqual([a, b]);
+    expect(clipboardFiles(null)).toEqual([]);
   });
 });
 

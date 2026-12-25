@@ -22,7 +22,7 @@ import { Dropdown } from "../../core/ui/dropdown";
 import { createIconButton } from "../../core/ui/icon-button";
 import { attachTooltip } from "../../core/ui/tooltip";
 import type { GpReviewModuleSettings } from "../../core/settings/config";
-import { readGpAttachmentFolder } from "./attachment-folder";
+import { readAttachmentFolder } from "../../core/attachment-folder";
 import { imageExtension } from "./screenshot";
 import {
   GP_STATUSES,
@@ -644,7 +644,7 @@ class GpReviewModal extends Modal {
     await this.withBusy(
       "上传操作截图失败",
       async () => {
-        const folder = await readGpAttachmentFolder(this.app);
+        const folder = await readAttachmentFolder(this.app);
         const stamp = formatGpDateTime().replace(/[-: ]/g, "");
         const base = `${folder ? `${folder}/` : ""}GP截图-${stamp}`;
         let path = `${base}.${ext}`;

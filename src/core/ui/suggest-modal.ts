@@ -21,7 +21,6 @@ export class SuggestModal<T> extends Modal {
   private readonly footerEl: HTMLElement;
   private items: T[] = [];
   private activeIndex = 0;
-  private placeholder = "";
   private instructions: SuggestInstruction[] = [];
 
   constructor(app: App) {
@@ -53,7 +52,6 @@ export class SuggestModal<T> extends Modal {
   }
 
   setPlaceholder(text: string): void {
-    this.placeholder = text;
     this.inputEl.placeholder = text;
   }
 

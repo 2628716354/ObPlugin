@@ -351,7 +351,7 @@ async function runDocling(inputAbsPath: string, runtime: InstalledRuntime): Prom
   if (result.code !== 0 && withModel && looksLikeDoclingMemoryCrash(result.stdout, result.stderr)) {
     result = await run([]);
     if (result.code !== 0 && looksLikeDoclingMemoryCrash(result.stdout, result.stderr)) {
-      return runDoclingByPages(inputAbsPath, runtime, run);
+      return runDoclingByPages(inputAbsPath, run);
     }
   }
 
@@ -387,7 +387,6 @@ const DOCLING_PAGES_PER_BATCH = 4;
 /** 分页兜底：按 `--pages A-B` 一批批转，某批还崩就退回逐页；拼起来顺序天然是对的 */
 async function runDoclingByPages(
   inputAbsPath: string,
-  runtime: InstalledRuntime,
   run: (extra: string[]) => Promise<ProcessResult>,
 ): Promise<string> {
   const pages = pdfPageCount(inputAbsPath);

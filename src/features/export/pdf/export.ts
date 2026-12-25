@@ -5,6 +5,7 @@
  * 不弹系统打印对话框，也不影响当前 Obsidian 窗口。
  */
 import { getNodeRequire } from "../../../core/node";
+import { toError } from "../../../core/errors";
 import type { Root } from "mdast";
 import { renderHtml } from "./render";
 import type { ImageResolver } from "../images/resolve";
@@ -182,7 +183,7 @@ function loadFileWithTimeout(win: any, htmlPath: string): Promise<void> {
         if (settled) return;
         settled = true;
         cleanup();
-        reject(error instanceof Error ? error : new Error(String(error)));
+        reject(toError(error));
       },
     );
   });

@@ -106,10 +106,6 @@ function fire(el: FakeElement | HTMLElement, type: string): FakeEvent {
   return event;
 }
 
-function doc(): Document {
-  return new FakeDocument() as unknown as Document;
-}
-
 function node<T extends HTMLElement>(el: FakeElement): T {
   return el as unknown as T;
 }

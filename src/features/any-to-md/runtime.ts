@@ -15,7 +15,7 @@
  */
 import { requestUrl, type App, type PluginManifest } from "obsidian";
 import { extractArchive, extractZipToDirectory } from "../../core/archive";
-import { errorMessage } from "../../core/errors";
+import { errorMessage, toError } from "../../core/errors";
 import { getNodeRequire, type NodeRequireWithCache } from "../../core/node";
 import { migrateDirectoryOnce, runtimeRoot } from "../../core/runtime-root";
 import { versionUpdateState } from "../../core/settings/update";
@@ -468,7 +468,7 @@ export async function installDoclingModels(
         await fs.promises.rm(temp, { force: true }).catch(() => undefined);
         // 只留第一个真实原因：后面因中止而报的「已取消下载」不能覆盖它
         if (!state.failure) {
-          state.failure = error instanceof Error ? error : new Error(String(error));
+          state.failure = toError(error);
         }
         controller.abort();
         return;

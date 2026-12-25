@@ -406,7 +406,7 @@ describe("窗口间通道消息", () => {
 
   it("openChannel 用给定通道名建立通道，工厂抛错时静默返回 null", () => {
     const postMessage = vi.fn();
-    const channel = openChannel((name) => ({
+    const channel = openChannel((_name) => ({
       onmessage: null,
       postMessage,
       close: () => undefined,

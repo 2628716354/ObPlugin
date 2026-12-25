@@ -7,6 +7,8 @@
     "target": "ES2022",
     "allowJs": true,
     "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "moduleResolution": "node",
     "importHelpers": true,

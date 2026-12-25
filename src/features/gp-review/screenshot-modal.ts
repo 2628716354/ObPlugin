@@ -5,6 +5,7 @@
  * （单独挂在 body 的隐藏 input 在 Obsidian 里可能不弹系统文件框）。
  */
 import type { App } from "obsidian";
+import { bindFileDrop, clipboardFiles } from "../../core/ui/file-drop";
 import { createIconButton } from "../../core/ui/icon-button";
 import { Modal } from "../../core/ui/modal";
 import { imageExtension } from "./screenshot";
@@ -85,46 +86,14 @@ export class GpScreenshotModal extends Modal {
   }
 
   private bindDrop(): void {
-    const target = this.modalEl;
-    const clear = (): void => target.classList.remove("is-dragover");
-    const onDragOver = (event: DragEvent): void => {
-      event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      target.classList.add("is-dragover");
-    };
-    const onDragLeave = (event: DragEvent): void => {
-      const next = event.relatedTarget as Node | null;
-      if (!next || !target.contains(next)) clear();
-    };
-    const onDrop = (event: DragEvent): void => {
-      event.preventDefault();
-      clear();
-      this.accept(Array.from(event.dataTransfer?.files ?? []));
-    };
-    target.addEventListener("dragover", onDragOver);
-    target.addEventListener("dragleave", onDragLeave);
-    target.addEventListener("drop", onDrop);
-    this.cleanups.push(() => {
-      target.removeEventListener("dragover", onDragOver);
-      target.removeEventListener("dragleave", onDragLeave);
-      target.removeEventListener("drop", onDrop);
-      clear();
-    });
+    this.cleanups.push(bindFileDrop(this.modalEl, (files) => this.accept(files)));
   }
 
   private bindPaste(): void {
     const onPaste = (event: ClipboardEvent): void => {
-      const data = event.clipboardData;
-      if (!data) return;
-      const files = Array.from(data.files ?? []);
-      const images = files.filter((file) => imageExtension(file) !== null);
-      if (images.length === 0) {
-        for (const item of Array.from(data.items ?? [])) {
-          if (item.kind !== "file") continue;
-          const file = item.getAsFile();
-          if (file && imageExtension(file)) images.push(file);
-        }
-      }
+      const images = clipboardFiles(event.clipboardData).filter(
+        (file) => imageExtension(file) !== null,
+      );
       if (images.length === 0) return;
       event.preventDefault();
       event.stopPropagation();

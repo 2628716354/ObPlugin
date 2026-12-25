@@ -24,6 +24,7 @@ import {
   removeQuietly,
 } from "./node";
 import { nodeApi, type NodeApi } from "../../../core/node-api";
+import { toError } from "../../../core/errors";
 
 export interface InstallCallbacks {
   /** 阶段文案或 npm 输出 */
@@ -125,7 +126,7 @@ async function installDshPackage(node: NodeApi, callbacks: InstallCallbacks): Pr
       await runNpmInstall(node, nodeExe, npmCli, appDir, registry, callbacks);
       return;
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = toError(error);
       callbacks.onText?.(`镜像 ${registry} 失败，尝试下一个源…`);
     }
   }

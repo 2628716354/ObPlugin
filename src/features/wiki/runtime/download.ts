@@ -2,6 +2,7 @@
  * 运行时下载器：Node https 分块下载，支持重定向、镜像回退、进度与取消。
  */
 import { getNodeRequire } from "../../../core/node";
+import { toError } from "../../../core/errors";
 
 export interface DownloadProgress {
   loaded: number;
@@ -56,7 +57,7 @@ export async function downloadFromMirrors(
       await downloadOne(require, url, dest, options);
       return url;
     } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
+      lastError = toError(error);
       // 用户取消不是镜像故障，立即停止，不要继续空转后续源
       if (options.signal?.aborted) throw lastError;
       try {
