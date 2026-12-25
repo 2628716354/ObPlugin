@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareVersion, fetchLatestVersion, versionUpdateState } from "../src/core/settings/update";
+import { compareVersion, fetchLatestVersion, isZeroLineMigration, versionUpdateState } from "../src/core/settings/update";
 import { setRequestUrl } from "./mocks/obsidian";
 
 type SourceName = "jsdelivr" | "giteeRaw" | "giteeApi" | "github";
@@ -99,6 +99,11 @@ describe("fetchLatestVersion", () => {
     await expect(fetchLatestVersion()).resolves.toBe("1.10.0");
   });
 
+  it("存在 0.x 源版本时忽略旧 1.x（含缓存），在 0.x 中取最大", async () => {
+    mockSources({ jsdelivr: "1.79.23", giteeRaw: "0.79.24", giteeApi: "1.79.23", github: "0.79.23" });
+    await expect(fetchLatestVersion()).resolves.toBe("0.79.24");
+  });
+
   it("只有 jsDelivr 可用时也能返回", async () => {
     mockSources({ jsdelivr: "1.10.0", giteeRaw: null, giteeApi: null, github: null });
     await expect(fetchLatestVersion()).resolves.toBe("1.10.0");
@@ -112,5 +117,19 @@ describe("fetchLatestVersion", () => {
   it("全部源失败时抛出包含失败原因的异常", async () => {
     mockSources({ jsdelivr: null, giteeRaw: null, giteeApi: null, github: null });
     await expect(fetchLatestVersion()).rejects.toThrow(/jsDelivr 返回 500/);
+  });
+});
+
+describe("isZeroLineMigration（1.x → 0.x 桥接迁移）", () => {
+  it("当前 1.x、远端 0.x 视为可迁移升级", () => {
+    expect(isZeroLineMigration("1.79.23", "0.79.24")).toBe(true);
+    expect(isZeroLineMigration("1.79.22", "0.79.24")).toBe(true);
+  });
+
+  it("0.x 或同代 1.x 不触发迁移特判", () => {
+    expect(isZeroLineMigration("0.79.23", "0.79.24")).toBe(false);
+    expect(isZeroLineMigration("0.79.24", "0.79.23")).toBe(false);
+    expect(isZeroLineMigration("1.79.22", "1.79.23")).toBe(false);
+    expect(isZeroLineMigration("0.79.23", "1.79.23")).toBe(false);
   });
 });

@@ -152,7 +152,7 @@
 | `src/features/wiki/ui/modals.ts` | 文本输入 / 二次确认 / 笔记选择 / 危险操作确认（`ApprovalModal`）/ 差异查看（`DiffModal`：逐行红绿高亮）/ `QuestionsModal`（ask 单题走上下结构；grill 多题走左右面板布局：左列约 200px 窄题目列表（题号徽标、已答标记、单行省略题干、左侧强调条选中态）、右列占满剩余宽度的当前题完整题干 + 撑满的作答框，切题保留各题草稿；支持 `initialValues` 预填草稿、`onDismiss` 误关回传当前输入、`extraAction` 追加「换一组题」按钮，传 `icon` 时走 `createIconButton`（`clickable-icon`）嵌入标题栏右上角、否则底部靠左；多题时标题栏单行：标题 + 单枚右上角刷新图标，关闭 × 由 `removeCloseControls()` 在整个 `modal-container` 内按结构移除（重点移除 `.modal > .modal-header-button.mod-raised.clickable-icon`，含延后补刀；CSS 以 `obplugin-questions-container--split` 与 `.modal-header-button` 兜底；底部取消 / Esc / 点外部仍可关闭）；作答进度「已答 N/M」在左列列表底部，不再渲染说明行，单题 / 旧版无 header 才保留 `hint`）弹窗 |
 | `src/core/settings/config.ts` | 设置结构、默认值、`schemaVersion`、迁移与深合并 |
 | `src/core/settings/template.ts` | 面板模板壳：hero + 拼接各 feature 的 `settingsCard()` |
-| `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、取最大值、版本比较含预发布） |
+| `src/core/settings/update.ts` | 版本检查网络层（4 源并发、8s 超时、存在 0.x 源时忽略 1.x 取最大、`isZeroLineMigration` 识别 1.x→0.x 桥接升级、`compareVersion` 含预发布比较） |
 | `src/core/settings/tab.ts` | `ObPluginSettingTab` 面板壳（模板、浮层关闭、齿轮提示），状态见 `settings/state/`；`enhanceAlpineSelects()` 在 `Alpine.initTree` 后把卡片模板里的原生 `select.dropdown` 换成自研 `Dropdown`（直接读写 Alpine `$data` 作用域的 `x-model` 字段并调用 `x-on:change` 方法，随后移除原生 select） |
 | `src/core/settings/index.ts` | re-export 设置模块，统一对外入口 |
 | `src/core/updater.ts` | 下载 + 校验 + 原子写入/回滚（回滚失败会在错误里提示可能处于混合状态）+ 插件级热重载；插件参数取 `Pick<Plugin, "manifest">`，设置状态分片可直接传入宿主契约 |

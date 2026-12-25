@@ -96,7 +96,7 @@ function withTimeout<T>(task: Promise<T>, ms = 8000): Promise<T> {
 }
 
 /**
- * 读取最新版本号：并发查询所有源，取其中最大的版本号。
+ * 读取最新版本号：并发查询所有源，取其中最大的版本号（已有 0.x 源时忽略 1.x，见迁移逻辑）。
  * 不能「第一个源成功就返回」——jsDelivr 对 @main/manifest.json 有 CDN 缓存，
  * 发版后仍会返回旧版本号（带时间戳也绕不过），会把更新检测一直卡在旧版本。
  */
@@ -120,7 +120,21 @@ export async function fetchLatestVersion(): Promise<string> {
     }
   }
   if (versions.length === 0) throw new Error(errors.join("；"));
-  return versions.reduce((best, version) => (compareVersion(version, best) > 0 ? version : best));
+  // 1.x → 0.x 迁移：历史 1.x 的版本号在语义化比较里更大（1 > 0），
+  // 但只要任一源已给出 0.x 线版本，就以 0.x 为准，避免旧 1.x 缓存把新 0.x 压住。
+  const zeroLine = versions.filter((version) => /^v?0\./i.test(version.trim()));
+  const pool = zeroLine.length > 0 ? zeroLine : versions;
+  return pool.reduce((best, version) => (compareVersion(version, best) > 0 ? version : best));
+}
+
+/**
+ * 是否为「当前 1.x、远端 0.x」的一次性迁移升级（仅插件版本检查使用）。
+ * 1.x → 0.x 不能按语义化比较（0.79.24 < 1.79.23），故由桥接版专门识别。
+ */
+export function isZeroLineMigration(current: string, latest: string): boolean {
+  const cur = (current ?? "").trim().replace(/^v/i, "");
+  const next = (latest ?? "").trim().replace(/^v/i, "");
+  return /^1\.\d+\.\d+/.test(cur) && /^0\.\d+\.\d+/.test(next);
 }
 
 /**

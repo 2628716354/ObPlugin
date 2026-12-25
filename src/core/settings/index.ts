@@ -16,6 +16,11 @@ export type {
   ObPluginSettings,
   UpdateCheckResult,
 } from "./config";
-export { fetchLatestVersion, compareVersion, versionUpdateState } from "./update";
+export {
+  fetchLatestVersion,
+  compareVersion,
+  versionUpdateState,
+  isZeroLineMigration,
+} from "./update";
 export type { VersionUpdateState } from "./update";
 export { ObPluginSettingTab } from "./tab";

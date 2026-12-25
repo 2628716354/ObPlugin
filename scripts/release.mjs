@@ -7,13 +7,14 @@
  * 插件自更新走 Gitee raw 下载、版本检测取四源最大版本，推送完成即可更新；
  * Release 附件（供 BRAT / 手动下载）与 jsDelivr 缓存不阻塞发版，日志见 .release-bg.log。
  *
- * 版本号固定为 0.x.y（第一位永远为 0；不兼容变更按 minor 进位，见 version-policy.mjs）。
+ * 版本号固定为 0.x.y（第一位永远为 0；自动只升 patch，不兼容变更按 minor 进位，见 version-policy.mjs）。
+ * 一次性 1.x → 0.x 过渡可用 `--bridge` 发 1.x 桥接版（见 AGENTS.md 第 2 节）。
  *
  * 用法：
- *   npm run release                      # 按提交类型 + 发布历史自动判定（带 minor 冷却护栏，见 version-policy.mjs）
+ *   npm run release                      # 自动：只升 patch；仅 !: / BREAKING 自动升 minor
  *   npm run release -- --bump patch      # 强制 patch
- *   npm run release -- --bump minor      # 强制 minor（含不兼容变更）
- *   npm run release -- --version 0.2.0   # 指定版本号（必须 0.x.y）
+ *   npm run release -- --bump minor      # 人工显式升 minor（新功能里程碑）
+ *   npm run release -- --bridge          # 一次性桥接版：最新 v1 tag 升一位 patch（1.x → 0.x 过渡用）
  *   npm run release -- --no-bump         # 用当前版本重新发版（补传附件）
  *   npm run release -- --skip-build      # 跳过构建（不推荐，产物可能与源码不一致）
  *
@@ -44,7 +45,7 @@ import {
 import { execFile, spawn, spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bumpVersion, decideBump, parseFeatureScope } from "./version-policy.mjs";
+import { bumpVersion, decideBump, nextBridgeVersion } from "./version-policy.mjs";
 
 // Node 的 fetch 会读 HTTPS_PROXY 等环境变量。WorkBuddy / CodeBuddy 会话可能注入一条
 // 指向本地服务代理（127.0.0.1:58344）的 HTTPS_PROXY，那条代理不通 github，会让所有
@@ -227,13 +228,12 @@ async function settlePendingBackground() {
 
 /** 解析命令行参数 */
 function parseArgs(argv) {
-  const options = { bump: "auto", version: "", noBump: false, skipBuild: false };
+  const options = { bump: "auto", bridge: false, noBump: false, skipBuild: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--bump") options.bump = argv[++i] ?? "";
     else if (arg.startsWith("--bump=")) options.bump = arg.slice("--bump=".length);
-    else if (arg === "--version") options.version = argv[++i] ?? "";
-    else if (arg.startsWith("--version=")) options.version = arg.slice("--version=".length);
+    else if (arg === "--bridge") options.bridge = true;
     else if (arg === "--no-bump") options.noBump = true;
     else if (arg === "--skip-build") options.skipBuild = true;
     else fail(`未知参数：${arg}`);
@@ -243,6 +243,9 @@ function parseArgs(argv) {
   }
   if (!["auto", "patch", "minor"].includes(options.bump)) {
     fail(`--bump 只支持 auto / patch / minor，收到：${options.bump}`);
+  }
+  if (options.bridge && (options.noBump || options.bump !== "auto")) {
+    fail("--bridge 是一次性过渡参数，不能与 --bump / --no-bump 同时使用");
   }
   return options;
 }
@@ -297,40 +300,6 @@ function commitsSinceLastTag() {
       const [subject = "", body = ""] = entry.split("\x1f");
       return { subject: subject.trim(), body: body.trim() };
     });
-}
-
-/**
- * 最近发布历史（按版本倒序）：供 version-policy 执行 minor 冷却护栏。
- * - recentReleaseKinds：按 tag 版本号推出每次发布升的是 major / minor / patch；
- * - recentMinorScopes：每次 minor 发布里触发它的 feat(scope) 的 scope（最多取最近 3 次 minor）。
- */
-function recentReleaseHistory() {
-  const tags = capture("git", ["tag", "--list", "v*"])
-    .split("\n")
-    .map((tag) => tag.trim())
-    .filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag))
-    .sort((a, b) => {
-      const pa = a.slice(1).split(".").map(Number);
-      const pb = b.slice(1).split(".").map(Number);
-      for (let i = 0; i < 3; i += 1) {
-        if (pa[i] !== pb[i]) return pb[i] - pa[i];
-      }
-      return 0;
-    });
-  const recentReleaseKinds = [];
-  const recentMinorScopes = [];
-  for (let i = 0; i < tags.length; i += 1) {
-    const [, minor, patch] = tags[i].slice(1).split(".").map(Number);
-    const kind = patch > 0 ? "patch" : minor > 0 ? "minor" : "major";
-    recentReleaseKinds.push(kind);
-    if (kind !== "minor" || recentMinorScopes.length >= 3) continue;
-    const previous = tags[i + 1];
-    const range = previous ? `${previous}..${tags[i]}` : tags[i];
-    const subjects = capture("git", ["log", "--pretty=format:%s", range]).split("\n");
-    const scope = subjects.map((subject) => parseFeatureScope(subject)).find(Boolean);
-    if (scope) recentMinorScopes.push(scope);
-  }
-  return { recentReleaseKinds, recentMinorScopes };
 }
 
 function readGithubToken() {
@@ -1135,22 +1104,26 @@ async function main() {
   }
 
   let version;
-  if (options.version) {
-    if (!/^0\.\d+\.\d+$/.test(options.version)) {
-      fail("--version 必须是 0.x.y（第一位固定为 0）");
+  if (options.bridge) {
+    if (!/^1\.\d+\.\d+$/.test(manifest.version)) {
+      fail("--bridge 只用于 1.x → 0.x 一次性过渡，当前版本不是 1.x");
     }
-    version = options.version;
+    version = nextBridgeVersion(manifest.version);
+    log(`桥接版本（一次性过渡）：${manifest.version} → ${version}`);
   } else if (options.noBump) {
     version = manifest.version;
   } else if (options.bump === "auto") {
-    const decision = decideBump(commitsSinceLastTag(), recentReleaseHistory());
+    const decision = decideBump(commitsSinceLastTag());
     version = bumpVersion(manifest.version, decision.kind);
     log(`自动判定版本位：${decision.kind}（${decision.reason}），${manifest.version} → ${version}`);
   } else {
     version = bumpVersion(manifest.version, options.bump);
-    log(`手动指定版本位：${options.bump}，${manifest.version} → ${version}`);
+    log(`人工指定版本位：${options.bump}，${manifest.version} → ${version}`);
   }
-  if (!/^0\.\d+\.\d+$/.test(version)) {
+  const isLegacyBridge = options.bridge || (options.noBump && /^1\.\d+\.\d+$/.test(version));
+  if (isLegacyBridge) {
+    if (!/^1\.\d+\.\d+$/.test(version)) fail(`桥接版本必须是 1.x.y，收到 ${version}`);
+  } else if (!/^0\.\d+\.\d+$/.test(version)) {
     fail(`版本号第一位固定为 0，拒绝发布 ${version}（应为 0.x.y）`);
   }
 

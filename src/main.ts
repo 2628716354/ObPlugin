@@ -27,6 +27,7 @@ import {
   type UpdateCheckResult,
   compareVersion,
   fetchLatestVersion,
+  isZeroLineMigration,
   isFeatureEnabled as featureEnabled,
   normalizeSettings,
 } from "./core/settings";
@@ -247,7 +248,7 @@ export default class ObPluginPlugin extends Plugin {
       const latest = await fetchLatestVersion();
       if (!latest) return { state: "error", message: "未获取到版本号" };
 
-      if (compareVersion(latest, currentVersion) > 0) {
+      if (compareVersion(latest, currentVersion) > 0 || isZeroLineMigration(currentVersion, latest)) {
         new Notice(`ObPlugin 发现新版本 ${latest}，可在设置面板中更新`, 8000);
         return { state: "update", latest };
       }

@@ -34,27 +34,24 @@ npm test                                   # vitest 单元测试（tests/）
 npm run test:watch                         # 测试监听模式
 npm run dev                                # 开发监听模式（不产出发布物）
 npm run deploy -- --vault "<库路径>"        # 仅本地调试用，发版后不要执行
-npm run release                              # 发版：按提交类型自动判定版本位（默认）
+npm run release                              # 自动：只升 patch；仅 !: / BREAKING 自动升 minor
 npm run release -- --bump patch              # 强制 patch（修 bug / 文案 / 重构 / 测试）
-npm run release -- --bump minor              # 强制 minor（用户可见的新功能 / 不兼容变更）
+npm run release -- --bump minor              # 人工显式升次位（新功能里程碑）
+npm run release -- --bridge                  # 一次性 1.x → 0.x 桥接版（过渡专用，见下）
 npm run release -- --no-bump                 # 重发当前版本（补传附件）
 ```
 
-**版本号格式：第一位永久固定为 `0`（`0.y.z`）**。历史 `v1.x.y` 的 tag / Release 保留不复写；自 `v0.79.23` 起统一为 `0.x`。`bumpVersion` 自动把 `patch` → `0.y.(z+1)`、`minor` / 不兼容变更 → `0.(y+1).0`，即使当前 manifest 还是 `1.x.y` 也会一次性规整到 `0.x`；`release.mjs` 拒绝任何非 `0.x.y` 的发布结果、`--version` 必须 `0.x.y`、`--bump major` 直接报错（不支持，不兼容变更用 `--bump minor`）。
+**版本号格式：第一位永久固定为 `0`（`0.y.z`）**。历史 `v1.x.y` 的 tag / Release 保留不复写。`bumpVersion` 把 `patch` → `0.y.(z+1)`、`minor` / 不兼容变更 → `0.(y+1).0`，即使当前 manifest 是 `1.x.y` 也会一次性规整到 `0.x`；`release.mjs` 拒绝任何非 `0.x.y` 的日常发布结果、`--bump major` 直接报错（不兼容变更用 `--bump minor`）、不提供 `--version` 直改版本号（只有 `--no-bump` / 一次性 `--bridge` 例外）。
 
-**版本位判定**（`scripts/version-policy.mjs`，纯函数有单测；`release.mjs` 从 git tag 取最近发布历史传入）：自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → 判为 major（0.x 下按 minor 进位到 `0.(y+1).0`，绝不产出 1.0.0）；有 `feat:` / `feat(scope):` 且未命中冷却护栏 → minor；其余 → patch。判定理由会打进发布日志。
+**自动版本位判定**（`scripts/version-policy.mjs`，纯函数有单测）：
+- 自上个 tag 以来有 `!:` 或 `BREAKING CHANGE` → 判为不兼容变更（内部 kind=major，0.x 下进位到 `0.(y+1).0`，绝不产出 1.0.0 / 2.0.0）。
+- **其余一律 patch（包括 `feat:`）**：`feat:` 不再自动升 minor，只会在日志里提示「确需升 minor 请显式 --bump minor」，避免提交类型标错把次位推高。
+- 只有人工显式 `npm run release -- --bump minor` 才会把 `0.y.(z+1)` 进到 `0.(y+1).0`（新功能里程碑）；判定理由会打进发布日志。
 
-**minor 强制冷却护栏**（防止同一功能反复发 minor、版本号冲天，自动判定无权突破）：
-- 全局节流：最近 `MINOR_COOLDOWN_RELEASES = 3` 次发布中已有 minor → `feat:` 自动降为 patch（两次自动 minor 之间至少隔 3 次发布）。
-- 同 scope 冷却：同一 `feat(scope)` 在最近 `SCOPE_COOLDOWN_MINORS = 3` 次 minor 中升过 → 该 scope 的 `feat:` 自动降为 patch（即使全局窗口已过）。
-- `!:` / `BREAKING CHANGE` 判为 major，不受冷却限制，但在 0.x 下进位到 `0.(y+1).0`；确需突破 minor 冷却时，必须显式 `npm run release -- --bump minor` 并在说明里写清理由。
-- 注意：`0.79.23 < 1.79.22` 是语义化版本规则下的真实比较结果；从 1.x 切到 0.x 后，已安装的 1.x 插件不会自动检测到 0.x 更新，需手动覆盖安装一次，之后 0.x 内部更新恢复正常。
-
-**提交类型怎么选**（防「同一功能反复升 minor」）：
-- `feat` 只用于**新增用户可见的能力**（新工具、新操作、原本没有的功能）。
-- 对已有功能做交互 / 样式 / 文案调整、重构、替换内部实现、补测试、修 bug，一律 `fix` / `refactor` / `test`（走 patch）——哪怕改动量大、用户能感知到差异。例：给已有弹窗换自研日期组件、把已有每日记录改成表格，属于 `fix`，不是 `feat`。
-- 拿不准时默认按 `fix` 写；确需升 minor 用 `--bump minor` 显式说明，不要用 `feat:` 碰运气。
-- 版本一旦发出不回退、不重发更小版本号（自动更新只认更大版本号，回退只会造成版本史混乱）。
+**一次性 `1.x → 0.x` 桥接流程**（仅过渡期使用，已完成或重装后不再需要）：
+- 语义化比较 `0.x < 1.x`，仍装着 `1.x` 的旧客户端不会检测到 `0.x` 更新，所以要先发一个 `1.x` 桥接版（`--bridge` 取当前 `1.x` manifest 升一位 patch，如 `1.79.22 → 1.79.23`）；桥接版含迁移判断：`isZeroLineMigration(current, latest)`（当前 `1.x`、远端 `0.x` 视为可升级）且 `fetchLatestVersion()` 在存在 `0.x` 源版本时忽略旧 `1.x`（含缓存）。
+- 发布桥接版后，**所有仍装着 1.x 的机器都要先用内置「检查更新」升到桥接版**（它比 `1.79.22` 大，能正常检测）；确认都升完后，再发下一个 `0.x`（自动 patch 会把 `1.79.23` 规整为 `0.79.24`），桥接版检测到 `0.x` 即可通过内置自更新迁过去，此后完全回到正常 0.x 比较。
+- **必须先让旧端都升到桥接版再发最终 0.x**：若旧端还停在 `1.x`，它看到远端 `0.x` 仍会判定为更低而漏掉更新（只能手动覆盖重装）。
 
 `scripts/release.mjs` 依次：检查 token / 工作区干净 → **预检双远端可达且远端 main 不领先本地** → 构建 → 升版本（`package.json` / `manifest.json` / `versions.json`）→ commit → 打 tag → 并发推 Gitee / GitHub → **启动后台子进程完成「创建 Release 并同步三个附件 + 刷新 jsDelivr 缓存」，主命令立即返回**（实测约 8–10s）。父进程在 spawn 前把 changelog、commit SHA 与三个产物快照到 `.release-bg-assets/`（gitignore），后台子进程**只读快照 + 发 HTTP 请求，不调用 git / curl 等任何外部命令、不读工作区、也不删文件**——实测脱离父进程会话的后台子进程里 `spawnSync` 启动 git/node/cmd 返回退出码 5（WorkBuddy 沙箱阻止残留进程再创建子进程），连 `rmSync` 触发 safe-delete 外部回收程序也会失败；因此成功时只把锁写成 `status: "done"`，锁与快照留给下次发版的父进程（`settlePendingBackground()`）清理；失败写 `status: "failed"` 保留锁，日志在 `.release-bg.log`。下次发版开头 `settlePendingBackground()`：上一轮还在跑就等它结束（上限 90s），done 静默清锁与快照，已失败 / 进程消失则打印警告并清理。主流程任一步失败会打印已完成阶段，可用 `--no-bump` 续跑（不升版本、补推并重跑后台同步）。脚本逐阶段打印 `▶` / `✓（耗时）` 与总耗时；双远端 `ls-remote` 预检并发、远端提交已在本地时跳过 fetch；Gitee 与 GitHub 推送并发（每个远端的 `main + tag` 合并为一次 push）；后台内 Release 三个暂存附件上传并发、jsDelivr 三路径刷新并发，且 **jsDelivr 刷新与 Release 附件同步并发**（必须解析 purge 响应体的 `paths.*.throttled`——限流时仍返回 HTTP 200；purge 后回读 `@main/manifest.json` 校验版本，旧则等待重试，被限流则停止重试，见 `docs/release-notes.md`）。**后台化和并发都不允许删掉双通道兜底与附件回读校验**（原因见 `docs/release-notes.md`）。
 

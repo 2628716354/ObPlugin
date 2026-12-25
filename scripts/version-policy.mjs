@@ -1,50 +1,31 @@
 /**
  * 版本号策略：把「升 patch 还是 minor」从临场判断变成可复现、带硬护栏的规则。
  *
- * 版本号固定为 `0.y.z`：**第一位永远是 0**（历史 1.x tag 保留不复写，自 v0.79.23 起统一 0.x）。
- * 规则（依据自上个 tag 以来的提交 + 最近发布历史）：
- *   1. 有 `!:` 或 `BREAKING CHANGE` → 判定为 major（不兼容变更），但 0.x 第一位锁 0，
- *      实际进位到 minor：`0.(y+1).0`（语义化版本 0.x 阶段惯例）；不受 minor 冷却限制
- *   2. 有 `feat:` / `feat(scope):` → 默认 minor，但受两道强制冷却约束：
- *      - 全局节流：最近 MINOR_COOLDOWN_RELEASES 次发布里有 minor → 自动判定只给 patch；
- *      - 同 scope 冷却：同一 scope 在最近 SCOPE_COOLDOWN_MINORS 次 minor 里升过 → 只给 patch。
- *      确需突破时显式 `npm run release -- --bump minor`（自动判定无权连升）。
- *   3. 其余（fix / chore / docs / refactor / test / perf / style）→ patch
- *   4. 无论哪种判定，结果都保持 `0.y.z`；旧 1.x 版本号首次进入此函数会被自动规整到 0.x
+ * 版本号固定为 `0.y.z`：**第一位永远是 0**（历史 1.x tag 保留不复写，自 v0.79.24 起统一 0.x）。
+ * 自动规则（不再依赖提交里有没有 `feat:` 来自动涨次位，防止标错类型把版本号推乱）：
+ *   1. 有 `!:` 或 `BREAKING CHANGE` → 判为不兼容变更（major），但 0.x 第一位锁 0，
+ *      实际进位到 minor：`0.(y+1).0`（0.x 阶段惯例）；
+ *   2. 其余所有提交（fix / feat / chore / docs / refactor / test / perf / style）→ 一律 patch `0.y.(z+1)`。
+ *      **`feat:` 不再自动升 minor**；`feat` 只是提示，确需为一次新功能里程碑升次位时，
+ *      人工显式执行 `npm run release -- --bump minor`；
+ *   3. 无论哪种判定，结果都保持 `0.y.z`。
  *
- * 背景：同一功能连续迭代时，很容易把交互调整 / 样式调整 / 内部重构标成 `feat:`，
- * 导致 minor 一路猛涨；这里用发布历史兜底，不依赖每次都标对 commit type。
+ * 一次性 `1.x → 0.x` 过渡由 `--bridge` 调用 `nextBridgeVersion(最新 v1 tag)` 生成 1.x 桥接版本，
+ * 不属于日常发版规则（见 `AGENTS.md` 第 2 节）。
  *
- * 纯函数，不读文件、不碰 git，便于单测；`scripts/release.mjs` 只负责取提交与历史再调用它。
+ * 纯函数，不读文件、不碰 git，便于单测；`scripts/release.mjs` 只负责取提交再调用它。
  */
 
-const FEATURE = /^feat(?:\(([^)]*)\))?!?:/;
-const FEATURE_SCOPE = /^feat(?:\(([^)]*)\))?!?:/;
 const BREAKING_SUBJECT = /^[a-zA-Z]+(?:\([^)]*\))?!:/;
 const BREAKING_BODY = /\bBREAKING[ -]CHANGE\b/;
-
-/** 最近 N 次发布里有 minor，就不再自动升 minor（至少隔 N 次发布） */
-export const MINOR_COOLDOWN_RELEASES = 3;
-/** 同一 scope 在最近 N 次 minor 发布里出现过，就不再自动给该 scope 升 minor */
-export const SCOPE_COOLDOWN_MINORS = 3;
-
-/** 从 `feat(scope): ...` 里取 scope；无作用域返回空串 */
-export function parseFeatureScope(subject) {
-  const match = FEATURE_SCOPE.exec(subject ?? "");
-  return (match?.[1] ?? "").trim();
-}
+const FEATURE_SUBJECT = /^feat(?:\([^)]*\))?!?:/;
 
 /**
- * 按提交类型与最近发布历史决定该升哪一位。
+ * 按提交类型决定自动升值位：只有不兼容变更升 minor，其余一律 patch。
  * @param {{ subject: string, body?: string }[]} commits 自上个 tag 以来的提交
- * @param {{ recentReleaseKinds?: string[], recentMinorScopes?: string[] }} history
- *        最近发布历史（按时间倒序，越靠前越新）
- * @returns {{ kind: "major" | "minor" | "patch", reason: string, blockedFrom?: "minor" }}
+ * @returns {{ kind: "major" | "patch", reason: string }}
  */
-export function decideBump(commits, history = {}) {
-  const recentReleaseKinds = history.recentReleaseKinds ?? [];
-  const recentMinorScopes = history.recentMinorScopes ?? [];
-
+export function decideBump(commits) {
   const breaking = commits.find(
     (commit) => BREAKING_SUBJECT.test(commit.subject) || BREAKING_BODY.test(commit.body ?? ""),
   );
@@ -55,31 +36,17 @@ export function decideBump(commits, history = {}) {
     };
   }
 
-  const feature = commits.find((commit) => FEATURE.test(commit.subject));
+  const feature = commits.find((commit) => FEATURE_SUBJECT.test(commit.subject));
   if (feature) {
-    const scope = parseFeatureScope(feature.subject);
-    const coolingScopes = recentMinorScopes.slice(0, SCOPE_COOLDOWN_MINORS);
-    if (scope && coolingScopes.includes(scope)) {
-      return {
-        kind: "patch",
-        blockedFrom: "minor",
-        reason: `同一功能「${scope}」在最近 ${SCOPE_COOLDOWN_MINORS} 次 minor 中已升过，自动降级为 patch：${feature.subject}（确需 minor 请显式 --bump minor）`,
-      };
-    }
-    const recentKinds = recentReleaseKinds.slice(0, MINOR_COOLDOWN_RELEASES);
-    if (recentKinds.includes("minor")) {
-      return {
-        kind: "patch",
-        blockedFrom: "minor",
-        reason: `最近 ${MINOR_COOLDOWN_RELEASES} 次发布已有 minor，自动降级为 patch：${feature.subject}（确需 minor 请显式 --bump minor）`,
-      };
-    }
-    return { kind: "minor", reason: `检测到新功能：${feature.subject}` };
+    return {
+      kind: "patch",
+      reason: `检测到 feat 但自动只升 patch：${feature.subject}（确需升 minor 请显式 --bump minor）`,
+    };
   }
 
   return {
     kind: "patch",
-    reason: commits.length === 0 ? "自上个版本以来没有新提交" : "没有 feat / BREAKING 提交",
+    reason: commits.length === 0 ? "自上个版本以来没有新提交（仍升 patch）" : "没有不兼容变更，自动只升 patch",
   };
 }
 
@@ -101,4 +68,17 @@ export function bumpVersion(current, kind) {
   if (kind === "major" || kind === "minor") return `0.${minor + 1}.0`;
   if (kind === "patch") return `0.${minor}.${patch + 1}`;
   throw new Error(`未知的版本位：${kind}`);
+}
+
+/**
+ * 一次性桥接版本：把最新历史 `1.x.y` 升一位 patch 得到 `1.x.(y+1)`，
+ * 用于让仍停留在 1.x 的旧客户端先通过内置更新升到桥接版，再迁移到 0.x。
+ * 仅接受 `1.x.y`，其余输入报错。
+ * @param {string} legacyVersion
+ * @returns {string}
+ */
+export function nextBridgeVersion(legacyVersion) {
+  const match = /^1\.(\d+)\.(\d+)$/.exec(legacyVersion);
+  if (!match) throw new Error(`桥接版本只能从 1.x.y 计算，收到：${legacyVersion}`);
+  return `1.${Number(match[1])}.${Number(match[2]) + 1}`;
 }
